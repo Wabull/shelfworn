@@ -222,6 +222,7 @@ uniform vec2 uSize;
 uniform vec2 uDisc;
 uniform float uBend;    // how far the picture behind shifts, in picture heights
 uniform float uTint;
+uniform float uDim;     // how much the top and bottom walls hold back: a row of them seen from above would burn out
 uniform float uFocus;   // the case a hand on the keyboard is on
 void main() {
   vec3 n = normalize(vNormalWorld);
@@ -251,6 +252,7 @@ void main() {
   l = l * (curve * mix(2.8, 6.5, thin) + wall * 0.04) + thin * 0.05 + curve * 0.5 * pow(1.0 - facing, 4.0);
   l += lamps(refl, wide) * fresnel * wall * smoothstep(0.9, 0.99, abs(local.y));
   l = l * (1.0 + 0.9 * uFocus) + uFocus * (0.16 * curve + 0.10 * thin) * (1.0 - hub);
+  l *= 1.0 - uDim * smoothstep(0.9, 0.99, abs(local.y)) * (1.0 - thin);
   gl_FragColor = vec4(vec3(0.95, 0.98, 1.0) * l * mix(1.0, 0.45, uClose), 1.0);
 #else
   vec2 at = gl_FragCoord.xy / uSize;
@@ -267,6 +269,7 @@ void main() {
   // Side walls are long paths through plastic: they carry the light of the room more than the view.
   float side = 1.0 - plate;
   vec3 glow = vec3(0.96, 0.985, 1.0) * ((room(bent, wide) * 0.05 + 0.006) * side + (room(refl, wide) + lamps(refl, wide) * smoothstep(0.9, 0.99, abs(local.y))) * (fresnel + 0.10 * (1.0 - flatness)));
+  glow *= 1.0 - uDim * smoothstep(0.9, 0.99, abs(local.y)) * (1.0 - thin);
   vec3 col = behind * (1.0 - uTint) * mix(1.0, mix(0.55, 0.22, smoothstep(0.3, 0.9, abs(local.y)) * (1.0 - thin)), side) + glow * mix(1.0, 0.30, uClose);
   // The rounded ends of the spine look through to the lamps instead of bending the label into a smear.
   float end = smoothstep(0.12, 0.45, abs(local.y)) * smoothstep(0.2, 0.5, abs(local.x)) * (1.0 - thin) * smoothstep(0.80, 0.96, abs(normalize(vEye).x));

@@ -95,6 +95,7 @@ export async function createStage(canvas, { taken, given } = {}) {
     uRadius: { value: DISC_RADIUS },
     uSpin: { value: 0 },
     uFocus: { value: 0 },
+    uDim: { value: 0 },
     uPrint: { value: /** @type {Texture | null} */ (null) },
     uLabel: { value: /** @type {Texture | null} */ (null) },
     uBehind: { value: /** @type {Texture | null} */ (null) },
@@ -342,7 +343,7 @@ export async function createStage(canvas, { taken, given } = {}) {
 
   /**
    * @param {Placed[]} cases
-   * @param {{ fov: number, fade: number, close: number, zoom: Zoom }} view
+   * @param {{ fov: number, fade: number, close: number, dim: number, zoom: Zoom }} view
    * @param {Placed[]} [turned] when nothing but these discs moved since the last picture, only they are drawn again
    */
   function draw(cases, view, turned) {
@@ -361,6 +362,7 @@ export async function createStage(canvas, { taken, given } = {}) {
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
     finish.uniforms.uZoom.value.set(z, x, y)
     shared.uClose.value = view.close
+    shared.uDim.value = view.dim
     shared.uBend.value = (view.close ? 0.0035 : 0.006) * z
     const changed = turned ? around(turned, 0.02 * z) : null
     // Near the edge of what is drawn the plastic bends in an old picture: that rim is not shown.

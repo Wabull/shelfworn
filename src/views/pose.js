@@ -20,13 +20,15 @@ import { Euler, MathUtils, Quaternion } from 'three'
  *   arrive: (o: number, late: number, t: number, which: Which) => Pose,
  *   out?: [number, number, number],
  *   spines?: boolean,
+ *   dim?: number,
  *   rows?: number,
  * }} View
  *   `fov`: the lens, its vertical angle; `reach`: cases drawn before and after the one in focus, past
  *   which they are off screen; `pull`: places moved per pixel of drag, across and down; `arrive`: the
  *   same place while the view comes in, `late` going from 1 to 0; `out`: how far the case that plays
- *   stands out, where its disc is hard to see; `spines`: what is looked at is the spine; `rows`: it
- *   is a surface, dragged both ways, and the row below starts this many places on
+ *   stands out, where its disc is hard to see; `spines`: what is looked at is the spine; `dim`: how much
+ *   the cases' top walls hold back their light; `rows`: it is a surface, dragged both ways, and the
+ *   row below starts this many places on
  */
 
 export const DEG = MathUtils.DEG2RAD

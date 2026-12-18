@@ -1,15 +1,15 @@
 // The whole way round without a mouse, in a hidden and muted browser: choose a disc, open it,
 // choose a track, move inside it, volume, help, language, and back.
 //
-//   node tools/keys.mjs [--gpu]
+//   node tools/keys.mjs [--gpu] [--sharp 0.15]   without the card, a small picture and more patience
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { openPage } from './browser.mjs'
 
-const { values } = parseArgs({ options: { gpu: { type: 'boolean' } } })
+const { values } = parseArgs({ options: { gpu: { type: 'boolean' }, sharp: { type: 'string' } } })
 await mkdir('shots', { recursive: true })
-const { page, close } = await openPage({ width: 1302, height: 882, gpu: Boolean(values.gpu) })
+const { page, close } = await openPage({ width: 1302, height: 882, gpu: Boolean(values.gpu), query: values.sharp ? `sharp=${values.sharp}` : '' })
 const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const step = (/** @type {string} */ text) => console.log(`ok  ${text}`)
 const look = () => page.evaluate(() => {
@@ -23,7 +23,7 @@ const look = () => page.evaluate(() => {
 })
 /** @param {(s: Awaited<ReturnType<typeof look>>) => boolean} good @param {string} what */
 async function until(good, what, ms = 6000) {
-  const end = Date.now() + ms
+  const end = Date.now() + ms * (values.sharp ? 3 : 1)
   for (;;) {
     const s = await look()
     if (good(s)) return s
@@ -151,6 +151,25 @@ try {
   await press('Home')
   await until((s) => front(s.goal) === 0, 'the first one')
   step('Home and End go to the first disc and the last')
+
+  const views = await page.$$eval('#views button', (all) => all.map((b) => /** @type {HTMLElement} */ (b).dataset.view ?? ''))
+  for (const [i, view] of views.entries()) {
+    await press(String(i + 1))
+    const from = (await until((s) => s.view === view && !s.chosen, view)).goal
+    await press('ArrowRight')
+    await until((s) => s.goal === from + 1, `${view}: the next disc`)
+    await press('Enter')
+    await until((s) => Boolean(s.chosen?.list), `${view}: it comes close`)
+    await press('Enter')
+    await until((s) => s.chosen?.open === 1, `${view}: it opens`)
+    await press('Escape')
+    s = await until((s) => !s.chosen, `${view}: back`)
+    assert.ok(s.view === view && s.goal === from + 1, `${view}: back where it was`)
+    assert.ok(s.now.playing, `${view}: the music goes on`)
+    await press('ArrowLeft')
+    await until((s) => s.goal === from, `${view}: the one before`)
+  }
+  step(`in each view (${views.join(', ')}) the arrows, Enter, Enter again and Escape do the same`)
 } finally {
   await close()
 }

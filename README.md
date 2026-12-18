@@ -17,7 +17,7 @@ El segundo comando crea `CDs 3D.lnk` en esta carpeta: un clic abre la ventana, y
 
 | Para | Mouse | Teclado |
 | --- | --- | --- |
-| Cambiar de vista | botones de abajo | `1` a `4` |
+| Cambiar de vista | botones de abajo | `1` a `5` |
 | Recorrer los discos | arrastrar o rueda | `←` `→` |
 | Primer disco o último | | `Inicio` `Fin` |
 | Elegir un disco | clic | `Enter` |
