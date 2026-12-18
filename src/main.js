@@ -1,7 +1,7 @@
 // The page: which view, which case is in focus, what the person's hand does, and playing the album.
 import { Euler, Quaternion, Vector3 } from 'three'
 import { seeded } from './art.js'
-import { albumAt, ALL, CLOSE_UP, lensAt, only, poseAmong, poseBetween, REST, restIn, share, viewOf } from './layouts.js'
+import { albumAt, ALL, CLOSE_UP, lensAt, only, poseAmong, poseBetween, REST, reachOf, restIn, share, viewOf } from './layouts.js'
 import { groups, orderFor, ORDERS } from './order.js'
 import { headset } from './players/headset.js'
 import { createPlayer } from './players/player.js'
@@ -646,7 +646,7 @@ function arrange() {
   }
   const seen = VIEWS.filter(({ id: v }) => v === state.view || mix[v] !== 0 || trail.some((s) => s.mix[v] !== 0))
   // While the order changes the reach is always the same, so no disc on its way is left out, or let in, half way.
-  const [before, after] = [0, 1].map((side) => Math.max(...(rows.changing() ? VIEWS : seen).map((v) => v.reach[side])))
+  const [before, after] = [0, 1].map((side) => Math.max(...(rows.changing() ? VIEWS : seen).map((v) => reachOf(v, light)[side])))
   const fov = lensAt(mix)
   if (!trail.length) held.clear()
   const beside = (viewOf(state.view).rows ?? 0) * state.side
@@ -669,7 +669,7 @@ function arrange() {
     const pose = poseAmong(
       at.map((l) => ({
         share: shares[l.layer] ?? 0,
-        pose: () => poseBetween(parts, l.o, state.since, fov, { chance, slot: l.slot, side: state.side, dance: danced, row: rowFor(`${l.layer} ${l.slot}`, l.o) })
+        pose: () => poseBetween(parts, l.o, state.since, fov, { chance, slot: l.slot, side: state.side, light, dance: danced, row: rowFor(`${l.layer} ${l.slot}`, l.o) })
       })),
       chance[0]
     )

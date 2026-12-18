@@ -3,6 +3,8 @@
 import { Vector3 } from 'three'
 import { DEG, spot, turn } from './pose.js'
 
+const REACH = /** @type {[number, number]} */ ([7, 10])
+const SHORT = /** @type {[number, number]} */ ([7, 6]) // the farthest are a line each
 const ABOVE = 21 // degrees the viewer looks down
 const TALL = 6.2 // half a case's height: they tip over on their lower edge
 const APART = 4.1 // enough for the head of each print to show over the one before
@@ -13,7 +15,7 @@ const smooth = (/** @type {number} */ t) => {
 }
 
 /** @param {number} o @param {import('./pose.js').Which} which */
-const place = (o, { chance }) => {
+const place = (o, { chance, light }) => {
   const past = Math.max(0, -o)
   const behind = Math.max(0, o)
   const fallen = smooth(past)
@@ -22,8 +24,8 @@ const place = (o, { chance }) => {
   // Upright they lean back a little on the next one; flipped, each lies on top of the one before it.
   const under = Math.max(0, past - 1)
   const lean = -8 + 71 * fallen
-  // Past the last one drawn there is nothing to see: they come down from over the picture.
-  const high = 24 * Math.max(0, behind - 10)
+  // Past the last one drawn there is nothing to see: they come down from over the picture, taller where the light drawing is seen: a telephone.
+  const high = (light ? 32 : 24) * Math.min(4, Math.max(0, behind - (light ? SHORT : REACH)[1]))
   const foot = new Vector3((chance[0] - 0.5) * 0.9 * loose, high - TALL - 0.7 * fallen - 0.95 * under, 1.3 * fallen + 0.5 * under - APART * behind)
   const position = foot.add(new Vector3(0, TALL * Math.cos(lean * DEG), TALL * Math.sin(lean * DEG)))
   position.applyQuaternion(LOOK).add(new Vector3(0, -0.1, -32.5))
@@ -34,7 +36,8 @@ const place = (o, { chance }) => {
 export const crate = {
   id: 'crate',
   fov: 42.7,
-  reach: [7, 10],
+  reach: REACH,
+  short: SHORT,
   pull: [-0.003, 0.0052],
   out: [0, 2.4, 0],
   dim: 0.8,

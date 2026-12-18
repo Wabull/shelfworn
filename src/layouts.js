@@ -29,6 +29,9 @@ export function poseAt(view, o, t, which) {
   return late <= 0.0001 ? view.place(o, which) : view.arrive(o, late, t, which)
 }
 
+/** How many cases are drawn before and after the one in focus. @param {View} view @param {boolean} [light] whether the drawing is the light one */
+export const reachOf = (view, light) => (light && view.short) || view.reach
+
 const halfTan = (/** @type {number} */ fov) => Math.tan((fov * DEG) / 2)
 /** How far a lens stands from the cases for them to look the same size through it. */
 export const standBack = (/** @type {number} */ fov) => 15.5 / halfTan(fov)
@@ -61,7 +64,8 @@ export function poseBetween(mix, o, t, fov, which) {
     const part = mix[view.id]
     if (part === 0) continue
     // Out of the picture it waits just outside, so it comes back from near.
-    const pose = poseAt(view, Math.max(-view.reach[0] - 1.5, Math.min(view.reach[1] + 1.5, o)), t, which)
+    const [before, after] = reachOf(view, which.light)
+    const pose = poseAt(view, Math.max(-before - 1.5, Math.min(after + 1.5, o)), t, which)
     pose.position.z += standBack(view.fov)
     position.addScaledVector(pose.position, part)
     // No view turns a case past its back, so w > 0 always names the same one of the two quaternions.

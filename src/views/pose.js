@@ -6,7 +6,7 @@ import { Euler, MathUtils, Quaternion } from 'three'
  * The case being placed: its album's own chances, three numbers from 0 to 1 that never change, the
  * number of its place in the row, how far the hand has pulled the picture down, in rows,
  * which row it is in when that does not come from the offset, and how it dances.
- * @typedef {{ chance: [number, number, number], slot: number, side: number, row?: number, dance?: import('../serpent.js').Dance }} Which
+ * @typedef {{ chance: [number, number, number], slot: number, side: number, row?: number, light?: boolean, dance?: import('../serpent.js').Dance }} Which
  */
 /**
  * Where a text stands on a case, in the case's own centimetres: the point of the line it is written on,
@@ -21,6 +21,7 @@ import { Euler, MathUtils, Quaternion } from 'three'
  *   id: string,
  *   fov: number,
  *   reach: [number, number],
+ *   short?: [number, number],
  *   pull: [number, number],
  *   place: (o: number, which: Which) => Pose,
  *   arrive: (o: number, late: number, t: number, which: Which) => Pose,
@@ -31,7 +32,7 @@ import { Euler, MathUtils, Quaternion } from 'three'
  *   guide?: Spot[],
  * }} View
  *   `fov`: the lens, its vertical angle; `reach`: cases drawn before and after the one in focus, past
- *   which they are off screen; `pull`: places moved per pixel of drag, across and down; `arrive`: the
+ *   which they are off screen; `short`: the same for light drawing, if it is another; `pull`: places moved per pixel of drag, across and down; `arrive`: the
  *   same place while the view comes in, `late` going from 1 to 0; `out`: how far the case that plays
  *   stands out, where its disc is hard to see; `spines`: what is looked at is the spine; `dim`: how much
  *   the cases' top walls hold back their light; `rows`: they lie in rows of this
