@@ -22,13 +22,13 @@ async function realLibrary() {
   return library
 }
 
-/** @param {{ width: number, height: number, gpu: boolean | 'integrated', query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], library?: import('../server/library/library.mjs').Library, choose?: (title: string) => Promise<string | null>, scale?: number, more?: string[], outside?: string, first?: boolean }} options `gpu`: the fast card, or the processor's own; `outside`: come by this name, as a telephone; `first`: there are no discs yet, so there is no scene to wait for */
-export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', card, collection, library: given, choose, scale = 1, more = [], outside, first = false }) {
+/** @param {{ width: number, height: number, gpu: boolean | 'integrated', query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], library?: import('../server/library/library.mjs').Library, choose?: (title: string) => Promise<string | null>, scale?: number, more?: string[], outside?: string, first?: boolean, running?: number }} options `gpu`: the fast card, or the processor's own; `outside`: come by this name, as a telephone; `first`: there are no discs yet, so there is no scene to wait for; `running`: the port of a server that is already there */
+export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', card, collection, library: given, choose, scale = 1, more = [], outside, first = false, running }) {
   if (gpu) await waitForCard()
-  const library = given ?? (collection ? undefined : await realLibrary())
+  const library = given ?? (collection || running ? undefined : await realLibrary())
   const server = createApp(collection ?? /** @type {NonNullable<typeof library>} */ (library), { library, choose, ask, output, card, outside, shrink: outside ? (await import('../server/shrink.mjs')).shrink : undefined })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(null)))
-  const { port } = /** @type {import('node:net').AddressInfo} */ (server.address())
+  const port = running ?? /** @type {import('node:net').AddressInfo} */ (server.address()).port
   const way = outside ? await bringHere(outside, port) : null
   const profile = await mkdtemp(join(tmpdir(), 'cds-3d-'))
   const browser = await puppeteer.launch({

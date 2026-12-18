@@ -150,12 +150,12 @@ test('outside it answers to one name, over HTTPS, and only to look and listen', 
     for (const headers of [{ host: 'other.example.ts.net' }, { host: `${name}.evil.test` }, { host: `${name}:8443` }, { host: `x${name}` }, { ...from, origin: `http://${name}` }, { ...from, origin: 'https://evil.test' }, { ...from, origin: `http://127.0.0.1:${port}` }]) {
       assert.equal((await get('/', { headers })).status, 403, JSON.stringify(headers))
     }
-    for (const path of ['/api/card', '/api/alive', '/api/dj/now', '/api/%64j/now', '/api/dj/control']) {
+    for (const path of ['/api/card', '/api/alive', '/api/dj/now', '/api/%64j/now', '/api/dj/control', '/api/library', '/api/library/find', '/api/library/folders']) {
       for (const method of ['GET', 'POST']) assert.equal((await get(path, { method, headers: from, body: method === 'POST' ? '{}' : undefined })).status, 403, path)
     }
     assert.deepEqual([asked.length, counts.length], [orders, windows], 'nothing was asked of AIMP and no window was counted')
-    assert.deepEqual(JSON.parse((await get('/api/config', { headers: from })).bytes), { output: 'direct', away: true })
-    assert.deepEqual(JSON.parse((await get('/api/config')).bytes), { output: 'aimp', away: false }, 'the PC goes on as it was')
+    assert.deepEqual(JSON.parse((await get('/api/config', { headers: from })).bytes), { output: 'direct', away: true, library: false })
+    assert.deepEqual(JSON.parse((await get('/api/config')).bytes), { output: 'aimp', away: false, library: false }, 'the PC goes on as it was')
     for (let i = 0; i < 2; i++) assert.equal(String((await get('/api/cover/a1?size=512', { headers: from })).bytes), 'small whole')
     assert.deepEqual(sides, [512], 'made small once')
     assert.equal((await get('/api/cover/a1?size=513', { headers: from })).status, 400)

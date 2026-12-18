@@ -2,11 +2,11 @@
 
 *A physical media launcher.* Un lanzador de medios físicos.
 
-Una colección de discos como cajas de CD transparentes en 3D: se recorre, se elige un disco, se gira la caja, se abre la tapa y se lo reproduce. Es una página local para una sola PC. La lista de discos sale del índice que ya armó [B-Side](https://github.com/icaceresc/b-side); la música la reproduce la propia página. No modifica, mueve ni descarga archivos.
+Una colección de discos como cajas de CD transparentes en 3D: se recorre, se elige un disco, se gira la caja, se abre la tapa y se lo reproduce. Es una página local para una sola PC. Lee las carpetas de música que se le digan y la reproduce ella misma. No modifica, mueve ni descarga archivos.
 
 ## Abrirla
 
-Hace falta Windows, Node 24, Chrome o Edge, y la carpeta de B-Side al lado de esta (o `BSIDE_DIR` con su ruta).
+Hace falta Windows, Node 24, y Chrome o Edge.
 
 ```
 npm install
@@ -40,9 +40,24 @@ El segundo comando crea `CDs 3D.lnk` en esta carpeta: un clic abre la ventana, y
 
 Los botones y el puntero se esconden solos cuando la mano se queda quieta. Muestra toda la colección. Con `?n=20` en la dirección, veinte discos de artistas distintos.
 
+## La música
+
+La primera vez busca en la carpeta Música de Windows y en las que tengan nombre de música en la raíz de cada disco, y muestra cuántos discos encontró en cada una. Se confirma, se elige otra o se escribe dónde está (también una carpeta de red). Después se cambian desde la ayuda (`?`), en «Carpetas de música…». Si en la PC ya estaba B-Side, toma sus carpetas.
+
+Las etiquetas de cada archivo dicen qué disco es. Donde faltan, lo dicen las carpetas: `Artista/Álbum`, `Artista/1999 - Álbum`, `Artista - Álbum`, y `CD1` y `CD2` como un solo disco. La carátula es la imagen llamada `cover`, `folder`, `front` o `album`; si no, la que está dentro de la música; si no, otra imagen de la carpeta.
+
+Lo que leyó queda en `%LOCALAPPDATA%\Shelfworn`: la próxima vez abre con eso y solo lee lo que cambió. Un disco externo o una carpeta de red sin conectar no borra nada: sus discos siguen ahí y dicen por qué no suenan. Los archivos que están solo en la nube no se abren nunca.
+
+| Formato | Se ve | Suena |
+| --- | --- | --- |
+| FLAC (hasta 24 bits y 192 kHz), WAV, AIFF | sí | sí, sin cortes entre temas |
+| MP3, M4A/AAC, Ogg Vorbis, Opus | sí | sí, sin cortes si el archivo dice cuánto le agregó el codificador |
+| Un disco entero en un archivo con su CUE | sí, con sus temas | sí, si el formato suena |
+| ALAC, DSD (DSF y DFF), APE, WavPack, TAK, TTA, WMA, Musepack | sí | todavía no; al abrir la caja lo dice |
+
 ## Sonido
 
-La página lee los FLAC del disco, los decodifica y los pasa como una sola cinta: los temas que van pegados suenan sin corte. Un tema que falta o que está solo en la nube se nombra en pantalla y se saltea.
+La página lee los archivos del disco, los decodifica y los pasa como una sola cinta: los temas que van pegados suenan sin corte. Un tema que falta o que está solo en la nube se nombra en pantalla y se saltea.
 
 Para que suene por AIMP, a través de B-Side, crear `config.json` en esta carpeta con `{ "output": "aimp" }`.
 
@@ -68,10 +83,11 @@ Desde afuera solo se mira y se escucha: las órdenes a AIMP, la placa de la PC y
 - `src/art.js` dibuja el disco y el lomo gastado a partir de la carátula.
 - `src/words.js` tiene todos los textos de la página, en inglés y en español, y la lista de teclas.
 - `src/tracklist.js` reparte los temas en el interior de la tapa.
-- `src/players/` tiene las dos salidas de sonido, la página y AIMP, con la misma interfaz. `src/flac.js` corta los FLAC en cuadros.
+- `src/players/` tiene las dos salidas de sonido, la página y AIMP, con la misma interfaz. `src/sounds/` sabe abrir cada formato.
+- `server/library/` lee las carpetas, arma los discos y guarda el índice.
 - `server/` sirve la página y los temas de la colección en 127.0.0.1, solo para leer.
 
-`npm run check` corre tipos, estilo y tests. `node tools/try.mjs --gpu` usa la página con mouse y teclado en un navegador oculto y un B-Side simulado. `node tools/keys.mjs --gpu` hace todo el recorrido sin mouse. `node tools/languages.mjs --gpu` comprueba que ningún texto quede en el otro idioma. `node tools/guides.mjs --gpu` comprueba que las letras y los años sigan la dirección de su caja. `node tools/turn.mjs --gpu` comprueba hacia dónde gira el disco. `node tools/listen.mjs` compara, sin que suene, lo que sale del reproductor con el original. `node tools/same.mjs --gpu` comprueba que redibujar solo el disco que gira da la misma imagen que dibujar todo. `node tools/measure.mjs` mide el costo en la placa. `node tools/phone.mjs --gpu` la usa como un celular que entra de afuera, con el dedo y sin que suene, y cuenta cuánto baja. `node tools/smooth.mjs` usa la página con apuro en 4K (zoom rápido, cambios de vista seguidos, abrir una caja, recorrer) y falla si la placa, el procesador o un cuadro se pasan de su tiempo; con `--why` dice qué hacía la página en cada cuadro tarde. `node tools/perf.mjs --paced` mide la fluidez en 1080p y en 4K, y `node tools/tv.mjs` va y vuelve de 4K con distinta memoria libre en la placa. Las capturas quedan en `shots/` y `stages/`, que git ignora porque muestran carátulas.
+`npm run check` corre tipos, estilo y tests. `node tools/try.mjs --gpu` usa la página con mouse y teclado en un navegador oculto y un B-Side simulado. `node tools/keys.mjs --gpu` hace todo el recorrido sin mouse. `node tools/languages.mjs --gpu` comprueba que ningún texto quede en el otro idioma. `node tools/guides.mjs --gpu` comprueba que las letras y los años sigan la dirección de su caja. `node tools/turn.mjs --gpu` comprueba hacia dónde gira el disco. `node tools/listen.mjs` compara, sin que suene, lo que sale del reproductor con el original, y `node tools/formats.mjs` hace lo mismo con cada formato (los dos usan ffmpeg). `node tools/first.mjs --gpu` la abre por primera vez con música inventada y prueba todo lo que puede andar mal con una carpeta. `node tools/sizes.mjs` inventa colecciones de hasta 3000 discos y mide cuánto tarda en leerlas y en abrir, y cuánta memoria usa. `node tools/same.mjs --gpu` comprueba que redibujar solo el disco que gira da la misma imagen que dibujar todo. `node tools/measure.mjs` mide el costo en la placa. `node tools/phone.mjs --gpu` la usa como un celular que entra de afuera, con el dedo y sin que suene, y cuenta cuánto baja. `node tools/smooth.mjs` usa la página con apuro en 4K (zoom rápido, cambios de vista seguidos, abrir una caja, recorrer) y falla si la placa, el procesador o un cuadro se pasan de su tiempo; con `--why` dice qué hacía la página en cada cuadro tarde. `node tools/perf.mjs --paced` mide la fluidez en 1080p y en 4K, y `node tools/tv.mjs` va y vuelve de 4K con distinta memoria libre en la placa. Las capturas quedan en `shots/` y `stages/`, que git ignora porque muestran carátulas.
 
 ## Licencia
 
@@ -82,6 +98,7 @@ Shelfworn es software libre, bajo la [GPL, versión 3 o posterior](LICENSE) (`GP
 | Qué | Licencia | Para qué |
 | --- | --- | --- |
 | [three.js](https://github.com/mrdoob/three.js) | MIT | WebGL, lo único que usa la página |
+| [B-Side](https://github.com/icaceresc/b-side), su lector de etiquetas y sus reglas para armar los discos | [MIT](server/library/LICENSE) | leer la colección |
 | [sharp](https://github.com/lovell/sharp), con [libvips](https://github.com/libvips/libvips) | Apache-2.0, LGPL-3.0-or-later | achicar las carátulas para el celular |
 | [puppeteer-core](https://github.com/puppeteer/puppeteer) | Apache-2.0 | herramientas de captura y medición |
 | [TypeScript](https://github.com/microsoft/TypeScript) | Apache-2.0 | revisar tipos |

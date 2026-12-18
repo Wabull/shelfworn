@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { openLibrary } from '../server/library/library.mjs'
 import { findFolders } from '../server/library/scan.mjs'
+import { readTags } from '../server/library/tags.mjs'
 import { openPage } from './browser.mjs'
 import { apeFile, dsfFile, flacFile } from './made.mjs'
 import { cover } from './pretend.mjs'
@@ -128,6 +129,23 @@ try {
   step('with its disk away every disc is still there, and says why it does not sound')
 } finally {
   await close()
+}
+
+// A disk so slow that reading takes a while: what is ready can be seen, and the rest joins it.
+for (let i = 1; i <= 80; i++) await put(`../Slow/Somebody ${i}/Record ${i}/1.flac`, flacFile({ title: 'One' }))
+const slow = await openLibrary({ data: join(dir, 'slow data'), find: async () => [], read: async (path) => (await new Promise((resolve) => setTimeout(resolve, 900)), readTags(path)) })
+await slow.setFolders([join(dir, 'Slow')])
+while (!slow.albums.length) await new Promise((resolve) => setTimeout(resolve, 50))
+const late = await openPage({ width: 900, height: 700, gpu: Boolean(values.gpu), collection: slow, library: slow, first: true })
+try {
+  await late.page.evaluate(() => /** @type {any} */ (window).cds?.freeze(false))
+  await late.page.waitForFunction(() => /** @type {any} */ (window).cds?.shown(), { timeout: 30000 })
+  assert.notEqual(slow.status().phase, 'ready')
+  await late.page.waitForFunction(() => /^Reading your music: \d+ %$/.test(document.getElementById('fresh')?.textContent ?? ''), { timeout: 10000 })
+  await late.page.waitForFunction(() => document.getElementById('fresh')?.textContent === 'Your collection has changed · Show it', { timeout: 40000 })
+  step('while a slow disk is read the discs can be looked at, and it says when there is more to show')
+} finally {
+  await late.close()
   await rm(dir, { recursive: true, force: true })
 }
 process.exit()
