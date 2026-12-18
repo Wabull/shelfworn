@@ -58,6 +58,10 @@ Para que suene por AIMP, a través de B-Side, crear `config.json` en esta carpet
 
 `npm run check` corre tipos, estilo y tests. `node tools/try.mjs --gpu` usa la página con mouse y teclado en un navegador oculto y un B-Side simulado. `node tools/keys.mjs --gpu` hace todo el recorrido sin mouse. `node tools/turn.mjs --gpu` comprueba hacia dónde gira el disco. `node tools/listen.mjs` compara, sin que suene, lo que sale del reproductor con el original. `node tools/same.mjs --gpu` comprueba que redibujar solo el disco que gira da la misma imagen que dibujar todo. `node tools/measure.mjs` mide el costo en la placa. Las capturas quedan en `shots/` y `stages/`, que git ignora porque muestran carátulas.
 
+## Licencia
+
+Shelfworn es software libre, bajo la [GPL, versión 3 o posterior](LICENSE) (`GPL-3.0-or-later`).
+
 ## Librerías y recursos
 
 | Qué | Licencia | Para qué |
