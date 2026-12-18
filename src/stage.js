@@ -218,6 +218,8 @@ export async function createStage(canvas, { taken, given } = {}) {
 
   /** What the buffers were made for. */
   let made = ''
+  /** The samples they have, and whether the card said there was room. */
+  let room = 0
   let lost = false
 
   /** The shape of the window, at once. The buffers stay: while a window is being stretched the page stretches the picture, drawn for its new shape. */
@@ -243,7 +245,9 @@ export async function createStage(canvas, { taken, given } = {}) {
     }
     const k = Math.min(sharp, Math.sqrt((most * 1e6) / (w * h * ratio * ratio)))
     size.set(Math.round(w * ratio * k), Math.round(h * ratio * k))
-    while (gl.getError() !== gl.NO_ERROR); // not ours
+    // Asking the card waits for all it has been given to do, half a second when it is slow. What is smaller than what there was fits.
+    const asks = size.x * size.y * samples > room
+    if (asks) while (gl.getError() !== gl.NO_ERROR); // not ours
     target.setSize(size.x, size.y)
     copy.setSize(size.x, size.y)
     shown.setSize(size.x, size.y)
@@ -255,7 +259,7 @@ export async function createStage(canvas, { taken, given } = {}) {
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, buffer)
     }
     gl.bindRenderbuffer(gl.RENDERBUFFER, null)
-    const whole = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+    const whole = !asks || gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
     renderer.initRenderTarget(copy)
     renderer.initRenderTarget(shown)
     half.setSize(Math.round((540 * w) / h), 540)
@@ -263,9 +267,10 @@ export async function createStage(canvas, { taken, given } = {}) {
     softB.setSize(Math.round((270 * w) / h), 270)
     finish.uniforms.uTexel.value.set(1 / size.x, 1 / size.y)
     // Only the lack of memory counts: after the card comes back, letting go of what it had is an error too.
-    let full = false
-    for (let e = gl.getError(); e !== gl.NO_ERROR; e = gl.getError()) full ||= e === gl.OUT_OF_MEMORY
-    return whole && !full
+    let full = !whole
+    if (asks) for (let e = gl.getError(); e !== gl.NO_ERROR; e = gl.getError()) full ||= e === gl.OUT_OF_MEMORY
+    room = full ? 0 : size.x * size.y * samples
+    return !full
   }
 
   // The card can be taken away: its driver starts again, or it has no memory left. three makes its
@@ -277,6 +282,7 @@ export async function createStage(canvas, { taken, given } = {}) {
   canvas.addEventListener('webglcontextrestored', () => {
     lost = false
     made = ''
+    room = 0
     many = gl.createFramebuffer()
     ;[manyColour, manyDepth] = [gl.createRenderbuffer(), gl.createRenderbuffer()]
     given?.()

@@ -344,7 +344,7 @@ function moveZoom(x, y, softly = false) {
 
 /** Of the view that has them, also while going to another. */
 const ROWS = Math.max(0, ...VIEWS.map((v) => v.rows ?? 0))
-/** Turned while it is close, a case turns about what is being looked at: that point of it stays in the middle. @type {[number, number, number] | null} */
+/** Turned while it is close, a case turns about what is being looked at: that point of it stays where it is in the picture. @type {{ point: [number, number, number], x: number, y: number } | null} */
 let pin = null
 function keepPin() {
   const c = state.chosen
@@ -353,14 +353,18 @@ function keepPin() {
 }
 /** Before the case turns. */
 function pinHere() {
-  if (zoom.toZ > 1 && zoom.z === zoom.toZ && placed[0]) pin ??= stage.lookedAt(placed[0])
+  if (pin || zoom.toZ === 1 || zoom.z !== zoom.toZ || !placed[0]) return
+  const point = stage.lookedAt(placed[0])
+  if (!point) return
+  const at = stage.inPicture(placed[0], point)
+  pin = { point, x: at.x * zoom.z + zoom.x, y: at.y * zoom.z + zoom.y }
 }
 function followPin() {
   if (!pin) return
-  const at = stage.inPicture(placed[0], pin)
+  const at = stage.inPicture(placed[0], pin.point)
   const most = zoom.z - 1
-  zoom.x = zoom.toX = Math.max(-most, Math.min(most, -at.x * zoom.z))
-  zoom.y = zoom.toY = Math.max(-most, Math.min(most, -at.y * zoom.z))
+  zoom.x = zoom.toX = Math.max(-most, Math.min(most, pin.x - at.x * zoom.z))
+  zoom.y = zoom.toY = Math.max(-most, Math.min(most, pin.y - at.y * zoom.z))
 }
 
 const CLOSEST = 4.5
