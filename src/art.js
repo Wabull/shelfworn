@@ -180,17 +180,17 @@ export function spineLabel(cover, album, w = 128, h = 1344) {
   }
   const torn = Array.from({ length: 4 }, () => random() * 20)
   const light = luma(paper) > 0.42
-  const worn = /** @type {Rgb} */ (light ? [222, 218, 208] : [128, 124, 116])
+  const worn = /** @type {Rgb} */ (light ? [226, 220, 206] : [138, 130, 117])
   for (let y = 0; y < h; y++) {
     for (let xx = 0; xx < w; xx++) {
       const i = (y * w + xx) * 4
       const fine = random() - 0.5
       const blot = cloud(xx / 9, y / 9) * 0.6 + cloud(xx / 3.2 + 7, y / 3.2) * 0.4
       const edge = Math.min(xx, w - 1 - xx, (y * 1.2) | 0, ((h - 1 - y) * 1.2) | 0)
-      const rub = Math.max(0, 1 - edge / (3 + 13 * cloud(xx / 5 + 3, y / 14 + 11)))
-      const flake = Math.max(0, blot - 0.69) * 2.4
+      const rub = Math.max(0, 1 - edge / (2 + 20 * cloud(xx / 11 + 3, y / 34 + 11) ** 2))
+      const flake = Math.max(0, blot - 0.74) * 2.2
       const fade = Math.min(0.85, rub * 0.75 + flake)
-      const grain = 1 + fine * 0.2 + (blot - 0.5) * 0.34
+      const grain = 1 + fine * 0.16 + (blot - 0.5) * 0.3 + (cloud(xx / 30 + 2, y / 46 + 5) - 0.5) * 0.6
       for (let k = 0; k < 3; k++) px8[i + k] = (px8[i + k] * (1 - fade) + worn[k] * fade) * grain
       const tear = 1.2 + 3.4 * cloud(torn[0] + xx / 4, torn[1] + y / 5)
       px8[i + 3] = Math.max(0, Math.min(1, (Math.min(y, h - 1 - y) - tear * 1.6) / 1.5, (Math.min(xx, w - 1 - xx) - tear * 0.35 + 0.8) / 1.2)) * 255

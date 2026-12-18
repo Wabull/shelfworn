@@ -1,0 +1,109 @@
+// Checks the page's own player without anybody hearing it: a hidden, muted browser plays a made-up
+// album whose three tracks are one sound cut in pieces, and what comes out of the player is
+// compared with the original, sample by sample.
+//
+//   node tools/listen.mjs      (needs ffmpeg)
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openPage } from './browser.mjs'
+
+const RATE = 44100
+const CUTS = [0, 70001, 143210, 220500] // not on a frame's edge, on purpose
+const dir = await mkdtemp(join(tmpdir(), 'cds-3d-sound-'))
+const ffmpeg = (/** @type {string[]} */ ...args) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args], { windowsHide: true })
+const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
+ffmpeg('-f', 'lavfi', '-i', `aevalsrc=0.4*sin(2*PI*(200+90*t)*t)|0.3*sin(2*PI*317*t)+0.05*random(1):s=${RATE}:d=5`, '-sample_fmt', 's16', join(dir, 'all.wav'))
+for (let i = 0; i < 3; i++) ffmpeg('-i', join(dir, 'all.wav'), '-af', `atrim=start_sample=${CUTS[i]}:end_sample=${CUTS[i + 1]}`, join(dir, `${i}.flac`))
+ffmpeg('-i', join(dir, 'all.wav'), '-f', 'f32le', join(dir, 'all.pcm'))
+const pcm = await readFile(join(dir, 'all.pcm'))
+const original = new Float32Array(pcm.buffer, pcm.byteOffset, pcm.length / 4)
+
+const album = { id: 'a', title: 'Test', artist: 'Nobody', year: null, tracks: 3, hasCover: false }
+const collection = {
+  albums: [album, { ...album, id: 'gap', title: 'One missing' }],
+  cover: async () => null,
+  tracks: (/** @type {string} */ id) => (id === 'gap' ? ['0', 'cloud', '2'] : ['0', '1', '2']).map((t) => ({ id: t, title: `Track ${t}` })),
+  audio: async (/** @type {string} */ id) => (id === 'cloud' ? { path: '', size: 0, missing: 'está solo en la nube' } : { path: join(dir, `${id}.flac`), size: (await stat(join(dir, `${id}.flac`))).size, missing: null })
+}
+const { page, close } = await openPage({ width: 500, height: 400, gpu: false, collection })
+const step = (/** @type {string} */ text) => console.log(`ok  ${text}`)
+const now = () => page.evaluate(() => ({ .../** @type {any} */ (window).cds.now, note: document.getElementById('note')?.textContent }))
+/** Waits until the player says so. @param {boolean} playing */
+const until = (playing, ms = 12000) => page.waitForFunction((p) => /** @type {any} */ (window).cds.now.playing === p, { timeout: ms, polling: 20 }, playing)
+try {
+  // The recorder sits where the speakers' volume would be, after the reel.
+  await page.evaluate(async () => {
+    const { player } = /** @type {any} */ (window).cds
+    await player.play('a')
+    while (!player.output()) await new Promise((resolve) => setTimeout(resolve, 1))
+    const { context, node } = player.output()
+    const code = `registerProcessor('tap', class extends AudioWorkletProcessor { process([i]) { if (i[0]) this.port.postMessage(i.map((c) => c.slice())); return true } })`
+    await context.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })))
+    const tap = new AudioWorkletNode(context, 'tap', { numberOfOutputs: 1 })
+    node.connect(tap).connect(context.destination)
+    /** @type {Float32Array[][]} */
+    const heard = []
+    Object.assign(window, { heard })
+    tap.port.onmessage = (e) => heard.push(e.data)
+    await player.play('a') // again, now that it is recorded
+  })
+  await until(true)
+  await until(false)
+  assert.equal((await now()).albumId, null)
+  /** @type {number[][]} */
+  const heard = await page.evaluate(() => {
+    const blocks = /** @type {any} */ (window).heard
+    return [0, 1].map((c) => blocks.flatMap((/** @type {Float32Array[]} */ b) => [...b[c]]))
+  })
+  // The first recorded sound belongs to the play that was cut short; the last run is the whole album.
+  const close16 = (/** @type {number} */ a, /** @type {number} */ b) => Math.abs(a - b) < 1 / 32768
+  let start = -1
+  for (let s = heard[0].length - original.length / 2; s >= 0 && start < 0; s--) {
+    let same = true
+    for (let k = 1; k < 400 && same; k++) same = close16(heard[0][s + k], original[2 * k])
+    if (same) start = s
+  }
+  assert.ok(start >= 0, 'the album is in the recording')
+  let wrong = 0
+  for (let k = 0; k < original.length / 2; k++) if (!close16(heard[0][start + k], original[2 * k]) || !close16(heard[1][start + k], original[2 * k + 1])) wrong++
+  assert.equal(wrong, 0, `${wrong} samples differ`)
+  step(`three tracks sound as one: ${original.length / 2} samples, none missing, added or changed`)
+
+  await page.evaluate(() => void /** @type {any} */ (window).cds.player.play('a'))
+  await until(true)
+  await wait(400)
+  await page.evaluate(() => /** @type {any} */ (window).cds.player.pause())
+  assert.equal((await now()).playing, false)
+  const at = () => page.evaluate(() => /** @type {any} */ (window).cds.player.output().context.currentTime)
+  const paused = await at()
+  await wait(500)
+  assert.equal(await at(), paused)
+  await page.evaluate(() => /** @type {any} */ (window).cds.player.resume())
+  await until(true, 2000)
+  step('a pause stops the tape where it is, and it goes on from there')
+
+  const left = async () => {
+    const from = Date.now()
+    await until(false)
+    return (Date.now() - from) / 1000
+  }
+  await page.evaluate(() => /** @type {any} */ (window).cds.player.skip(1))
+  await page.evaluate(() => /** @type {any} */ (window).cds.player.skip(1))
+  await wait(300)
+  const rest = await left()
+  assert.ok(rest < 2.6, `the last track takes 1.8 s, not ${rest}`)
+  step('next goes to the next track, and the state turns off when the album ends')
+
+  await page.evaluate(() => void /** @type {any} */ (window).cds.player.play('gap'))
+  await until(true)
+  await until(false)
+  assert.match((await now()).note ?? '', /Track cloud: está solo en la nube/)
+  step('a track that is not on this PC is named, and the next one sounds')
+} finally {
+  await close()
+  await rm(dir, { recursive: true, force: true })
+}
+process.exit()

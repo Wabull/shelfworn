@@ -13,10 +13,10 @@ const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 /** The DJ as the tools see it: it answers, and nothing sounds. @param {{ tool: string }} call */
 export const silentDj = async (call) => ({ status: 200, body: call.tool === 'now_playing' ? { data: { state: 'stopped', albumId: null } } : { data: { ok: true } } })
 
-/** @param {{ width: number, height: number, gpu: boolean, query?: string, ask?: typeof silentDj, scale?: number }} options */
-export async function openPage({ width, height, gpu, query = '', ask = silentDj, scale = 1 }) {
+/** @param {{ width: number, height: number, gpu: boolean, query?: string, ask?: typeof silentDj, output?: string, collection?: Parameters<typeof createApp>[0], scale?: number }} options */
+export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', collection, scale = 1 }) {
   if (gpu) await waitForCard()
-  const server = createApp(await openCollection(), { ask })
+  const server = createApp(collection ?? (await openCollection()), { ask, output })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(null)))
   const { port } = /** @type {import('node:net').AddressInfo} */ (server.address())
   const profile = await mkdtemp(join(tmpdir(), 'cds-3d-'))
@@ -25,7 +25,7 @@ export async function openPage({ width, height, gpu, query = '', ask = silentDj,
     headless: true,
     userDataDir: profile,
     defaultViewport: { width, height, deviceScaleFactor: scale },
-    args: gpu ? ['--use-angle=d3d11', '--force_high_performance_gpu', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing']
+    args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(gpu ? ['--use-angle=d3d11', '--force_high_performance_gpu', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'])]
   })
   const page = await browser.newPage()
   page.on('console', (m) => m.type() === 'error' && console.error('page:', m.text()))

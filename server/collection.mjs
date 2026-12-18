@@ -52,6 +52,14 @@ export function imageType(/** @type {Buffer} */ b) {
   return null
 }
 
+/** A file OneDrive keeps only in the cloud has no blocks here, and opening it would download it. @param {string} path */
+async function onThisPc(path) {
+  const info = await stat(path).catch(() => null)
+  if (!info) return { size: 0, missing: 'el archivo ya no está' }
+  if (info.size > 0 && info.blocks === 0) return { size: 0, missing: 'está solo en la nube; marcalo en OneDrive como «Mantener siempre en este dispositivo»' }
+  return { size: info.size, missing: null }
+}
+
 export async function openCollection(where = places()) {
   const { buildModel } = await import(pathToFileURL(join(where.bside, 'src/library/model.mjs')).href)
   const index = JSON.parse(await readFile(where.index, 'utf8'))
@@ -66,13 +74,20 @@ export async function openCollection(where = places()) {
     async cover(id) {
       const source = model.images.get(model.albumById.get(id)?.cover)
       if (!source) return null
-      const info = await stat(source.path).catch(() => null)
-      // A file OneDrive keeps only in the cloud has no blocks here, and opening it would download it.
-      if (!info || (info.size > 0 && info.blocks === 0)) return null
+      if ((await onThisPc(source.path)).missing) return null
       let bytes = await readFile(source.path)
       if (source.type === 'embedded') bytes = bytes.subarray(source.offset, source.offset + source.length)
       const type = imageType(bytes)
       return type ? { bytes, type } : null
+    },
+    /** An album's tracks, in the disc's order. @param {string} albumId */
+    tracks: (albumId) => /** @type {string[]} */ (model.albumTracks.get(albumId) ?? []).map((id) => ({ id, title: /** @type {string} */ (model.trackById.get(id).title) })),
+    /** Where a track is and its size, or why it cannot sound. Only ids the index knows have a place. @param {string} id */
+    async audio(id) {
+      const path = /** @type {string | undefined} */ (model.paths.get(id))
+      if (!path) return null
+      const { size, missing } = await onThisPc(path)
+      return { path, size, missing: missing ?? (/\.flac$/i.test(path) ? null : 'no es FLAC') }
     }
   }
 }

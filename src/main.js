@@ -1,6 +1,7 @@
 // The page: which view, which case is in focus, what the person's hand does, and playing the album.
 import { Euler, Quaternion, Vector3 } from 'three'
 import { albumAt, ENTER, FOV, lensAt, only, poseBetween, REACH, REST, VIEWS } from './layouts.js'
+import { createPlayer } from './players/player.js'
 import { createStage, skinTexture } from './stage.js'
 
 /** @typedef {import('./art.js').Album} Album */
@@ -308,7 +309,6 @@ function choose(/** @type {number} */ slot) {
     state.goal = state.scroll = slot
     state.chosen = { album, print: null, yaw: 0, pitch: 0, dyaw: 0, dpitch: 0, open: 0, opening: false, spin: 0, whirl: 0 }
     controls()
-    void refreshNow()
     // Close up, the print deserves every pixel the cover has.
     void paint(album, { least: LIST_PRINT, most: 1400, label: false }).then(({ print }) => {
       if (state.chosen?.album !== album) return print.close()
@@ -335,7 +335,7 @@ function toggleLid() {
   wake()
 }
 
-// --- Playing, through B-Side --------------------------------------------------------------------------
+// --- Playing --------------------------------------------------------------------------
 
 let noteTimer = 0
 function say(/** @type {string} */ text) {
@@ -345,41 +345,40 @@ function say(/** @type {string} */ text) {
   noteTimer = window.setTimeout(() => $('note').classList.remove('on'), 4200)
 }
 
-async function dj(/** @type {string} */ name, body = {}) {
-  const res = await fetch(`/api/dj/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  const out = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(out?.error?.message ?? 'B-Side no pudo')
-  return out
-}
-
-let asking = false
-async function refreshNow() {
-  if (asking) return
-  asking = true
-  const data = await dj('now').then((r) => r.data, () => null)
-  asking = false
-  const was = `${now.playing} ${now.albumId}`
-  now.playing = data?.state === 'playing'
-  now.albumId = data?.albumId ?? null
-  if (was === `${now.playing} ${now.albumId}`) return
-  controls()
-  wake()
-}
-setInterval(() => {
-  if (state.chosen && !document.hidden) void refreshNow()
-}, 1000)
-
-async function playOrPause() {
-  const c = state.chosen
-  if (!c) return
-  try {
-    if (now.albumId === c.album.id) await dj('control', { action: now.playing ? 'pause' : 'play' })
-    else await dj('play', { albumId: c.album.id })
-  } catch (error) {
-    say(error instanceof Error ? error.message : String(error))
+const { output } = await (await fetch('/api/config')).json()
+const player = createPlayer(output, {
+  trouble: say,
+  changed({ playing, albumId }) {
+    if (now.playing === playing && now.albumId === albumId) return
+    Object.assign(now, { playing, albumId })
+    controls()
+    wake()
   }
-  await refreshNow()
+})
+
+/** With a case close up, its album; anywhere else, whatever was sounding. */
+function playOrPause() {
+  const albumId = state.chosen?.album.id ?? now.albumId
+  if (!albumId) return
+  if (albumId !== now.albumId) void player.play(albumId)
+  else void (now.playing ? player.pause() : player.resume())
 }
+
+// --- Nothing on screen but the discs ------------------------------------------------------------------
+
+let quiet = 0
+/** The buttons and the pointer show while the hand moves, and leave with it. */
+function stir() {
+  document.body.classList.remove('quiet')
+  clearTimeout(quiet)
+  quiet = window.setTimeout(() => {
+    if (!document.querySelector('nav:hover, #close-up:hover, button:focus-visible')) document.body.classList.add('quiet')
+  }, 2200)
+}
+addEventListener('pointermove', stir)
+addEventListener('pointerdown', stir)
+addEventListener('focusin', stir)
+stir()
 
 // --- The hand ------------------------------------------------------------------------------------------
 
@@ -433,7 +432,9 @@ canvas.addEventListener('pointerup', (e) => {
   if (!clicked || state.then) return
   const i = stage.pick(placed, e.clientX, e.clientY)
   if (i < 0) return
-  if (state.chosen) toggleLid()
+  const c = state.chosen
+  if (c?.opening && stage.onDisc(placed[0], e.clientX, e.clientY)) playOrPause()
+  else if (c) toggleLid()
   else choose(slots[i])
 })
 canvas.addEventListener('pointercancel', () => {
@@ -450,6 +451,9 @@ canvas.addEventListener('wheel', (e) => {
 /** What a key does, or undefined when it is not ours. @param {string} key @returns {(() => void) | undefined} */
 function keyAction(key) {
   const c = state.chosen
+  if (key === 'MediaPlayPause' || (key === ' ' && (!c || c.opening))) return playOrPause
+  if (key === 'MediaTrackNext' || key === 'n') return () => void player.skip(1)
+  if (key === 'MediaTrackPrevious' || key === 'p') return () => void player.skip(-1)
   if (key === 'f') {
     return () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())
   }
@@ -463,7 +467,7 @@ function keyAction(key) {
       ArrowUp: () => (c.dpitch = -1.6),
       ArrowDown: () => (c.dpitch = 1.6)
     }
-    return key === ' ' && c.opening ? () => void playOrPause() : keys[key]
+    return keys[key]
   }
   if (key === 'Enter') return () => choose(Math.round(state.goal))
   if (key === 'ArrowRight' || key === 'ArrowUp') return () => (state.goal = Math.round(state.goal) + 1)
@@ -486,7 +490,7 @@ $('views').addEventListener('click', (e) => {
   if (view) show(/** @type {View} */ (view))
 })
 $('back').addEventListener('click', leave)
-$('play').addEventListener('click', () => void playOrPause())
+$('play').addEventListener('click', playOrPause)
 addEventListener('resize', () => {
   stage.resize()
   wake()
@@ -513,7 +517,7 @@ Object.assign(window, {
       step(dt)
       render()
     },
-    now,
+    now, player,
     ready: () => making === 0 && wanted.length > 0 && wanted.every((a) => skins.get(a.id)?.skin)
   }
 })

@@ -1,4 +1,5 @@
 // node server/index.mjs [--open]: serves the page and, with --open, shows it in its own window.
+import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { createApp } from './app.mjs'
 import { openCollection } from './collection.mjs'
@@ -22,8 +23,11 @@ function onWindows(/** @type {number} */ windows) {
   }, 1500)
 }
 
+// Optional: { "output": "aimp" } lets AIMP make the sound, through B-Side, instead of the page.
+const { output = 'direct' } = JSON.parse(await readFile(new URL('../config.json', import.meta.url), 'utf8').catch(() => '{}'))
+
 const app = await openCollection().then(
-  (collection) => createApp(collection, { onWindows }),
+  (collection) => createApp(collection, { output, onWindows }),
   (error) => {
     console.error(error)
     return createServer((_, res) => {

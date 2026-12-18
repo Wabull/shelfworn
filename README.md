@@ -1,6 +1,6 @@
 # CDs 3D
 
-Una colección de discos como cajas de CD transparentes en 3D: se recorre, se elige un disco, se gira la caja, se abre la tapa y se lo reproduce. Es una página local para una sola PC. Lee la biblioteca que ya armó [B-Side](https://github.com/icaceresc/b-side) y le pide a B-Side que reproduzca. No modifica, mueve ni descarga música.
+Una colección de discos como cajas de CD transparentes en 3D: se recorre, se elige un disco, se gira la caja, se abre la tapa y se lo reproduce. Es una página local para una sola PC. La lista de discos sale del índice que ya armó [B-Side](https://github.com/icaceresc/b-side); la música la reproduce la propia página. No modifica, mueve ni descarga archivos.
 
 ## Abrirla
 
@@ -19,12 +19,19 @@ El segundo comando crea `CDs 3D.lnk` en esta carpeta: un clic abre la ventana, y
 | Recorrer | arrastrar o rueda | flechas |
 | Elegir un disco | clic | `Enter` |
 | Girar la caja | arrastrar | flechas |
-| Abrir y cerrar la tapa | clic en la caja | `Enter` |
-| Reproducir o pausar | botón, con la tapa abierta | espacio |
+| Abrir y cerrar la tapa | clic en la caja o en la tapa | `Enter` |
+| Reproducir o pausar | clic en el disco, con la tapa abierta | espacio |
+| Tema siguiente o anterior | | `n` y `p`, o las teclas multimedia |
 | Volver | botón | `Escape` |
 | Pantalla completa | | `f` |
 
-Muestra 20 discos. Con `?n=all` en la dirección, todos.
+Los botones y el puntero se esconden solos cuando la mano se queda quieta. Muestra 20 discos. Con `?n=all` en la dirección, todos.
+
+## Sonido
+
+La página lee los FLAC del disco, los decodifica y los pasa como una sola cinta: los temas que van pegados suenan sin corte. Un tema que falta o que está solo en la nube se nombra en pantalla y se saltea.
+
+Para que suene por AIMP, a través de B-Side, crear `config.json` en esta carpeta con `{ "output": "aimp" }`.
 
 ## Cómo está hecha
 
@@ -33,9 +40,10 @@ Muestra 20 discos. Con `?n=all` en la dirección, todos.
 - `src/shaders.js` tiene los materiales: plástico que deforma lo que hay detrás, dorso con difracción, papel.
 - `src/stage.js` dibuja las cajas de la más lejana a la más cercana, para que cada una se vea a través de la siguiente.
 - `src/art.js` dibuja el disco y el lomo gastado a partir de la carátula.
-- `server/` sirve la página en 127.0.0.1 y le pasa a B-Side solo tres pedidos: qué suena, reproducir un disco y pausar o seguir.
+- `src/players/` tiene las dos salidas de sonido, la página y AIMP, con la misma interfaz. `src/flac.js` corta los FLAC en cuadros.
+- `server/` sirve la página y los temas de la colección en 127.0.0.1, solo para leer.
 
-`npm run check` corre tipos, estilo y tests. `node tools/try.mjs --gpu` usa la página con mouse y teclado en un navegador oculto y un B-Side simulado. `node tools/measure.mjs` mide el costo en la placa. Las capturas quedan en `shots/` y `stages/`, que git ignora porque muestran carátulas.
+`npm run check` corre tipos, estilo y tests. `node tools/try.mjs --gpu` usa la página con mouse y teclado en un navegador oculto y un B-Side simulado. `node tools/listen.mjs` compara, sin que suene, lo que sale del reproductor con el original. `node tools/measure.mjs` mide el costo en la placa. Las capturas quedan en `shots/` y `stages/`, que git ignora porque muestran carátulas.
 
 ## Librerías y recursos
 

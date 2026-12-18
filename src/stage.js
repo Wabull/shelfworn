@@ -14,9 +14,10 @@ import { BLUR, FINISH, GLASS, SOLID } from './shaders.js'
 /** Where the disc lies in the model, in centimetres (blender/case.py). */
 const DISC = new Vector2(0.73, 0)
 const DISC_RADIUS = 5.65
-const HINGE_X = -7.1
+/** The lid turns about the middle of the spine column, so its edge ends against the spine. */
+const HINGE_X = -6.35
 const BOX = new Box3(new Vector3(-7.1, -6.25, -0.63), new Vector3(7.1, 6.25, 0.63))
-const OPEN_LID = new Box3(new Vector3(-21.3, -6.25, -0.63), new Vector3(-7.1, 6.25, 0))
+const OPEN_LID = new Box3(new Vector3(-19.8, -6.25, -0.63), new Vector3(-7.1, 6.25, 0))
 const SAMPLES = 4
 /** Everything the lid sweeps while it turns. */
 const SWEEP = new Box3(new Vector3(-21.4, -6.3, -0.7), new Vector3(7.2, 6.3, 14.5))
@@ -139,6 +140,7 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
   const adopt = () => /** @type {any} */ (renderer).setRenderTargetFramebuffer(target, many)
   const copy = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
   const softA = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
+  const half = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
   const softB = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
   shared.uBehind.value = copy.texture
 
@@ -172,6 +174,7 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
     }
     gl.bindRenderbuffer(gl.RENDERBUFFER, null)
     renderer.initRenderTarget(copy)
+    half.setSize(Math.round((540 * w) / h), 540)
     softA.setSize(Math.round((270 * w) / h), 270)
     softB.setSize(Math.round((270 * w) / h), 270)
     finish.uniforms.uTexel.value.set(1 / size.x, 1 / size.y)
@@ -266,7 +269,8 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
         renderer.setRenderTarget(to)
         renderer.render(blur.scene, flat)
       }
-      run(copy, softB, 1, 0)
+      run(copy, half, 0.4, 0.4) // a step of its own, or thin bright lines break up
+      run(half, softB, 1, 0)
       run(softB, softA, 0, 1)
     }
     finish.uniforms.uMist.value = view.close ? 0 : 1
@@ -298,6 +302,16 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
     return best
   }
 
+  /** Whether a point of the page is on a case's disc. @param {Placed} c @param {number} x @param {number} y */
+  function onDisc(c, x, y) {
+    setMatrices(c)
+    ray.origin.set(0, 0, 0)
+    ray.direction.set((x / canvas.clientWidth) * 2 - 1, 1 - (y / canvas.clientHeight) * 2, 0.5).unproject(camera).normalize()
+    ray.applyMatrix4(inverse.copy(caseMatrix).invert())
+    hit.copy(ray.origin).addScaledVector(ray.direction, (0.16 - ray.origin.z) / ray.direction.z)
+    return Math.hypot(hit.x - DISC.x, hit.y - DISC.y) < DISC_RADIUS
+  }
+
   resize()
-  return { draw, pick, resize, renderer, anisotropy, size, drawn: () => drawn }
+  return { draw, pick, onDisc, resize, renderer, anisotropy, size, drawn: () => drawn }
 }

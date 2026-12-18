@@ -4,3 +4,4 @@ shots/
 *.log
 stages/
 *.lnk
+config.json

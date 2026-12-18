@@ -1,6 +1,8 @@
 // The page, the albums, their covers and the DJ, on 127.0.0.1 only.
 import { createServer } from 'node:http'
+import { createReadStream } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import { pipeline } from 'node:stream/promises'
 import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pick } from './collection.mjs'
@@ -19,10 +21,21 @@ export function fileFor(path, root = ROOT) {
   return file.startsWith(base + sep) ? file : null
 }
 
+/** The bytes a Range header asks for out of `size`, or null when it makes no sense. @param {string | undefined} range @param {number} size */
+export function rangeOf(range, size) {
+  if (range === undefined) return { from: 0, to: size - 1 }
+  const [, a, b] = /^bytes=(\d*)-(\d*)$/.exec(range) ?? []
+  if (!a && !b) return null
+  const from = a ? Number(a) : Math.max(0, size - Number(b))
+  const to = a && b ? Math.min(Number(b), size - 1) : size - 1
+  return from <= to && from < size ? { from, to } : null
+}
+
 /**
- * @param {{ albums: import('./collection.mjs').Album[], cover: (id: string) => Promise<{ bytes: Buffer, type: string } | null> }} collection
+ * @param {{ albums: import('./collection.mjs').Album[], cover: (id: string) => Promise<{ bytes: Buffer, type: string } | null>,
+ *   tracks: (albumId: string) => { id: string, title: string }[], audio: (id: string) => Promise<{ path: string, size: number, missing: string | null } | null> }} collection
  */
-export function createApp(collection, { ask = askDj, onWindows = /** @type {(open: number) => void} */ (() => {}) } = {}) {
+export function createApp(collection, { ask = askDj, output = 'direct', onWindows = /** @type {(open: number) => void} */ (() => {}) } = {}) {
   let windows = 0
   return createServer(async (req, res) => {
     const send = (/** @type {number} */ status, /** @type {any} */ body, type = 'application/json; charset=utf-8', cache = 'no-store') => {
@@ -62,6 +75,25 @@ export function createApp(collection, { ask = askDj, onWindows = /** @type {(ope
       if (path.startsWith('/api/cover/')) {
         const cover = await collection.cover(path.slice('/api/cover/'.length))
         return cover ? send(200, cover.bytes, cover.type, 'private, max-age=3600') : send(404, { error: 'no cover' })
+      }
+      if (path === '/api/config') return send(200, { output })
+      if (path.startsWith('/api/tracks/')) return send(200, collection.tracks(path.slice('/api/tracks/'.length)))
+      if (path.startsWith('/api/audio/')) {
+        const track = await collection.audio(path.slice('/api/audio/'.length))
+        if (!track) return send(404, { error: 'no está en la colección' })
+        if (track.missing) return send(409, { error: track.missing })
+        const range = rangeOf(req.headers.range, track.size)
+        if (!range) {
+          res.writeHead(416, { 'content-range': `bytes */${track.size}` }).end()
+          return
+        }
+        res.writeHead(req.headers.range ? 206 : 200, {
+          'content-type': 'audio/flac', 'content-length': range.to - range.from + 1, 'accept-ranges': 'bytes', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+          ...(req.headers.range ? { 'content-range': `bytes ${range.from}-${range.to}/${track.size}` } : {})
+        })
+        // A listener that leaves half way is not a fault.
+        await pipeline(createReadStream(track.path, { start: range.from, end: range.to }), res).catch(() => {})
+        return
       }
       const file = fileFor(path)
       const bytes = file && (await readFile(file).catch(() => null))

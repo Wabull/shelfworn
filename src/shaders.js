@@ -7,6 +7,7 @@ varying vec3 vNormalLocal;
 varying vec3 vNormalWorld;
 varying vec3 vWorld;
 varying vec2 vUv;
+varying vec3 vEye;
 void main() {
   vLocal = position;
   vUv = uv;
@@ -14,6 +15,7 @@ void main() {
   vNormalWorld = normalize(mat3(modelMatrix) * normal);
   vec4 world = modelMatrix * vec4(position, 1.0);
   vWorld = world.xyz;
+  vEye = (cameraPosition - vWorld) * mat3(modelMatrix); // the viewer's side, along the case's own axes
   gl_Position = projectionMatrix * viewMatrix * world;
 }`
 
@@ -23,6 +25,7 @@ varying vec3 vNormalLocal;
 varying vec3 vNormalWorld;
 varying vec3 vWorld;
 varying vec2 vUv;
+varying vec3 vEye;
 uniform float uClose;   // 0 in the four views, 1 with one case close up
 
 // How much of [from, to] a soft window around x sees. Widening it keeps the total light.
@@ -47,7 +50,8 @@ float room(vec3 d, float wide) {
 float lamps(vec3 d, float wide) {
   float back = atan(d.x, -d.z);
   float a = wide * 1.4;
-  return (3.6 * band(back, -0.05, 0.17, 0.012 + a) + 2.6 * band(back, 0.42, 0.58, 0.02 + a)) * band(d.y, -0.6, 0.6, 0.05 + wide);
+  float below = 5.0 * band(d.y, -0.935, -0.872, 0.012 + wide) * band(back, -0.6, 2.4, 0.15 + a);
+  return (1.0 - 0.92 * uClose) * (below + (3.6 * band(back, -0.05, 0.17, 0.012 + a) + 2.6 * band(back, 0.42, 0.58, 0.02 + a)) * band(d.y, -0.6, 0.6, 0.05 + wide));
 }
 vec3 toEye() { return normalize(cameraPosition - vWorld); }
 `
@@ -93,10 +97,10 @@ vec3 grating(vec3 l, vec3 v, vec3 radial, vec3 around, vec3 n, float strength) {
   vec3 h = l + v;
   // Light only comes back where the track does not turn it aside, which draws a wedge of the disc.
   float w = dot(normalize(h), around);
-  float wedge = exp(-w * w * 26.0);
+  float wedge = exp(-w * w * 16.0);
   float path = abs(dot(h, radial)) * 1.6;
   vec3 c = vec3(0.0);
-  for (int k = 1; k <= 3; k++) c += spectrum(path / float(k)) / (0.7 + 0.5 * float(k));
+  for (int k = 1; k <= 2; k++) c += spectrum(path / float(k)) / (0.7 + 0.5 * float(k));
   float white = exp(-path * path * 22.0) * 0.55;
   return (c + white) * wedge * strength * step(0.0, dot(n, l));
 }
@@ -115,13 +119,15 @@ void main() {
   vec3 radial = normalize(ax * u.x + ay * u.y);
   vec3 around = normalize(ay * u.x - ax * u.y);
   float facing = max(dot(n, v), 0.0);
-  vec3 base = mix(vec3(0.030, 0.031, 0.036), vec3(0.135, 0.130, 0.145), uClose);
+  // Seen from the disc's centre, so the colours fan out in straight wedges.
+  vec3 c0 = vWorld - (ax * p.x + ay * p.y) * uRadius;
+  vec3 far = normalize(cameraPosition - c0);
+  vec3 base = mix(vec3(0.030, 0.031, 0.036), vec3(0.108, 0.118, 0.134), uClose);
   base += mix(0.02, 0.10, uClose) * pow(abs(dot(radial, normalize(vec3(0.75, 0.2, 0.4)))), 6.0);
   vec3 col = base * (0.6 + 0.4 * facing);
   float shine = mix(0.25, 1.0, uClose);
-  col += shine * grating(normalize(vec3(0.35, -0.75, 0.75)), v, radial, around, n, 1.15);
-  col += shine * grating(normalize(vec3(-0.62, 0.62, 0.65)), v, radial, around, n, 0.50);
-  col += shine * grating(normalize(vec3(0.85, 0.35, 0.45)), v, radial, around, n, 0.32);
+  col += shine * grating(normalize(vec3(0.35, -0.75, 0.75)), far, radial, around, n, 0.62);
+  col += shine * grating(normalize(vec3(-0.62, 0.62, 0.65)), far, radial, around, n, 0.34);
   // Data starts after the mirror band, where the pressing plant writes a code in bars.
   float inner = 1.0 - smoothstep(0.342, 0.346, r);
   vec3 ring = vec3(mix(0.02, 0.055, uClose));
@@ -149,11 +155,12 @@ void main() {
   if (t.a < 0.5) discard;
   vec3 n = normalize(vNormalWorld);
   if (!gl_FrontFacing) n = -n;
-  vec3 bare = vec3(0.64, 0.61, 0.56);
+  vec3 bare = vec3(0.86, 0.82, 0.75);
   bool printed = gl_FrontFacing && uBlank < 0.5;
   vec3 col = printed ? t.rgb : bare;
   float light = 0.62 + 0.42 * max(dot(n, normalize(vec3(-0.25, 0.35, 0.9))), 0.0);
-  if (!printed) light *= smoothstep(0.1, 1.0, dot(n, toEye()));
+  if (!printed) light *= smoothstep(-0.1, 0.75, dot(n, toEye()));
+  if (!gl_FrontFacing) light *= 0.3; // the inside of the folded strip
   gl_FragColor = vec4(col * light * mix(1.0, 0.80, uClose), 1.0);
 }`
 }
@@ -169,12 +176,16 @@ export const GLASS = {
 uniform sampler2D uBehind;
 uniform sampler2D uHairlines;
 uniform vec2 uSize;
+uniform vec2 uDisc;
 uniform float uBend;    // how far the picture behind shifts, in picture heights
 uniform float uTint;
 void main() {
   vec3 n = normalize(vNormalWorld);
   vec3 local = normalize(vNormalLocal);
   if (!gl_FrontFacing) { n = -n; local = -local; }
+  float hub = 1.0 - smoothstep(0.80, 0.86, length(vLocal.xy - uDisc));
+  vec3 crooked = sin(vLocal.yzx * vec3(9.0, 14.0, 11.0) + vLocal.zxy * 12.0) * 0.6 * hub * (1.0 - smoothstep(0.9, 1.0, abs(local.z)));
+  n = normalize(n + crooked);
   vec3 v = toEye();
   float facing = clamp(dot(n, v), 0.0, 1.0);
   float fresnel = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
@@ -190,15 +201,17 @@ void main() {
   float curve = 1.0 - flatness;
   float l = room(refl, wide) * (0.10 + fresnel) + room(bent, wide) * 0.09;
   float wall = (1.0 - plate) * flatness;
+  // The hub is dark plastic with a few splinters of light.
+  l *= mix(1.0, 0.3, hub);
   // A bevel too thin to see as a shape still draws a line.
-  l = l * (curve * mix(1.5, 4.5, thin) + wall * 0.04) + thin * 0.035;
+  l = l * (curve * mix(2.8, 6.5, thin) + wall * 0.04) + thin * 0.05 + curve * 0.5 * pow(1.0 - facing, 4.0);
   l += lamps(refl, wide) * fresnel * wall * smoothstep(0.9, 0.99, abs(local.y));
   gl_FragColor = vec4(vec3(0.95, 0.98, 1.0) * l * mix(1.0, 0.45, uClose), 1.0);
 #else
   vec2 at = gl_FragCoord.xy / uSize;
   vec2 shift = -(mat3(viewMatrix) * n).xy * uBend * mix(1.0, 2.6, (1.0 - flatness) * (1.0 - thin));
   shift.x *= uSize.y / uSize.x;
-  float split = 0.06 * (1.0 - plate);
+  float split = 0.02 * (1.0 - plate);
   vec3 behind = vec3(
     texture2D(uBehind, at + shift * (1.0 - split)).r,
     texture2D(uBehind, at + shift).g,
@@ -208,10 +221,11 @@ void main() {
   vec3 glow = vec3(0.96, 0.985, 1.0) * ((room(bent, wide) * 0.05 + 0.006) * side + (room(refl, wide) + lamps(refl, wide) * smoothstep(0.9, 0.99, abs(local.y))) * (fresnel + 0.10 * (1.0 - flatness)));
   vec3 col = behind * (1.0 - uTint) * mix(1.0, mix(0.55, 0.22, smoothstep(0.3, 0.9, abs(local.y)) * (1.0 - thin)), side) + glow * mix(1.0, 0.30, uClose);
   // The rounded ends of the spine look through to the lamps instead of bending the label into a smear.
-  float end = smoothstep(0.12, 0.45, abs(local.y)) * smoothstep(0.2, 0.5, abs(local.x)) * (1.0 - thin);
+  float end = smoothstep(0.12, 0.45, abs(local.y)) * smoothstep(0.2, 0.5, abs(local.x)) * (1.0 - thin) * smoothstep(0.80, 0.96, abs(normalize(vEye).x));
   col = mix(col, behind * 0.12 + lamps(-v, wide) * 0.30, end);
   // The plastic's own veil: a broad, weak reflection of the lit room in front of it.
-  float veil = mix(0.024, 0.0075, uClose) * (0.7 + 0.9 * (1.0 - facing));
+  float across0 = smoothstep(-9.0, 9.0, vLocal.x * 0.7 + vLocal.y * 0.7);
+  float veil = mix(0.032, 0.0085, uClose) * (0.7 + 0.9 * (1.0 - facing)) * mix(0.75, 1.75, across0);
   col += plate * vec3(1.0, 0.95, 0.88) * veil;
   // Hairlines only light up when the light runs across them.
   vec3 hair = texture2D(uHairlines, vLocal.xy / 9.0 + 0.31).rgb;
@@ -265,6 +279,8 @@ void main() {
   vec3 soft = texture2D(uSoft, vUv).rgb;
   float d = length((vUv - 0.5) * 2.0 * vec2(0.80, 1.0));
   float mist = uMist * smoothstep(0.86, 1.22, d);
+  // Mostly inside the case's own outline: the room around it stays black.
+  soft *= mix(0.3, 1.0, smoothstep(0.0, 0.02, dot(sharp, vec3(0.333))));
   float cover = smoothstep(0.0, 0.05, dot(soft, vec3(0.333)));
   vec3 col = mix(sharp, soft, mist);
   col = mix(col, col * 0.85 + 0.05, mist * cover);

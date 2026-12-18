@@ -31,7 +31,7 @@ try {
       cds.still({ view: m.view ?? 'skewed', since: m.t ?? 99, scroll: m.scroll ?? album, goal: m.scroll ?? album, chosen })
     }, m, Number(values.album))
     await page.waitForFunction(() => /** @type {any} */ (window).cds.ready(), { timeout: 60000 })
-    await page.evaluate(() => /** @type {any} */ (window).cds.still({}))
+    await page.evaluate(() => (document.body.classList.remove('quiet'), /** @type {any} */ (window).cds.still({})))
     await new Promise((resolve) => setTimeout(resolve, 280)) // the buttons' own fade
     await page.screenshot({ path: `shots/${name}.png` })
     console.log(`shots/${name}.png`)

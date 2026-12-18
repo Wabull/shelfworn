@@ -92,10 +92,19 @@ def wall(bm, outer, inner, z0, z1):
             bm.faces.new((a[i], a[j], b[j], b[i]))
 
 
-def cup(bm, outer, inner, rim, floor, cap):
-    """One solid: a plate from `floor` (inside) to `cap` (outside) with walls that end at `rim`."""
-    rings = [[bm.verts.new(to_blender((x, y, z))) for x, y in o] for o, z in ((outer, cap), (outer, rim), (inner, rim), (inner, floor))]
-    n = len(outer)
+def cup(bm, shape, thick, rim, floor, cap, fillet=0.09):
+    """One solid: a plate from `floor` (inside) to `cap` (outside) with walls that end at `rim`.
+
+    Only the outer edge is rounded, so a wall shows one line of light, not a bundle of them.
+    """
+    out = 1 if cap > rim else -1
+    loops = []
+    for k in range(5):
+        a = math.radians(22.5 * k)
+        loops.append((inset(shape, fillet * (1 - math.sin(a))), cap - out * fillet * (1 - math.cos(a))))
+    loops += [(inset(shape, 0), rim), (inset(shape, thick), rim), (inset(shape, thick), floor)]
+    rings = [[bm.verts.new(to_blender((x, y, z))) for x, y in o] for o, z in loops]
+    n = len(rings[0])
     for a, b in zip(rings, rings[1:]):
         for i in range(n):
             j = (i + 1) % n
@@ -125,34 +134,23 @@ def inset(outline_args, d):
 
 
 # --- Lid -------------------------------------------------------------------------------------------
+# It covers the tray only. The spine column stays with the base, so the opened lid lies against it.
 bm = bmesh.new()
-lid = (COL, -Y1, X1, Y1, (0.06, 0.5, 0.5, 0.06))
-cup(bm, rounded(*lid), inset(lid, 0.12), 0.04, Z1 - 0.12, Z1)
-# The step inside the plate: the second line that runs along every edge.
-wall(bm, inset(lid, 0.22), inset(lid, 0.31), Z1 - 0.17, Z1 - 0.11)
-# The thinner panel over the spine column.
-prism(bm, rounded(X0 + 0.02, -Y1 + 0.04, COL - 0.03, Y1 - 0.04, (0.42, 0.04, 0.04, 0.42)), Z1 - 0.15, Z1 - 0.05)
-# Hinge knuckles, proud of the top and bottom.
-for s in (-1, 1):
-    box(bm, X0 + 0.62, COL + 0.12, s * (Y1 + 0.02) - 0.05, s * (Y1 + 0.02) + 0.05, Z1 - 0.36, Z1 - 0.02)
-    box(bm, X0 + 0.66, X0 + 0.78, s * (Y1 - 0.12) - 0.12, s * (Y1 - 0.12) + 0.12, Z1 - 0.3, Z1 - 0.18)
+cup(bm, (COL, -Y1, X1, Y1, (0.1, 0.5, 0.5, 0.1)), 0.12, 0.0, Z1 - 0.12, Z1)
+for s in (-1, 1):  # hinge knuckles, proud of the top and bottom
+    box(bm, COL - 0.5, COL + 0.12, s * (Y1 + 0.02) - 0.05, s * (Y1 + 0.02) + 0.05, Z1 - 0.36, Z1 - 0.06)
     for x in (COL + 1.35, X1 - 2.25):  # the tabs that hold a booklet
-        box(bm, x, x + 0.75, s * (Y1 - 0.31) - 0.07, s * (Y1 - 0.31) + 0.07, 0.3, 0.36)
+        box(bm, x, x + 0.75, s * (Y1 - 0.31) - 0.07, s * (Y1 - 0.31) + 0.07, 0.3, 0.34)
 box(bm, X1 - 0.04, X1 + 0.035, -0.36, 0.36, 0.1, 0.3)  # latch
-add('lid', bm, bevel=0.035, segments=2)
+add('lid', bm)
 
 # --- Base ------------------------------------------------------------------------------------------
 bm = bmesh.new()
-back = (X0, -Y1, X1, Y1, 0.45)
-cup(bm, rounded(*back), inset(back, 0.12), -0.02, -Z1 + 0.12, -Z1)
-# The spine column rises to the lid's thin panel.
-col = (X0 + 0.015, -Y1 + 0.04, COL - 0.06, Y1 - 0.04, (0.42, 0.05, 0.05, 0.42))
-wall(bm, rounded(*col), inset(col, 0.09), 0.0, Z1 - 0.17)
+cup(bm, (COL - 0.04, -Y1, X1, Y1, (0.1, 0.45, 0.45, 0.1)), 0.12, -0.03, -Z1 + 0.12, -Z1)
+# The spine column is one clear box as deep as the case: a single pane over the whole spine.
+cup(bm, (X0, -Y1, COL - 0.05, Y1, (0.3, 0.06, 0.06, 0.3)), 0.07, -Z1 + 0.02, Z1 - 0.09, Z1 - 0.02, fillet=0.07)
 box(bm, X1 - 0.05, X1 + 0.02, -0.5, 0.5, -0.3, -0.06)
-for s in (-1, 1):
-    for x in (COL + 1.2, X1 - 2.1):
-        box(bm, x, x + 0.75, s * (Y1 - 0.02) - 0.03, s * (Y1 - 0.02) + 0.03, -0.3, -0.18)
-add('base', bm, bevel=0.035, segments=2)
+add('base', bm)
 
 # The tray: a plate with a round well, so the disc sits in a thin ring of light.
 bm = bmesh.new()
@@ -189,7 +187,7 @@ for sx in (-1, 1):
             for j in range(nv):
                 b = 2 * math.pi * j / nv
                 # Nearly square: flat faces stay clear and the four edges draw thin lines of light.
-                cu, cv = (math.copysign(abs(f(b)) ** 0.38, f(b)) for f in (math.cos, math.sin))
+                cu, cv = (math.copysign(abs(f(b)) ** 0.42, f(b)) for f in (math.cos, math.sin))
                 r = major + tube * taper * cu
                 row.append(bm.verts.new(to_blender((cx + r * math.cos(a), cy + r * math.sin(a), Z_TRAY + 0.02 + tube * taper * cv))))
             rows.append(row)

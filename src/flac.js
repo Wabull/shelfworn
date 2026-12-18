@@ -1,0 +1,118 @@
+// Just enough FLAC to hand its frames, one by one, to the browser's decoder: where the sound
+// starts, and where each frame ends. Pure: node --test checks it.
+
+const CRC8 = Uint8Array.from({ length: 256 }, (_, i) => {
+  let c = i
+  for (let k = 0; k < 8; k++) c = c & 0x80 ? (c << 1) ^ 0x07 : c << 1
+  return c
+})
+const CRC16 = Uint16Array.from({ length: 256 }, (_, i) => {
+  let c = i << 8
+  for (let k = 0; k < 8; k++) c = c & 0x8000 ? (c << 1) ^ 0x8005 : c << 1
+  return c
+})
+
+/**
+ * The file's description, or null while `bytes` does not reach it yet. Covers sit before the
+ * sound, so `start` can be megabytes away.
+ * @param {Uint8Array} bytes
+ * @returns {{ rate: number, channels: number, samples: number, start: number, description: Uint8Array<ArrayBuffer> } | null}
+ */
+export function streamInfo(bytes) {
+  if (bytes.length < 42) return null
+  if (String.fromCharCode(...bytes.subarray(0, 4)) !== 'fLaC' || (bytes[4] & 0x7f) !== 0) throw new Error('not FLAC')
+  let start = 4
+  for (let last = false; !last; ) {
+    if (bytes.length < start + 4) return null
+    last = (bytes[start] & 0x80) !== 0
+    start += 4 + ((bytes[start + 1] << 16) | (bytes[start + 2] << 8) | bytes[start + 3])
+  }
+  const description = bytes.slice(0, 42)
+  description[4] = 0x80 // the only block the decoder is told about
+  return {
+    rate: (bytes[18] << 12) | (bytes[19] << 4) | (bytes[20] >> 4),
+    channels: ((bytes[20] >> 1) & 7) + 1,
+    samples: (bytes[21] & 15) * 2 ** 32 + (((bytes[22] << 24) | (bytes[23] << 16) | (bytes[24] << 8) | bytes[25]) >>> 0),
+    start,
+    description: /** @type {Uint8Array<ArrayBuffer>} */ (description)
+  }
+}
+
+/** Bytes a frame's header can take. */
+const HEADER = 16
+
+/** The frame header at `i`, or null when there is none there. @param {Uint8Array} b @param {number} i */
+function header(b, i) {
+  if (b[i] !== 0xff || (b[i + 1] & 0xfe) !== 0xf8 || b[i + 3] & 1) return null
+  const size = b[i + 2] >> 4
+  const rate = b[i + 2] & 15
+  if (size === 0 || rate === 15) return null
+  let at = i + 4
+  const first = b[at++]
+  let number = first
+  if (first & 0x80) {
+    const more = Math.clz32(~(first << 24)) - 1
+    if (more < 1 || more > 6) return null
+    number = first & (0x3f >> more)
+    for (let k = 0; k < more; k++) number = number * 64 + (b[at++] & 0x3f)
+  }
+  let count = size === 1 ? 192 : size < 6 ? 576 << (size - 2) : 256 << (size - 8)
+  if (size === 6) count = b[at++] + 1
+  else if (size === 7) count = ((b[at++] << 8) | b[at++]) + 1
+  at += rate === 12 ? 1 : rate > 12 ? 2 : 0
+  let crc = 0
+  for (let k = i; k < at; k++) crc = CRC8[crc ^ b[k]]
+  return crc === b[at] ? { number, count, bySample: (b[i + 1] & 1) === 1 } : null
+}
+
+/**
+ * Cuts a FLAC's sound into frames. A frame ends where its checksum closes and the header of the
+ * very next frame begins; a look-alike inside the sound passes neither test.
+ */
+export function frameCutter() {
+  let held = new Uint8Array(0)
+  let seen = 0 // bytes of the current frame already added to its checksum
+  let crc = 0
+  let closed = 0 // the last place where the checksum closed
+  /** @type {ReturnType<typeof header>} */
+  let current = null
+
+  /** @param {Uint8Array} bytes @param {boolean} [last] @returns {Uint8Array<ArrayBuffer>[]} */
+  return function cut(bytes, last = false) {
+    const all = new Uint8Array(held.length + bytes.length)
+    all.set(held)
+    all.set(bytes, held.length)
+    /** @type {Uint8Array<ArrayBuffer>[]} */
+    const frames = []
+    let from = 0
+    if (!current && all.length >= HEADER) {
+      current = header(all, 0)
+      if (!current) throw new Error('damaged FLAC')
+    }
+    let i = seen
+    const end = last ? all.length : all.length - HEADER
+    for (; i < end; i++) {
+      if (crc === 0 && i > from) {
+        closed = i
+        const next = all[i] === 0xff ? header(all, i) : null
+        if (next && current && next.number === (current.bySample ? current.number + current.count : current.number + 1)) {
+          frames.push(all.slice(from, i))
+          from = i
+          current = next
+        }
+      }
+      crc = ((crc << 8) & 0xffff) ^ CRC16[(crc >> 8) ^ all[i]]
+    }
+    if (last) {
+      // What follows the last frame, if anything, is a tag.
+      const stop = crc === 0 ? all.length : closed
+      if (stop > from) frames.push(all.slice(from, stop))
+      held = new Uint8Array(0)
+      return frames
+    }
+    held = all.slice(from)
+    seen = Math.max(0, i - from)
+    closed = Math.max(0, closed - from)
+    return frames
+  }
+}

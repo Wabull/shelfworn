@@ -1,17 +1,27 @@
 import assert from 'node:assert/strict'
+import { readFileSync, statSync } from 'node:fs'
 import { request } from 'node:http'
 import { after, before, test } from 'node:test'
-import { createApp, fileFor } from '../server/app.mjs'
+import { fileURLToPath } from 'node:url'
+import { createApp, fileFor, rangeOf } from '../server/app.mjs'
 import { imageType, pick } from '../server/collection.mjs'
 import { askDj, djCall } from '../server/dj.mjs'
 
+const TONE = fileURLToPath(new URL('tone.flac', import.meta.url))
 const albums = ['a1 A', 'a2 A', 'a3 A', 'b1 B', 'c1 C', 'c2 C'].map((s) => ({ id: s.split(' ')[0], artist: s.split(' ')[1], title: s, year: null, tracks: 1, hasCover: true }))
 /** @type {any[]} */
 const asked = []
 /** @type {number[]} */
 const counts = []
 const server = createApp(
-  { albums, cover: async (id) => (id === 'a1' ? { bytes: Buffer.from([0xff, 0xd8, 1]), type: 'image/jpeg' } : null) },
+  {
+    tracks: (id) => (id === 'a1' ? [{ id: 't1', title: 'One' }] : []),
+    audio: async (id) => {
+      if (id === 'cloud') return { path: '', size: 0, missing: 'solo en la nube' }
+      return id === 't1' ? { path: TONE, size: statSync(TONE).size, missing: null } : null
+    },
+    albums, cover: async (id) => (id === 'a1' ? { bytes: Buffer.from([0xff, 0xd8, 1]), type: 'image/jpeg' } : null)
+  },
   { ask: async (call) => (asked.push(call), { status: 200, body: { data: {} } }), onWindows: (n) => counts.push(n) }
 )
 let port = 0
@@ -28,7 +38,7 @@ const get = (path, { method = 'GET', headers = {}, body } = {}) =>
       /** @type {Buffer[]} */
       const parts = []
       res.on('data', (d) => parts.push(d))
-      res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], bytes: Buffer.concat(parts) }))
+      res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], range: res.headers['content-range'], bytes: Buffer.concat(parts) }))
     })
     req.on('error', reject)
     req.end(body)
@@ -70,6 +80,29 @@ test('albums and covers', async () => {
   assert.equal(JSON.parse((await get('/api/albums?n=all')).bytes).length, 6)
   assert.equal((await get('/api/cover/a1')).type, 'image/jpeg')
   assert.equal((await get('/api/cover/zz')).status, 404)
+})
+
+test('a range is what is asked for, inside the file', () => {
+  assert.deepEqual(rangeOf(undefined, 10), { from: 0, to: 9 })
+  assert.deepEqual(rangeOf('bytes=2-4', 10), { from: 2, to: 4 })
+  assert.deepEqual(rangeOf('bytes=7-99', 10), { from: 7, to: 9 })
+  assert.deepEqual(rangeOf('bytes=-3', 10), { from: 7, to: 9 })
+  for (const bad of ['bytes=10-', 'bytes=5-2', 'bytes=-', 'lines=1-2', 'bytes=1-2,4-5']) assert.equal(rangeOf(bad, 10), null, bad)
+})
+
+test('a track is served by parts, and only a track of the collection', async () => {
+  const file = readFileSync(TONE)
+  const part = await get('/api/audio/t1', { headers: { range: 'bytes=10-19' } })
+  assert.equal(part.status, 206)
+  assert.equal(part.range, `bytes 10-19/${file.length}`)
+  assert.deepEqual(part.bytes, file.subarray(10, 20))
+  assert.equal((await get('/api/audio/t1')).bytes.length, file.length)
+  assert.equal((await get('/api/audio/t1', { headers: { range: 'bytes=99999999-' } })).status, 416)
+  for (const id of ['nope', '..%2F..%2Fpackage.json', 'C:%5Cx.flac']) assert.equal((await get(`/api/audio/${id}`)).status, 404, id)
+  const cloud = await get('/api/audio/cloud')
+  assert.equal(cloud.status, 409)
+  assert.match(JSON.parse(cloud.bytes).error, /nube/)
+  assert.equal((await get('/api/audio/t1', { method: 'DELETE' })).status, 405)
 })
 
 test('other sites and other names are turned away', async () => {

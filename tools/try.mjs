@@ -20,7 +20,7 @@ const ask = async (/** @type {any} */ { tool, args }) => {
 }
 const [width, height] = [1302, 882]
 await mkdir('shots', { recursive: true })
-const { page, close } = await openPage({ width, height, gpu: Boolean(values.gpu), ask })
+const { page, close } = await openPage({ width, height, gpu: Boolean(values.gpu), ask, output: 'aimp' })
 const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const look = () => page.evaluate(() => {
   const { state, now } = /** @type {any} */ (window).cds
@@ -73,7 +73,7 @@ try {
   step('a click brings a case close, another opens it')
   assert.equal(s.chosen.whirl, 0)
 
-  await page.click('#play')
+  await page.mouse.click(width * 0.665, height * 0.42) // the disc itself
   await wait(500)
   const starting = (await look()).chosen.whirl
   await wait(3500)
@@ -87,7 +87,7 @@ try {
   player.state = 'paused' // paused from AIMP or B-Side, not from here
   await wait(1500)
   const slowing = (await look()).chosen.whirl
-  await wait(6500)
+  await wait(8000)
   const still = (await look()).chosen
   assert.ok(slowing > 0 && slowing < going.whirl, `it slows down: ${slowing}`)
   assert.equal(still.whirl, 0)
@@ -96,7 +96,11 @@ try {
   assert.equal(await page.evaluate(() => /** @type {any} */ (window).cds.frames.length), rest)
   step('a pause made elsewhere brakes the disc, and a still picture is not redrawn')
 
+  assert.equal(await page.evaluate(() => getComputedStyle(/** @type {Element} */ (document.getElementById('close-up'))).opacity), '0')
   await page.mouse.move(700, 400)
+  await wait(500)
+  assert.equal(await page.evaluate(() => getComputedStyle(/** @type {Element} */ (document.getElementById('close-up'))).opacity), '1')
+  step('the buttons hide from a still hand and come back with it')
   await page.mouse.down()
   await page.mouse.move(1000, 420, { steps: 12 })
   await page.mouse.up()
