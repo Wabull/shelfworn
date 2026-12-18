@@ -87,29 +87,39 @@ export function blankCover(album) {
  * every disc carries round its edge.
  * @param {CanvasImageSource & { width: number, height: number }} cover @param {Album} album @param {number} size
  */
-export function discPrint(cover, album, size) {
+export function discPrint(cover, album, size, times = 1) {
   const { c, g } = canvas(size, size)
   const side = Math.min(cover.width, cover.height)
   g.imageSmoothingQuality = 'high'
   g.drawImage(cover, (cover.width - side) / 2, (cover.height - side) / 2, side, side, 0, 0, size, size)
-  const line = `${album.artist} · ${album.title}${album.year ? ` · ${album.year}` : ''} · ${album.tracks} tracks · Compact Disc Digital Audio`.toUpperCase()
+  const line = `${album.artist} · ${album.title}${album.year ? ` · ${album.year}` : ''} · ${album.tracks} ${album.tracks === 1 ? 'track' : 'tracks'} · Compact Disc Digital Audio`.toUpperCase()
   const r = size * 0.474
-  const px = size * 0.0125
   const d = g.getImageData(Math.floor(size * 0.03), Math.floor(size * 0.35), Math.floor(size * 0.05), Math.floor(size * 0.3)).data
   let sum = 0
   for (let i = 0; i < d.length; i += 4) sum += luma([d[i], d[i + 1], d[i + 2]])
   g.fillStyle = sum / (d.length / 4) > 0.5 ? 'rgba(20,20,20,.5)' : 'rgba(255,255,255,.5)'
-  g.font = `600 ${px}px "Segoe UI", sans-serif`
   g.textAlign = 'center'
-  let a = -Math.PI / 2 - 0.9
-  for (let i = 0; a < Math.PI * 1.5 - 0.95; i++) {
-    const ch = line[i % (line.length + 6)] ?? ' '
-    g.save()
-    g.translate(size / 2 + r * Math.cos(a), size / 2 + r * Math.sin(a))
-    g.rotate(a + Math.PI / 2)
-    g.fillText(ch, 0, 0)
-    g.restore()
-    a += (g.measureText(ch).width + px * 0.22) / r
+  const spread = (/** @type {number} */ px) => {
+    g.font = `600 ${px}px "Segoe UI", sans-serif`
+    return [...line].map((ch) => (g.measureText(ch).width + px * 0.22) / r)
+  }
+  // Whole, however long the names are: `times` runs, each in the middle of its share of the rim.
+  const share = (Math.PI * 2) / times
+  const natural = size * 0.0118
+  const turns = spread(natural).reduce((a, b) => a + b, 0)
+  const steps = spread(natural * Math.min(1, (share * 0.94) / turns))
+  const arc = steps.reduce((a, b) => a + b, 0)
+  for (let k = 0; k < times; k++) {
+    let a = -Math.PI / 2 + k * share - arc / 2
+    ;[...line].forEach((ch, i) => {
+      a += steps[i] / 2
+      g.save()
+      g.translate(size / 2 + r * Math.cos(a), size / 2 + r * Math.sin(a))
+      g.rotate(a + Math.PI / 2)
+      g.fillText(ch, 0, 0)
+      g.restore()
+      a += steps[i] / 2
+    })
   }
   return c
 }
