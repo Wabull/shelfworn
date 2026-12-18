@@ -1,6 +1,5 @@
 // The page: which view, which case is in focus, what the person's hand does, and playing the album.
 import { Euler, Quaternion, Vector3 } from 'three'
-import { blankCover, discPrint, spineLabel } from './art.js'
 import { albumAt, ENTER, FOV, lensAt, only, poseBetween, REACH, REST, VIEWS } from './layouts.js'
 import { createStage, skinTexture } from './stage.js'
 
@@ -27,35 +26,47 @@ const skins = new Map()
 let wanted = []
 let making = 0
 
-const cover = async (/** @type {Album} */ album, /** @type {number} */ size) => {
-  const res = album.hasCover ? await fetch(`/api/cover/${album.id}`) : null
-  if (!res?.ok) return blankCover(album)
-  const image = await createImageBitmap(await res.blob())
-  const k = size / Math.min(image.width, image.height)
-  if (k >= 1) return image
-  const small = await createImageBitmap(image, { resizeWidth: Math.round(image.width * k), resizeHeight: Math.round(image.height * k), resizeQuality: 'high' })
-  image.close()
-  return small
+const painter = new Worker('/src/painter.js', { type: 'module' })
+/** @type {Map<number, (done: { print: ImageBitmap, spine: ImageBitmap | null }) => void>} */
+const jobs = new Map()
+let lastJob = 0
+painter.addEventListener('message', ({ data }) => {
+  jobs.get(data.job)?.(data)
+  jobs.delete(data.job)
+})
+/** @returns {Promise<{ print: ImageBitmap, spine: ImageBitmap | null }>} */
+const paint = (/** @type {Album} */ album, /** @type {{ least: number, most: number, label: boolean }} */ how) =>
+  new Promise((resolve) => {
+    jobs.set(++lastJob, resolve)
+    painter.postMessage({ job: lastJob, album, ...how })
+  })
+
+/** The next album to paint: one on screen, or else one that soon could be, while there is room. */
+function nextToPaint() {
+  const seen = wanted.find((a) => !skins.has(a.id))
+  if (seen || skins.size >= Math.min(KEEP, albums.length)) return seen
+  const centre = Math.round(state.goal)
+  for (let k = 0; k <= albums.length; k++) {
+    for (const slot of [centre + k, centre - k]) {
+      const album = albums[albumAt(slot, albums.length)]
+      if (!skins.has(album.id)) return album
+    }
+  }
 }
 
 async function makeNext() {
-  const album = wanted.find((a) => !skins.has(a.id))
-  if (!album || making >= 3) return
+  if (making >= 2) return
+  const album = nextToPaint()
+  if (!album) return
   making++
   const entry = { skin: /** @type {Skin | null} */ (null), used: performance.now() }
   skins.set(album.id, entry)
-  try {
-    const image = await cover(album, LIST_PRINT).catch(() => blankCover(album))
-    const skin = {
-      print: skinTexture(discPrint(image, album, LIST_PRINT), stage.anisotropy),
-      label: skinTexture(spineLabel(image, album), stage.anisotropy, true)
-    }
-    stage.renderer.initTexture(skin.print)
-    stage.renderer.initTexture(skin.label)
-    entry.skin = skin
-  } finally {
-    making--
-  }
+  const { print, spine } = await paint(album, { least: LIST_PRINT, most: LIST_PRINT, label: true })
+  const skin = { print: skinTexture(print, stage.anisotropy), label: skinTexture(/** @type {ImageBitmap} */ (spine), stage.anisotropy) }
+  stage.renderer.initTexture(skin.print)
+  stage.renderer.initTexture(skin.label)
+  entry.skin = skin
+  making--
   for (const [id, old] of [...skins].sort((a, b) => a[1].used - b[1].used)) {
     if (skins.size <= KEEP) break
     if (!old.skin || wanted.some((a) => a.id === id)) continue
@@ -63,7 +74,7 @@ async function makeNext() {
     old.skin.label.dispose()
     skins.delete(id)
   }
-  wake()
+  if (wanted.includes(album)) wake()
   void makeNext()
 }
 
@@ -251,7 +262,7 @@ function frame(/** @type {number} */ t) {
   const moving = step(before ? Math.min(0.05, (t - before) / 1000) : 1 / 60)
   before = t
   render()
-  if ((moving || making) && !document.hidden && !frozen) requestAnimationFrame(frame)
+  if (moving && !document.hidden && !frozen) requestAnimationFrame(frame)
   else {
     running = false
     before = 0
@@ -299,11 +310,11 @@ function choose(/** @type {number} */ slot) {
     controls()
     void refreshNow()
     // Close up, the print deserves every pixel the cover has.
-    cover(album, 1400).then((image) => {
-      if (state.chosen?.album !== album) return
-      state.chosen.print = skinTexture(discPrint(image, album, Math.max(LIST_PRINT, Math.min(1400, image.width))), stage.anisotropy)
+    void paint(album, { least: LIST_PRINT, most: 1400, label: false }).then(({ print }) => {
+      if (state.chosen?.album !== album) return print.close()
+      state.chosen.print = skinTexture(print, stage.anisotropy)
       wake()
-    }, () => {})
+    })
   })
 }
 

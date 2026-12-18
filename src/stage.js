@@ -3,7 +3,7 @@
 import {
   AdditiveBlending, Box3, BufferGeometry, CanvasTexture, Color, DoubleSide, Float32BufferAttribute, FrontSide, HalfFloatType,
   LinearFilter, LinearMipmapLinearFilter, LinearSRGBColorSpace, Matrix4, Mesh, NoBlending, NoToneMapping, OrthographicCamera, PerspectiveCamera,
-  Ray, RepeatWrapping, Scene, ShaderMaterial, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget
+  Ray, RepeatWrapping, Scene, ShaderMaterial, SRGBColorSpace, Texture, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -22,7 +22,6 @@ const SAMPLES = 4
 const SWEEP = new Box3(new Vector3(-21.4, -6.3, -0.7), new Vector3(7.2, 6.3, 14.5))
 
 /**
- * @typedef {import('three').Texture} Texture
  * @typedef {{ print: Texture, label: Texture }} Skin
  * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number }} Placed
  */
@@ -30,10 +29,11 @@ const SWEEP = new Box3(new Vector3(-21.4, -6.3, -0.7), new Vector3(7.2, 6.3, 14.
 const full = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))
 const flat = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
 
-/** @param {HTMLCanvasElement} image @param {number} anisotropy @param {boolean} [modelUv] laid out with the model's own coordinates, which start at the top */
-export function skinTexture(image, anisotropy, modelUv = false) {
-  const t = new CanvasTexture(image)
-  t.flipY = !modelUv
+/** Laid out from the top down, as the model's own coordinates are. @param {ImageBitmap} image @param {number} anisotropy */
+export function skinTexture(image, anisotropy) {
+  const t = new Texture(image)
+  t.needsUpdate = true
+  t.flipY = false
   t.colorSpace = SRGBColorSpace
   t.minFilter = LinearMipmapLinearFilter
   t.anisotropy = anisotropy

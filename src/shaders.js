@@ -67,7 +67,7 @@ void main() {
   float r = length(p);
   float c = cos(uSpin), s = sin(uSpin);
   vec2 q = mat2(c, -s, s, c) * p;
-  vec3 ink = texture2D(uPrint, q * 0.5 + 0.5).rgb;
+  vec3 ink = texture2D(uPrint, vec2(q.x, -q.y) * 0.5 + 0.5).rgb;
   float facing = max(dot(n, v), 0.0);
   // A lacquered print: a wide soft sheen that slides as the disc tilts.
   float sheen = room(normalize(reflect(-v, n) + vec3(0.0, 0.08, 0.0)), 0.25) * (0.01 + 0.25 * pow(1.0 - facing, 4.0));
@@ -153,7 +153,7 @@ void main() {
   bool printed = gl_FrontFacing && uBlank < 0.5;
   vec3 col = printed ? t.rgb : bare;
   float light = 0.62 + 0.42 * max(dot(n, normalize(vec3(-0.25, 0.35, 0.9))), 0.0);
-  if (!printed) light *= smoothstep(0.05, 0.75, dot(n, toEye()));
+  if (!printed) light *= smoothstep(0.1, 1.0, dot(n, toEye()));
   gl_FragColor = vec4(col * light * mix(1.0, 0.80, uClose), 1.0);
 }`
 }
@@ -190,7 +190,10 @@ void main() {
   float curve = 1.0 - flatness;
   float l = room(refl, wide) * (0.10 + fresnel) + room(bent, wide) * 0.09;
   float wall = (1.0 - plate) * flatness;
-  gl_FragColor = vec4(vec3(0.95, 0.98, 1.0) * l * (curve * 1.5 + wall * 0.10) * mix(1.0, 0.36, uClose), 1.0);
+  // A bevel too thin to see as a shape still draws a line.
+  l = l * (curve * mix(1.5, 4.5, thin) + wall * 0.04) + thin * 0.035;
+  l += lamps(refl, wide) * fresnel * wall * smoothstep(0.9, 0.99, abs(local.y));
+  gl_FragColor = vec4(vec3(0.95, 0.98, 1.0) * l * mix(1.0, 0.45, uClose), 1.0);
 #else
   vec2 at = gl_FragCoord.xy / uSize;
   vec2 shift = -(mat3(viewMatrix) * n).xy * uBend * mix(1.0, 2.6, (1.0 - flatness) * (1.0 - thin));
@@ -203,7 +206,10 @@ void main() {
   // Side walls are long paths through plastic: they carry the light of the room more than the view.
   float side = 1.0 - plate;
   vec3 glow = vec3(0.96, 0.985, 1.0) * ((room(bent, wide) * 0.05 + 0.006) * side + (room(refl, wide) + lamps(refl, wide) * smoothstep(0.9, 0.99, abs(local.y))) * (fresnel + 0.10 * (1.0 - flatness)));
-  vec3 col = behind * (1.0 - uTint) * mix(1.0, 0.62, side) + glow * mix(1.0, 0.30, uClose);
+  vec3 col = behind * (1.0 - uTint) * mix(1.0, mix(0.55, 0.22, smoothstep(0.3, 0.9, abs(local.y)) * (1.0 - thin)), side) + glow * mix(1.0, 0.30, uClose);
+  // The rounded ends of the spine look through to the lamps instead of bending the label into a smear.
+  float end = smoothstep(0.12, 0.45, abs(local.y)) * smoothstep(0.2, 0.5, abs(local.x)) * (1.0 - thin);
+  col = mix(col, behind * 0.12 + lamps(-v, wide) * 0.30, end);
   // The plastic's own veil: a broad, weak reflection of the lit room in front of it.
   float veil = mix(0.024, 0.0075, uClose) * (0.7 + 0.9 * (1.0 - facing));
   col += plate * vec3(1.0, 0.95, 0.88) * veil;

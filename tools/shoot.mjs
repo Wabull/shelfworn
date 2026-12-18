@@ -14,7 +14,7 @@ const MOMENTS = {
   skewed: { view: 'skewed' }, wave: { view: 'wave' }, shelf: { view: 'shelf' }, arc: { view: 'arc' },
   'skewed-in': { view: 'skewed', t: 0.28 }, 'wave-in': { view: 'wave', t: 0.36 }, 'shelf-in': { view: 'shelf', t: 0.28 }, 'arc-in': { view: 'arc', t: 0.28 },
   'wave-moved': { view: 'wave', scroll: -2.5 },
-  close: { open: 0 }, opening: { open: 0.42 }, open: { open: 1 }, turned: { open: 1, yaw: -0.8, pitch: 0.42 }, edge: { open: 1, yaw: 1.5 }, back: { open: 1, yaw: 2.35, pitch: -0.1 }, 'back-flat': { open: 1, yaw: 2.9, pitch: 0.05 }
+  close: { open: 0 }, opening: { open: 0.42 }, open: { open: 1 }, turned: { open: 1, yaw: -0.72, pitch: 0.62 }, edge: { open: 1, yaw: 1.5 }, back: { open: 1, yaw: 3.72, pitch: 0.12 }, 'back-flat': { open: 1, yaw: 2.9, pitch: 0.05 }
 }
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { gpu: { type: 'boolean' }, size: { type: 'string', default: '1302x882' }, n: { type: 'string', default: '20' }, sharp: { type: 'string', default: '1.25' }, album: { type: 'string', default: '0' }, scale: { type: 'string', default: '2' } } })

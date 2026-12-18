@@ -1,5 +1,5 @@
 // What a cover does not bring is made from it: the disc's print and the worn paper of the spine.
-// Everything is drawn on canvases in the page and uploaded; nothing is saved.
+// Everything is drawn in memory and sent to the graphics card; nothing is saved.
 
 /** @typedef {{ id: string, title: string, artist: string, year: number | null, tracks: number, hasCover: boolean }} Album */
 /** @typedef {[number, number, number]} Rgb */
@@ -55,10 +55,8 @@ export function spineColours(data) {
 
 /** @param {number} w @param {number} h */
 function canvas(w, h) {
-  const c = document.createElement('canvas')
-  c.width = w
-  c.height = h
-  return { c, g: /** @type {CanvasRenderingContext2D} */ (c.getContext('2d', { willReadFrequently: true })) }
+  const c = new OffscreenCanvas(w, h)
+  return { c, g: /** @type {OffscreenCanvasRenderingContext2D} */ (c.getContext('2d', { willReadFrequently: true })) }
 }
 
 const FACES = [
