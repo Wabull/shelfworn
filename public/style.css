@@ -34,3 +34,5 @@ kbd { display: inline-block; min-width: 1.75em; margin-left: 0.25em; padding: 0.
 #languages { gap: 1.2em; }
 #languages button { position: relative; padding: 0.4em 0.9em; }
 #languages button[aria-pressed="true"] { color: #fff; }
+#help h1 { margin: 0; font-size: 1.35em; font-weight: 600; color: #fff; text-align: center; letter-spacing: 0.01em; }
+#about { margin: 0.25em 0 1.5em; text-align: center; color: rgb(255 255 255 / 0.5); }

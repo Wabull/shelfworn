@@ -1,4 +1,6 @@
-# CDs 3D
+# Shelfworn
+
+*A physical media launcher.* Un lanzador de medios físicos.
 
 Una colección de discos como cajas de CD transparentes en 3D: se recorre, se elige un disco, se gira la caja, se abre la tapa y se lo reproduce. Es una página local para una sola PC. La lista de discos sale del índice que ya armó [B-Side](https://github.com/icaceresc/b-side); la música la reproduce la propia página. No modifica, mueve ni descarga archivos.
 
@@ -42,7 +44,8 @@ Para que suene por AIMP, a través de B-Side, crear `config.json` en esta carpet
 ## Cómo está hecha
 
 - `blender/case.py` modela la caja y el disco por código y escribe `public/models/case.glb` (`npm run model`, con Blender).
-- `src/layouts.js` dice dónde va cada caja en cada vista y en el camino entre dos.
+- `src/views/` tiene una vista por archivo, y `index.js` las ordena. Para sacar una: su archivo, su línea en `index.js` y su nombre en `src/words.js`.
+- `src/layouts.js` lleva las cajas de una vista a otra.
 - `src/shaders.js` tiene los materiales: plástico que deforma lo que hay detrás, dorso con difracción, papel.
 - `src/stage.js` dibuja las cajas de la más lejana a la más cercana, para que cada una se vea a través de la siguiente.
 - `src/art.js` dibuja el disco y el lomo gastado a partir de la carátula.

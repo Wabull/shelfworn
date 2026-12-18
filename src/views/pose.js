@@ -1,0 +1,64 @@
+// What the views are made of. Pure: no WebGL here, so node --test can check it.
+import { Euler, MathUtils, Quaternion } from 'three'
+
+/** @typedef {{ position: import('three').Vector3, quaternion: Quaternion }} Pose */
+/**
+ * The case being placed: its album's own chances, three numbers from 0 to 1 that never change, the
+ * number of its place in the row, and how far the hand has pulled the picture down, in rows.
+ * @typedef {{ chance: [number, number, number], slot: number, side: number }} Which
+ */
+/**
+ * One way of showing the collection. A case's place depends on its offset from the one in focus: 0
+ * is in focus, -1 the one before, and fractions are positions on the way while the person scrolls.
+ * Distances are centimetres; the camera stands at the origin and looks down -z.
+ * @typedef {{
+ *   id: string,
+ *   fov: number,
+ *   reach: [number, number],
+ *   pull: [number, number],
+ *   place: (o: number, which: Which) => Pose,
+ *   arrive: (o: number, late: number, t: number, which: Which) => Pose,
+ *   out?: [number, number, number],
+ *   spines?: boolean,
+ *   rows?: number,
+ * }} View
+ *   `fov`: the lens, its vertical angle; `reach`: cases drawn before and after the one in focus, past
+ *   which they are off screen; `pull`: places moved per pixel of drag, across and down; `arrive`: the
+ *   same place while the view comes in, `late` going from 1 to 0; `out`: how far the case that plays
+ *   stands out, where its disc is hard to see; `spines`: what is looked at is the spine; `rows`: it
+ *   is a surface, dragged both ways, and the row below starts this many places on
+ */
+
+export const DEG = MathUtils.DEG2RAD
+/** @type {(x: number, y: number, z: number, order?: import('three').EulerOrder) => Quaternion} */
+export const turn = (x, y, z, order = 'XYZ') => new Quaternion().setFromEuler(new Euler(x * DEG, y * DEG, z * DEG, order))
+
+/** 1 at the case in focus, 0 one case away. */
+export const focus = (/** @type {number} */ o) => {
+  const t = Math.max(0, 1 - Math.abs(o))
+  return t * t * (3 - 2 * t)
+}
+
+/** Fast, then slower and slower, from 0 to 1. */
+export const easeOut = (/** @type {number} */ t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 4)
+
+/** Seconds a view takes to come in. */
+export const ENTER = 1.15
+
+/**
+ * A smooth curve through numbers placed at consecutive offsets; past its ends it goes on straight.
+ * @param {number[]} values @param {number} first the offset of values[0] @param {number} o
+ */
+export function along(values, first, o) {
+  const at = (/** @type {number} */ i) => {
+    const last = values.length - 1
+    if (i < 0) return values[0] + (values[1] - values[0]) * i
+    if (i > last) return values[last] + (values[last] - values[last - 1]) * (i - last)
+    return values[i]
+  }
+  const x = o - first
+  const i = Math.floor(x)
+  const t = x - i
+  const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)]
+  return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
+}

@@ -1,8 +1,11 @@
 // Every text the page shows, in each language. What is printed on the discs is each album's own.
 
+import { VIEWS } from './views/index.js'
+
 /** @typedef {'en' | 'es'} Language */
 
 const en = {
+  about: 'A physical media launcher',
   collection: 'CD collection. Press ? for the keys',
   views: 'Views',
   skewed: 'Cascade',
@@ -46,6 +49,7 @@ const en = {
 
 /** @type {Record<keyof typeof en, string>} */
 const es = {
+  about: 'Un lanzador de medios físicos',
   collection: 'Colección de CDs. Con ? se ven las teclas',
   views: 'Vistas',
   skewed: 'Cascada',
@@ -107,7 +111,7 @@ export const KEYS = [
   [['←', '→'], 'help_seek'],
   [['Tab'], 'help_tracks'],
   [['Shift ← → ↑ ↓'], 'help_turn'],
-  [['1', '2', '3', '4'], 'help_views'],
+  [VIEWS.map((_, i) => String(i + 1)), 'help_views'],
   [['+', '−'], 'help_zoom'],
   [['0'], 'help_reset'],
   [['L'], 'help_locate'],

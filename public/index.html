@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>CDs</title>
+<title>Shelfworn</title>
 <link rel="icon" href="data:," />
 <link rel="stylesheet" href="style.css" />
 <script type="importmap">{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }</script>
@@ -11,17 +11,14 @@
 <body>
 <canvas id="stage" tabindex="0" data-label="collection"></canvas>
 <p id="note" role="status"></p>
-<nav id="views" data-label="views">
-  <button data-view="skewed" data-word="skewed"></button>
-  <button data-view="wave" data-word="wave"></button>
-  <button data-view="shelf" data-word="shelf"></button>
-  <button data-view="arc" data-word="arc"></button>
-</nav>
+<nav id="views" data-label="views"></nav>
 <div id="close-up" hidden>
   <button id="back"><span aria-hidden="true">←</span> <span data-word="back"></span></button>
   <button id="play"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.2v9.6L10.5 6z" /></svg><span data-word="play"></span></button>
 </div>
 <dialog id="help" data-label="help">
+  <h1>Shelfworn</h1>
+  <p id="about" data-word="about"></p>
   <dl id="keys"></dl>
   <p id="languages" role="group" data-label="language"></p>
 </dialog>

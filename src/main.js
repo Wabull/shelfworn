@@ -1,13 +1,15 @@
 // The page: which view, which case is in focus, what the person's hand does, and playing the album.
 import { Euler, Quaternion, Vector3 } from 'three'
-import { albumAt, ENTER, FOV, lensAt, only, poseBetween, REACH, REST, VIEWS } from './layouts.js'
+import { seeded } from './art.js'
+import { albumAt, CLOSE_UP, lensAt, only, poseBetween, REST, share, viewOf } from './layouts.js'
 import { createPlayer } from './players/player.js'
 import { createStage, maskTexture, skinTexture } from './stage.js'
 import { listLayout, rowAt } from './tracklist.js'
+import { VIEWS } from './views/index.js'
+import { easeOut, ENTER } from './views/pose.js'
 import { KEYS, languageFor, LANGUAGES, WORDS } from './words.js'
 
 /** @typedef {import('./art.js').Album} Album */
-/** @typedef {import('./layouts.js').View} View */
 /** @typedef {import('./stage.js').Placed} Placed */
 /** @typedef {import('./stage.js').Skin} Skin */
 
@@ -145,7 +147,11 @@ const skinOf = (/** @type {Album} */ album) => {
 
 // --- What is on screen ------------------------------------------------------------------------------
 
-const asked = /** @type {View} */ (query.get('view'))
+/** Each album's own chances, the same every day. @type {Map<string, [number, number, number]>} */
+const chances = new Map(albums.map(({ id }) => {
+  const random = seeded(`${id} place`)
+  return [id, [random(), random(), random()]]
+}))
 /**
  * The track list inside the lid. `lit`: the line that sounds, the one that did, the one under the hand.
  * @typedef {{ tracks: { id: string, title: string }[], layout: import('./tracklist.js').Layout, lengths: number[], ink: import('three').Texture,
@@ -154,11 +160,14 @@ const asked = /** @type {View} */ (query.get('view'))
  *   open: number, opening: boolean }} Chosen
  */
 const state = {
-  view: VIEWS.includes(asked) ? asked : /** @type {View} */ ('skewed'),
+  /** The view's id. */
+  view: viewOf(query.get('view') ?? '').id,
   /** Seconds since the view, or the chosen case, started coming in. */
   since: 0,
   scroll: 0,
   goal: 0,
+  /** On a surface, how far the hand has pulled it up or down, in rows. */
+  side: 0,
   /** @type {Chosen | null} */
   chosen: null,
   fade: 1,
@@ -184,21 +193,20 @@ let seeking = null
 const EXIT = 0.16 // seconds to go dark between one thing and the next
 const toward = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ rate, /** @type {number} */ dt) =>
   Math.abs(b - a) < 0.0004 ? b : b + (a - b) * Math.exp(-rate * dt)
-const easeOut = (/** @type {number} */ t) => 1 - Math.pow(1 - Math.min(1, t), 4)
 
 // Changing views: each view's share is a spring, so a change of mind half way bends the path
 // instead of starting it again. Cases further from the focus live a little in the past.
 const PULL_RATE = 6.2
 const LAG = 0.03 // seconds per place
 let mix = only(state.view)
-let mixSpeed = { skewed: 0, wave: 0, shelf: 0, arc: 0 }
+let mixSpeed = only()
 let clock = 0
 /** @type {{ at: number, mix: import('./layouts.js').Mix }[]} */
 let trail = []
 
 function settleView() {
   mix = only(state.view)
-  mixSpeed = { skewed: 0, wave: 0, shelf: 0, arc: 0 }
+  mixSpeed = only()
   trail = []
 }
 
@@ -208,7 +216,7 @@ function travel(/** @type {number} */ dt) {
   const goal = only(state.view)
   let far = 0
   const next = { ...mix }
-  for (const v of VIEWS) {
+  for (const { id: v } of VIEWS) {
     // A critically damped spring, solved exactly, so it does not depend on the frame rate.
     const d = mix[v] - goal[v]
     const b = mixSpeed[v] + PULL_RATE * d
@@ -219,7 +227,7 @@ function travel(/** @type {number} */ dt) {
   }
   if (far < 0.0006) {
     mix = goal
-    mixSpeed = { skewed: 0, wave: 0, shelf: 0, arc: 0 }
+    mixSpeed = only()
   } else mix = next
   if (far < 0.0006 && !trail.length) return false
   trail.push({ at: clock, mix })
@@ -237,7 +245,7 @@ function mixFor(/** @type {number} */ o) {
   if (!a) return mix
   if (!b || a.at >= at) return a.mix
   const k = (at - a.at) / (b.at - a.at)
-  return /** @type {import('./layouts.js').Mix} */ (Object.fromEntries(VIEWS.map((v) => [v, a.mix[v] + (b.mix[v] - a.mix[v]) * k])))
+  return Object.fromEntries(VIEWS.map(({ id: v }) => [v, a.mix[v] + (b.mix[v] - a.mix[v]) * k]))
 }
 
 /** Lights the line that sounds and the one under the hand, and lets go of the others. @param {List} list @param {string} albumId @param {number} dt */
@@ -294,7 +302,7 @@ const COARSE = 2.2 // screen pixels for each of the cover's
 /** How close some cases can come before the cover of any looks coarse. @param {Placed[]} cases */
 function closest(cases) {
   // Edge on, what is looked at is the spine, which is drawn as fine as needed.
-  if (!state.chosen && state.view === 'shelf') return CLOSEST
+  if (!state.chosen && viewOf(state.view).spines) return CLOSEST
   return Math.max(1.6, Math.min(CLOSEST, ...cases.map((p) => (p.skin.native * COARSE) / stage.discAt(p).size)))
 }
 
@@ -345,10 +353,9 @@ async function fineList() {
 }
 
 const WHIRL = 1.25 // radians a second: a turn every five, slow enough to read the art
-const PEEK = 0.9 // centimetres the case that sounds stands out of the shelf, where its disc is seen edge on
 /**
  * The discs that are not at rest. `left`: how far one that no longer plays has to go to be straight;
- * `out`: how far its case stands out of the shelf, from 0 to 1.
+ * `out`: how far its case stands out of the row, from 0 to 1.
  * @type {Map<string, { spin: number, whirl: number, left: number | null, out: number }>}
  */
 const discs = new Map()
@@ -400,7 +407,7 @@ function turnDiscs(dt) {
 /** Moves everything but the discs on by dt seconds. Returns whether anything is still moving. */
 function step(/** @type {number} */ dt) {
   state.since += dt
-  let moving = hand.down || state.then !== null || state.since < ENTER + 0.8 || state.scroll !== state.goal
+  let moving = hand.down || state.then !== null || state.since < ENTER + 0.8 || state.scroll !== state.goal || state.side !== 0
   if (state.then) {
     state.fade = Math.max(0, state.fade - dt / EXIT)
     if (state.fade === 0) {
@@ -411,6 +418,7 @@ function step(/** @type {number} */ dt) {
     }
   }
   state.scroll = toward(state.scroll, state.goal, 9, dt)
+  if (!hand.down) state.side = toward(state.side, 0, 9, dt)
   if (travel(dt)) moving = true
   if (stepMarks(dt)) moving = true
   if (stepZoom(dt)) moving = true
@@ -454,9 +462,9 @@ function arrange() {
     slots.push(0)
     return
   }
-  const seen = VIEWS.filter((v) => v === state.view || mix[v] !== 0 || trail.some((s) => s.mix[v] !== 0))
-  const before = Math.max(...seen.map((v) => REACH[v][0]))
-  const after = Math.max(...seen.map((v) => REACH[v][1]))
+  const seen = VIEWS.filter(({ id: v }) => v === state.view || mix[v] !== 0 || trail.some((s) => s.mix[v] !== 0))
+  const before = Math.max(...seen.map((v) => v.reach[0]))
+  const after = Math.max(...seen.map((v) => v.reach[1]))
   const fov = lensAt(mix)
   const first = Math.ceil(state.scroll - before)
   const last = Math.floor(state.scroll + after)
@@ -469,10 +477,11 @@ function arrange() {
     const { id } = albums[albumAt(slot, albums.length)]
     const skin = skinOf(albums[albumAt(slot, albums.length)])
     if (!skin) continue
-    const share = mixFor(slot - state.scroll)
-    const pose = poseBetween(share, slot - state.scroll, state.since, fov)
+    const parts = mixFor(slot - state.scroll)
+    const which = { chance: chances.get(id) ?? [0.5, 0.5, 0.5], slot, side: state.side }
+    const pose = poseBetween(parts, slot - state.scroll, state.since, fov, which)
     const { spin, out } = discOf(id)
-    pose.position.y += PEEK * share.shelf * out
+    if (out) pose.position.add(new Vector3(...[0, 1, 2].map((axis) => out * share(parts, (v) => v.out?.[axis] ?? 0))))
     // In the views the volume shows on the disc that sounds, or else on the one in front.
     const marked = now.albumId ? now.albumId === id : slot === Math.round(state.goal)
     placed.push({ ...pose, skin, open: 0, spin, album: id, focus: slot === Math.round(state.goal) ? keyboard.glow : 0, ...(marked ? { gauge: { ...gauge, trackShows: 0 } } : {}) })
@@ -483,7 +492,7 @@ function arrange() {
 /** @param {boolean} [onlyDiscs] when nothing else moved since the last picture */
 function render(onlyDiscs = false) {
   arrange()
-  stage.draw(placed, { fov: state.chosen ? FOV.detail : lensAt(mix), fade: state.fade, close: state.chosen ? 1 : 0, zoom }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
+  stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), fade: state.fade, close: state.chosen ? 1 : 0, zoom }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
 }
 
 let before = 0
@@ -527,6 +536,12 @@ function cut(/** @type {() => void} */ then) {
 let language = languageFor(remember('language') ?? navigator.language)
 let words = WORDS[language]
 
+$('views').append(...VIEWS.map(({ id }) => {
+  const b = document.createElement('button')
+  Object.assign(b.dataset, { view: id, word: id })
+  return b
+}))
+
 /** Puts every text of the page in a language. @param {import('./words.js').Language} to */
 function speak(to) {
   language = to
@@ -567,10 +582,10 @@ function controls() {
   const mine = now.playing && now.albumId === c?.album.id
   $('play').querySelector('span')?.replaceChildren(words[mine ? 'pause' : 'play'])
   $('play').querySelector('path')?.setAttribute('d', mine ? 'M2 1h3v10H2zM7 1h3v10H7z' : 'M2.5 1.2v9.6L10.5 6z')
-  document.title = c ? `${c.album.title} · ${c.album.artist}` : 'CDs'
+  document.title = c ? `${c.album.title} · ${c.album.artist}` : 'Shelfworn'
 }
 
-function show(/** @type {View} */ view) {
+function show(/** @type {string} */ view) {
   if (state.chosen || state.then) return
   state.view = view
   state.goal = Math.round(state.goal)
@@ -741,8 +756,6 @@ stir()
 
 // --- The hand ------------------------------------------------------------------------------------------
 
-/** Places moved per pixel of drag, across and down, in each view. @type {Record<View, [number, number]>} */
-const PULL = { skewed: [-0.0042, 0.0042], wave: [-0.003, -0.004], shelf: [-0.0048, 0], arc: [-0.0028, 0] }
 let settle = 0
 
 function scrollBy(/** @type {number} */ amount) {
@@ -801,7 +814,10 @@ canvas.addEventListener('pointermove', (e) => {
     zoom.x = zoom.toX
     zoom.y = zoom.toY
     nearSoon()
-  } else scrollBy(dx * PULL[state.view][0] + dy * PULL[state.view][1])
+  } else {
+    const { pull } = viewOf(state.view)
+    scrollBy(dx * pull[0] + dy * pull[1])
+  }
   wake()
 })
 canvas.addEventListener('pointerup', (e) => {
@@ -913,7 +929,7 @@ const KEY = {
   l: { act: goToSounding },
   f: { act: () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()) },
   '?': { act: () => help.showModal() },
-  ...Object.fromEntries(VIEWS.map((view, i) => [String(i + 1), { act: () => show(view) }]))
+  ...Object.fromEntries(VIEWS.map(({ id }, i) => [String(i + 1), { act: () => show(id) }]))
 }
 
 addEventListener('keydown', (e) => {
@@ -951,7 +967,7 @@ addEventListener('click', (e) => {
 
 $('views').addEventListener('click', (e) => {
   const view = e.target instanceof HTMLElement ? e.target.dataset.view : undefined
-  if (view) show(/** @type {View} */ (view))
+  if (view) show(view)
 })
 $('back').addEventListener('click', leave)
 $('play').addEventListener('click', playOrPause)

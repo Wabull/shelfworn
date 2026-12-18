@@ -1,8 +1,8 @@
 {
-  "name": "cds-3d",
+  "name": "shelfworn",
   "version": "0.1.0",
   "private": true,
-  "description": "A shelf of transparent CD cases in 3D, for one person's own collection",
+  "description": "A physical media launcher",
   "type": "module",
   "scripts": {
     "start": "node server/index.mjs --open",

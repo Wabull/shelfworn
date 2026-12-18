@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { albumAt, along, FOV, lensAt, only, poseAt, poseBetween, VIEWS } from '../src/layouts.js'
+import { albumAt, lensAt, only, poseAt as poseOf, poseBetween as between, viewOf } from '../src/layouts.js'
+import { VIEWS as ALL } from '../src/views/index.js'
+import { along } from '../src/views/pose.js'
 
 /** @typedef {import('../src/layouts.js').Pose} Pose */
+const VIEWS = ALL.map((v) => v.id)
+const which = { chance: /** @type {[number, number, number]} */ ([0.3, 0.8, 0.6]), slot: 12, side: 0 }
+const poseAt = (/** @type {string} */ view, /** @type {number} */ o, t = Infinity) => poseOf(viewOf(view), o, t, which)
+const poseBetween = (/** @type {import('../src/layouts.js').Mix} */ mix, /** @type {number} */ o, /** @type {number} */ t, /** @type {number} */ fov) => between(mix, o, t, fov, which)
 const near = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ eps, /** @type {string} */ what) => assert.ok(Math.abs(a - b) <= eps, `${what}: ${a} and ${b}`)
 const samePlace = (/** @type {Pose} */ a, /** @type {Pose} */ b, /** @type {number} */ eps, /** @type {string} */ what) => {
   assert.ok(a.position.distanceTo(b.position) <= eps, `${what}: ${a.position.toArray()} and ${b.position.toArray()}`)
@@ -27,8 +33,8 @@ test('every view settles in its place, and scrolling never jumps', () => {
 
 test('at rest, a view is exactly its own layout', () => {
   for (const view of VIEWS) {
-    near(lensAt(only(view)), FOV[view], 1e-9, view)
-    for (const o of [-3, 0, 2.4]) samePlace(poseBetween(only(view), o, 99, FOV[view]), poseAt(view, o), 1e-6, view)
+    near(lensAt(only(view)), viewOf(view).fov, 1e-9, view)
+    for (const o of [-3, 0, 2.4]) samePlace(poseBetween(only(view), o, 99, viewOf(view).fov), poseAt(view, o), 1e-6, view)
   }
 })
 

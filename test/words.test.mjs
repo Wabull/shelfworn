@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { VIEWS } from '../src/views/index.js'
 import { KEYS, languageFor, LANGUAGES, WORDS } from '../src/words.js'
 
 test('no language lacks a text', () => {
@@ -13,8 +14,9 @@ test('everything the page names has its text, and the page brings none of its ow
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8')
   const named = [...html.matchAll(/data-(?:word|label)="(\w+)"/g)].map((m) => m[1])
   assert.ok(named.length > 5)
-  for (const key of [...named, ...KEYS.map(([, what]) => what)]) assert.ok(key in WORDS.en, key)
-  const body = html.slice(html.indexOf('<body>')).replace(/<script.*?<\/script>/gs, '').replace(/<[^>]*>/g, '')
+  for (const key of [...named, ...VIEWS.map((v) => v.id), ...KEYS.map(([, what]) => what)]) assert.ok(key in WORDS.en, key)
+  // The name of the thing is the same in every language.
+  const body = html.slice(html.indexOf('<body>')).replace('<h1>Shelfworn</h1>', '').replace(/<script.*?<\/script>/gs, '').replace(/<[^>]*>/g, '')
   assert.doesNotMatch(body, /\p{L}/u)
 })
 
