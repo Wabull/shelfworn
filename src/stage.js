@@ -1,0 +1,303 @@
+// Draws the cases. One set of meshes is drawn once per visible case, far to near: so each case sees
+// the ones behind it through its plastic, and a collection costs textures, not geometry.
+import {
+  AdditiveBlending, Box3, BufferGeometry, CanvasTexture, Color, DoubleSide, Float32BufferAttribute, FrontSide, HalfFloatType,
+  LinearFilter, LinearMipmapLinearFilter, LinearSRGBColorSpace, Matrix4, Mesh, NoBlending, NoToneMapping, OrthographicCamera, PerspectiveCamera,
+  Ray, RepeatWrapping, Scene, ShaderMaterial, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget
+} from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { hairlines } from './art.js'
+import { standBack } from './layouts.js'
+import { BLUR, FINISH, GLASS, SOLID } from './shaders.js'
+
+/** Where the disc lies in the model, in centimetres (blender/case.py). */
+const DISC = new Vector2(0.73, 0)
+const DISC_RADIUS = 5.65
+const HINGE_X = -7.1
+const BOX = new Box3(new Vector3(-7.1, -6.25, -0.63), new Vector3(7.1, 6.25, 0.63))
+const OPEN_LID = new Box3(new Vector3(-21.3, -6.25, -0.63), new Vector3(-7.1, 6.25, 0))
+const SAMPLES = 4
+/** Everything the lid sweeps while it turns. */
+const SWEEP = new Box3(new Vector3(-21.4, -6.3, -0.7), new Vector3(7.2, 6.3, 14.5))
+
+/**
+ * @typedef {import('three').Texture} Texture
+ * @typedef {{ print: Texture, label: Texture }} Skin
+ * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number }} Placed
+ */
+
+const full = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))
+const flat = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
+
+/** @param {HTMLCanvasElement} image @param {number} anisotropy @param {boolean} [modelUv] laid out with the model's own coordinates, which start at the top */
+export function skinTexture(image, anisotropy, modelUv = false) {
+  const t = new CanvasTexture(image)
+  t.flipY = !modelUv
+  t.colorSpace = SRGBColorSpace
+  t.minFilter = LinearMipmapLinearFilter
+  t.anisotropy = anisotropy
+  return t
+}
+
+/** @param {HTMLCanvasElement} canvas @param {{ sharpness?: number }} [options] samples per screen pixel, each way */
+export async function createStage(canvas, { sharpness = 1.25 } = {}) {
+  const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' })
+  renderer.autoClear = false
+  renderer.toneMapping = NoToneMapping
+  renderer.outputColorSpace = LinearSRGBColorSpace // FINISH converts
+  renderer.info.autoReset = false
+  const gl = /** @type {WebGL2RenderingContext} */ (renderer.getContext())
+  const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
+
+  const gltf = await new GLTFLoader().loadAsync('/models/case.glb')
+  /** @type {Record<string, BufferGeometry>} */
+  const parts = {}
+  gltf.scene.traverse((o) => {
+    if (o instanceof Mesh) parts[o.name] = o.geometry
+  })
+  const merged = (/** @type {string[]} */ ...names) =>
+    mergeGeometries(
+      names.map((name) => {
+        const g = parts[name].clone()
+        for (const key of Object.keys(g.attributes)) if (key !== 'position' && key !== 'normal') g.deleteAttribute(key)
+        return g
+      })
+    )
+
+  const hair = new CanvasTexture(hairlines())
+  hair.wrapS = hair.wrapT = RepeatWrapping
+  hair.minFilter = LinearMipmapLinearFilter
+  hair.anisotropy = anisotropy
+
+  const size = new Vector2(1, 1)
+  const shared = {
+    uClose: { value: 0 },
+    uDisc: { value: DISC },
+    uRadius: { value: DISC_RADIUS },
+    uSpin: { value: 0 },
+    uPrint: { value: /** @type {Texture | null} */ (null) },
+    uLabel: { value: /** @type {Texture | null} */ (null) },
+    uBehind: { value: /** @type {Texture | null} */ (null) },
+    uHairlines: { value: hair },
+    uSize: { value: size },
+    uBend: { value: 0.006 }
+  }
+  const solid = (/** @type {string} */ fragmentShader, extra = {}, side = /** @type {import('three').Side} */ (DoubleSide)) =>
+    new ShaderMaterial({ vertexShader: SOLID.vertexShader, fragmentShader, uniforms: { ...shared, ...extra }, blending: NoBlending, side })
+  const glass = (/** @type {number} */ tint, lines = false) =>
+    new ShaderMaterial({
+      ...GLASS,
+      uniforms: { ...shared, uTint: { value: tint } },
+      side: DoubleSide,
+      ...(lines ? { defines: { LINES: 1 }, blending: AdditiveBlending, transparent: true, depthWrite: false, forceSinglePass: true } : { blending: NoBlending })
+    })
+
+  const caseMatrix = new Matrix4()
+  const lidMatrix = new Matrix4()
+  /** @param {[BufferGeometry, ShaderMaterial][]} items @param {Matrix4} matrix */
+  const group = (items, matrix) => {
+    const scene = new Scene()
+    scene.matrixWorldAutoUpdate = false
+    for (const [geometry, material] of items) {
+      const mesh = new Mesh(geometry, material)
+      mesh.matrixAutoUpdate = false
+      mesh.matrixWorld = matrix
+      mesh.frustumCulled = false
+      scene.add(mesh)
+    }
+    return scene
+  }
+  const paper = solid(SOLID.paper, { uBlank: { value: 0 } })
+  const bare = solid(SOLID.paper, { uBlank: { value: 1 } })
+  const solids = group(
+    [
+      [parts.print, solid(SOLID.print, {}, FrontSide)], // only one side of the disc is ever seen
+      [parts.mirror, solid(SOLID.mirror, {}, FrontSide)],
+      [parts.edge, solid(SOLID.edge)],
+      [parts.label_front, paper],
+      [parts.label_side, paper],
+      [parts.paper_right, bare],
+      [parts.paper_back, bare]
+    ],
+    caseMatrix
+  )
+  const body = merged('base', 'tray', 'rings', 'hub', 'inner')
+  const lid = merged('lid')
+  const pieces = {
+    body: { lines: group([[body, glass(0, true)]], caseMatrix), surface: group([[body, glass(0.1)]], caseMatrix) },
+    lid: { lines: group([[lid, glass(0, true)]], lidMatrix), surface: group([[lid, glass(0.045)]], lidMatrix) }
+  }
+
+  const picture = { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter }
+  // The cases are drawn with four samples a pixel: their bevels are thinner than one. `copy` is that
+  // picture with the samples averaged, which the plastic bends and the last pass shows.
+  const target = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
+  const many = gl.createFramebuffer()
+  const [manyColour, manyDepth] = [gl.createRenderbuffer(), gl.createRenderbuffer()]
+  // Missing from three's types; made for headsets, which bring their own framebuffer too.
+  const adopt = () => /** @type {any} */ (renderer).setRenderTargetFramebuffer(target, many)
+  const copy = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
+  const softA = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
+  const softB = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
+  shared.uBehind.value = copy.texture
+
+  const pass = (/** @type {{ vertexShader: string, fragmentShader: string }} */ shader, /** @type {Record<string, { value: any }>} */ uniforms) => {
+    const mesh = new Mesh(full, new ShaderMaterial({ ...shader, uniforms, depthTest: false, depthWrite: false, blending: NoBlending }))
+    mesh.frustumCulled = false
+    return { scene: new Scene().add(mesh), uniforms }
+  }
+  const blur = pass(BLUR, { uFrom: { value: null }, uStep: { value: new Vector2() } })
+  const finish = pass(FINISH, { uSharp: { value: copy.texture }, uSoft: { value: softA.texture }, uTexel: { value: new Vector2() }, uFade: { value: 1 }, uMist: { value: 1 } })
+
+  const camera = new PerspectiveCamera(42.7, 1, 1, 400)
+
+  function resize() {
+    const ratio = Math.min(2, window.devicePixelRatio || 1)
+    const w = canvas.clientWidth || 1
+    const h = canvas.clientHeight || 1
+    renderer.setPixelRatio(ratio)
+    renderer.setSize(w, h, false)
+    // Enough samples for hairline bevels, capped so a 4K screen does not ask for 18 million.
+    const sharp = Math.min(sharpness, Math.sqrt(6.2e6 / (w * h * ratio * ratio)))
+    size.set(Math.round(w * ratio * sharp), Math.round(h * ratio * sharp))
+    target.setSize(size.x, size.y)
+    copy.setSize(size.x, size.y)
+    adopt() // a new size forgets it
+    renderer.state.bindFramebuffer(gl.FRAMEBUFFER, many)
+    for (const [buffer, format, at] of /** @type {const} */ ([[manyColour, gl.RGBA16F, gl.COLOR_ATTACHMENT0], [manyDepth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]])) {
+      gl.bindRenderbuffer(gl.RENDERBUFFER, buffer)
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, SAMPLES, format, size.x, size.y)
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, buffer)
+    }
+    gl.bindRenderbuffer(gl.RENDERBUFFER, null)
+    renderer.initRenderTarget(copy)
+    softA.setSize(Math.round((270 * w) / h), 270)
+    softB.setSize(Math.round((270 * w) / h), 270)
+    finish.uniforms.uTexel.value.set(1 / size.x, 1 / size.y)
+    camera.aspect = w / h
+  }
+
+  /** Averages the part of the picture a case covers into `copy`, for its plastic to bend. @param {[number, number, number, number]} rect */
+  function keepBehind([x, y, w, h]) {
+    const averaged = /** @type {{ __webglFramebuffer: WebGLFramebuffer }} */ (renderer.properties.get(copy)).__webglFramebuffer
+    renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, many)
+    renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, averaged)
+    gl.blitFramebuffer(x, y, x + w, y + h, x, y, x + w, y + h, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+    renderer.setRenderTarget(target)
+  }
+
+  const corner = new Vector3()
+  /** The pixels a case can touch, or null when it is off screen. @param {Box3} box @returns {[number, number, number, number] | null} */
+  function coverage(box) {
+    let [x0, y0, x1, y1] = [1, 1, -1, -1]
+    for (let i = 0; i < 8; i++) {
+      corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(caseMatrix)
+      if (corner.z > -camera.near) return [0, 0, size.x, size.y] // too near the eye to project
+      corner.project(camera)
+      x0 = Math.min(x0, corner.x)
+      x1 = Math.max(x1, corner.x)
+      y0 = Math.min(y0, corner.y)
+      y1 = Math.max(y1, corner.y)
+    }
+    const pad = 0.04 // what the plastic bends in from outside the case
+    const px = (/** @type {number} */ v, /** @type {number} */ s) => Math.round(Math.min(1, Math.max(0, v * 0.5 + 0.5)) * s)
+    const [ax, ay, bx, by] = [px(x0 - pad, size.x), px(y0 - pad, size.y), px(x1 + pad, size.x), px(y1 + pad, size.y)]
+    return bx > ax && by > ay ? [ax, ay, bx - ax, by - ay] : null
+  }
+
+  const one = new Vector3(1, 1, 1)
+  const step = new Matrix4()
+  function setMatrices(/** @type {Placed} */ p) {
+    caseMatrix.compose(p.position, p.quaternion, one)
+    // `pivot`: the opened pair turns about its own middle, not the tray's.
+    if (p.pivot) caseMatrix.multiply(step.makeTranslation(p.pivot, 0, 0))
+    lidMatrix.copy(caseMatrix)
+    if (p.open > 0) {
+      lidMatrix.multiply(step.makeTranslation(HINGE_X, 0, 0)).multiply(step.makeRotationY(-Math.PI * p.open)).multiply(step.makeTranslation(-HINGE_X, 0, 0))
+    }
+  }
+
+  const eye = new Vector3()
+  const inverse = new Matrix4()
+  let drawn = 0
+
+  /**
+   * @param {Placed[]} cases
+   * @param {{ fov: number, fade: number, close: number }} view
+   */
+  function draw(cases, view) {
+    renderer.info.reset()
+    camera.fov = view.fov
+    // A longer lens stands further away: its depth range follows.
+    const away = standBack(view.fov)
+    camera.near = Math.max(4, away - 98)
+    camera.far = away + 175
+    camera.updateProjectionMatrix()
+    shared.uClose.value = view.close
+    shared.uBend.value = view.close ? 0.0035 : 0.006
+    renderer.setRenderTarget(target)
+    renderer.setClearColor(new Color(0, 0, 0), 1)
+    renderer.clear()
+    drawn = 0
+    const order = [...cases].sort((a, b) => b.position.lengthSq() - a.position.lengthSq())
+    for (const c of order) {
+      setMatrices(c)
+      const rect = coverage(c.open > 0.01 ? SWEEP : BOX)
+      if (!rect) continue
+      drawn++
+      shared.uPrint.value = c.skin.print
+      shared.uLabel.value = c.skin.label
+      shared.uSpin.value = c.spin
+      renderer.render(solids, camera)
+      const fromFront = eye.set(0, 0, 0).applyMatrix4(inverse.copy(caseMatrix).invert()).z > 0
+      for (const piece of fromFront ? [pieces.body, pieces.lid] : [pieces.lid, pieces.body]) {
+        renderer.render(piece.lines, camera)
+        keepBehind(rect)
+        renderer.render(piece.surface, camera)
+      }
+    }
+    keepBehind([0, 0, size.x, size.y])
+    if (!view.close) {
+      const { uFrom, uStep } = blur.uniforms
+      const run = (/** @type {WebGLRenderTarget} */ from, /** @type {WebGLRenderTarget} */ to, /** @type {number} */ x, /** @type {number} */ y) => {
+        uFrom.value = from.texture
+        uStep.value.set(x / to.width, y / to.height)
+        renderer.setRenderTarget(to)
+        renderer.render(blur.scene, flat)
+      }
+      run(copy, softB, 1, 0)
+      run(softB, softA, 0, 1)
+    }
+    finish.uniforms.uMist.value = view.close ? 0 : 1
+    finish.uniforms.uFade.value = view.fade
+    renderer.setRenderTarget(null)
+    renderer.render(finish.scene, flat)
+  }
+
+  const ray = new Ray()
+  const hit = new Vector3()
+  /** The nearest case under a point of the page, or -1. @param {Placed[]} cases @param {number} x @param {number} y */
+  function pick(cases, x, y) {
+    let best = -1
+    let near = Infinity
+    cases.forEach((c, i) => {
+      setMatrices(c)
+      ray.origin.set(0, 0, 0)
+      ray.direction.set((x / canvas.clientWidth) * 2 - 1, 1 - (y / canvas.clientHeight) * 2, 0.5).unproject(camera).normalize()
+      ray.applyMatrix4(inverse.copy(caseMatrix).invert())
+      for (const box of c.open > 0.5 ? [BOX, OPEN_LID] : [BOX]) {
+        if (!ray.intersectBox(box, hit)) continue
+        const d = hit.applyMatrix4(caseMatrix).length()
+        if (d < near) {
+          near = d
+          best = i
+        }
+      }
+    })
+    return best
+  }
+
+  resize()
+  return { draw, pick, resize, renderer, anisotropy, size, drawn: () => drawn }
+}

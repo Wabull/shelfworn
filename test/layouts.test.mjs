@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { albumAt, along, FOV, lensAt, only, poseAt, poseBetween, VIEWS } from '../src/layouts.js'
+
+/** @typedef {import('../src/layouts.js').Pose} Pose */
+const near = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ eps, /** @type {string} */ what) => assert.ok(Math.abs(a - b) <= eps, `${what}: ${a} and ${b}`)
+const samePlace = (/** @type {Pose} */ a, /** @type {Pose} */ b, /** @type {number} */ eps, /** @type {string} */ what) => {
+  assert.ok(a.position.distanceTo(b.position) <= eps, `${what}: ${a.position.toArray()} and ${b.position.toArray()}`)
+  near(Math.abs(a.quaternion.dot(b.quaternion)), 1, eps, what)
+}
+
+test('the shelf has no ends', () => {
+  assert.deepEqual([-21, -1, 0, 19, 20, 41].map((i) => albumAt(i, 20)), [19, 19, 0, 19, 0, 1])
+  assert.equal(albumAt(-3, 1), 0)
+})
+
+test('a curve passes through its points and goes on past them', () => {
+  for (const [o, v] of [[-1, 4], [0, 7], [1, 5], [2, 3], [-2, 1]]) near(along([4, 7, 5], -1, o), v, 1e-9, `at ${o}`)
+})
+
+test('every view settles in its place, and scrolling never jumps', () => {
+  for (const view of VIEWS) {
+    samePlace(poseAt(view, 0, 99), poseAt(view, 0), 1e-3, view)
+    for (let o = -5; o < 5; o += 0.01) samePlace(poseAt(view, o), poseAt(view, o + 0.01), 0.4, `${view} at ${o.toFixed(2)}`)
+  }
+})
+
+test('at rest, a view is exactly its own layout', () => {
+  for (const view of VIEWS) {
+    near(lensAt(only(view)), FOV[view], 1e-9, view)
+    for (const o of [-3, 0, 2.4]) samePlace(poseBetween(only(view), o, 99, FOV[view]), poseAt(view, o), 1e-6, view)
+  }
+})
+
+test('between two views nothing jumps, and no case leaves the space in front of the camera', () => {
+  for (const a of VIEWS) {
+    for (const b of VIEWS) {
+      if (a === b) continue
+      for (const o of [-4, -1, 0, 1, 5]) {
+        const at = (/** @type {number} */ k) => {
+          const mix = { ...only(a), [a]: 1 - k, [b]: k }
+          const fov = lensAt(mix)
+          return { pose: poseBetween(mix, o, 99, fov), tan: Math.tan((fov * Math.PI) / 360) }
+        }
+        let last = at(0)
+        for (let k = 0.01; k <= 1.0001; k += 0.01) {
+          const now = at(Math.min(1, k))
+          assert.ok(now.pose.position.z < -8, `${a} to ${b}: ${now.pose.position.z}`)
+          // What the eye sees move, in half picture heights.
+          const seen = (/** @type {{ pose: Pose, tan: number }} */ { pose: { position: p }, tan }) => [p.x / -p.z / tan, p.y / -p.z / tan]
+          const [p, q] = [seen(last), seen(now)]
+          assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.2, `${a} to ${b} at ${k.toFixed(2)}, case ${o}`)
+          assert.ok(Math.abs(last.pose.quaternion.dot(now.pose.quaternion)) > 0.97, `${a} to ${b} turns at once at ${k.toFixed(2)}`)
+          last = now
+        }
+      }
+    }
+  }
+})

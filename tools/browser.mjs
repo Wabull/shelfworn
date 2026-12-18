@@ -1,0 +1,52 @@
+// A browser for the tools: the installed Chrome, hidden, with a profile of its own, on a server of
+// its own. Nothing here touches the person's browser or plays a sound.
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import puppeteer from 'puppeteer-core'
+import { createApp } from '../server/app.mjs'
+import { openCollection } from '../server/collection.mjs'
+import { waitForCard } from './card.mjs'
+
+const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+
+/** The DJ as the tools see it: it answers, and nothing sounds. @param {{ tool: string }} call */
+export const silentDj = async (call) => ({ status: 200, body: call.tool === 'now_playing' ? { data: { state: 'stopped', albumId: null } } : { data: { ok: true } } })
+
+/** @param {{ width: number, height: number, gpu: boolean, query?: string, ask?: typeof silentDj, scale?: number }} options */
+export async function openPage({ width, height, gpu, query = '', ask = silentDj, scale = 1 }) {
+  if (gpu) await waitForCard()
+  const server = createApp(await openCollection(), { ask })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(null)))
+  const { port } = /** @type {import('node:net').AddressInfo} */ (server.address())
+  const profile = await mkdtemp(join(tmpdir(), 'cds-3d-'))
+  const browser = await puppeteer.launch({
+    executablePath: CHROME,
+    headless: true,
+    userDataDir: profile,
+    defaultViewport: { width, height, deviceScaleFactor: scale },
+    args: gpu ? ['--use-angle=d3d11', '--force_high_performance_gpu', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing']
+  })
+  const page = await browser.newPage()
+  page.on('console', (m) => m.type() === 'error' && console.error('page:', m.text()))
+  /** @type {Promise<never>} */
+  const broken = new Promise((_, reject) => page.on('pageerror', (e) => reject(new Error(`The page broke: ${e}`))))
+  broken.catch((e) => console.error(String(e)))
+  const close = async () => {
+    // A hidden Chrome with a live WebGL page can ignore the polite request.
+    await Promise.race([browser.close(), new Promise((resolve) => setTimeout(resolve, 4000))])
+    browser.process()?.kill()
+    server.close()
+    server.closeAllConnections()
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
+  }
+  try {
+    await page.goto(`http://127.0.0.1:${port}/?${query}`)
+    await Promise.race([broken, page.waitForFunction(() => /** @type {any} */ (window).cds, { timeout: 60000 })])
+    await page.evaluate(() => /** @type {any} */ (window).cds.freeze(true))
+  } catch (error) {
+    await close()
+    throw error
+  }
+  return { page, close, port }
+}

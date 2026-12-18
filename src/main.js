@@ -1,0 +1,511 @@
+// The page: which view, which case is in focus, what the person's hand does, and playing the album.
+import { Euler, Quaternion, Vector3 } from 'three'
+import { blankCover, discPrint, spineLabel } from './art.js'
+import { albumAt, ENTER, FOV, lensAt, only, poseBetween, REACH, REST, VIEWS } from './layouts.js'
+import { createStage, skinTexture } from './stage.js'
+
+/** @typedef {import('./art.js').Album} Album */
+/** @typedef {import('./layouts.js').View} View */
+/** @typedef {import('./stage.js').Placed} Placed */
+/** @typedef {import('./stage.js').Skin} Skin */
+
+const query = new URLSearchParams(location.search)
+const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
+const canvas = /** @type {HTMLCanvasElement} */ ($('stage'))
+const LIST_PRINT = 768
+const KEEP = 72 // skins kept on the graphics card; the ones not seen for longest go first
+
+/** @type {Album[]} */
+const albums = await (await fetch(`/api/albums?n=${query.get('n') ?? 20}`)).json()
+const stage = await createStage(canvas, { sharpness: Number(query.get('sharp')) || 1.25 })
+
+// --- Skins: each album's textures, made when its case comes near -----------------------------------
+
+/** @type {Map<string, { skin: Skin | null, used: number }>} */
+const skins = new Map()
+/** @type {Album[]} */
+let wanted = []
+let making = 0
+
+const cover = async (/** @type {Album} */ album, /** @type {number} */ size) => {
+  const res = album.hasCover ? await fetch(`/api/cover/${album.id}`) : null
+  if (!res?.ok) return blankCover(album)
+  const image = await createImageBitmap(await res.blob())
+  const k = size / Math.min(image.width, image.height)
+  if (k >= 1) return image
+  const small = await createImageBitmap(image, { resizeWidth: Math.round(image.width * k), resizeHeight: Math.round(image.height * k), resizeQuality: 'high' })
+  image.close()
+  return small
+}
+
+async function makeNext() {
+  const album = wanted.find((a) => !skins.has(a.id))
+  if (!album || making >= 3) return
+  making++
+  const entry = { skin: /** @type {Skin | null} */ (null), used: performance.now() }
+  skins.set(album.id, entry)
+  try {
+    const image = await cover(album, LIST_PRINT).catch(() => blankCover(album))
+    const skin = {
+      print: skinTexture(discPrint(image, album, LIST_PRINT), stage.anisotropy),
+      label: skinTexture(spineLabel(image, album), stage.anisotropy, true)
+    }
+    stage.renderer.initTexture(skin.print)
+    stage.renderer.initTexture(skin.label)
+    entry.skin = skin
+  } finally {
+    making--
+  }
+  for (const [id, old] of [...skins].sort((a, b) => a[1].used - b[1].used)) {
+    if (skins.size <= KEEP) break
+    if (!old.skin || wanted.some((a) => a.id === id)) continue
+    old.skin.print.dispose()
+    old.skin.label.dispose()
+    skins.delete(id)
+  }
+  wake()
+  void makeNext()
+}
+
+const skinOf = (/** @type {Album} */ album) => {
+  const entry = skins.get(album.id)
+  if (entry) entry.used = performance.now()
+  return entry?.skin ?? null
+}
+
+// --- What is on screen ------------------------------------------------------------------------------
+
+const asked = /** @type {View} */ (query.get('view'))
+const state = {
+  view: VIEWS.includes(asked) ? asked : /** @type {View} */ ('skewed'),
+  /** Seconds since the view, or the chosen case, started coming in. */
+  since: 0,
+  scroll: 0,
+  goal: 0,
+  /** @type {{ album: Album, print: import('three').Texture | null, yaw: number, pitch: number, dyaw: number, dpitch: number, open: number, opening: boolean, spin: number, whirl: number } | null} */
+  chosen: null,
+  fade: 1,
+  /** What to do once the picture has gone dark. @type {(() => void) | null} */
+  then: null
+}
+/** @type {Placed[]} */
+let placed = []
+/** The place on the shelf of each one in `placed`. @type {number[]} */
+let slots = []
+const now = { playing: false, albumId: /** @type {string | null} */ (null) }
+const hand = { down: false, x: 0, y: 0, far: 0, at: 0 }
+
+const EXIT = 0.16 // seconds to go dark between one thing and the next
+const toward = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ rate, /** @type {number} */ dt) =>
+  Math.abs(b - a) < 0.0004 ? b : b + (a - b) * Math.exp(-rate * dt)
+const easeOut = (/** @type {number} */ t) => 1 - Math.pow(1 - Math.min(1, t), 4)
+
+// Changing views: each view's share is a spring, so a change of mind half way bends the path
+// instead of starting it again. Cases further from the focus live a little in the past.
+const PULL_RATE = 6.2
+const LAG = 0.03 // seconds per place
+let mix = only(state.view)
+let mixSpeed = { skewed: 0, wave: 0, shelf: 0, arc: 0 }
+let clock = 0
+/** @type {{ at: number, mix: import('./layouts.js').Mix }[]} */
+let trail = []
+
+function settleView() {
+  mix = only(state.view)
+  mixSpeed = { skewed: 0, wave: 0, shelf: 0, arc: 0 }
+  trail = []
+}
+
+/** Returns whether any case is still on its way to the view. */
+function travel(/** @type {number} */ dt) {
+  clock += dt
+  const goal = only(state.view)
+  let far = 0
+  const next = { ...mix }
+  for (const v of VIEWS) {
+    // A critically damped spring, solved exactly, so it does not depend on the frame rate.
+    const d = mix[v] - goal[v]
+    const b = mixSpeed[v] + PULL_RATE * d
+    const decay = Math.exp(-PULL_RATE * dt)
+    next[v] = goal[v] + (d + b * dt) * decay
+    mixSpeed[v] = (mixSpeed[v] - PULL_RATE * b * dt) * decay
+    far = Math.max(far, Math.abs(next[v] - goal[v]), Math.abs(mixSpeed[v]))
+  }
+  if (far < 0.0006) {
+    mix = goal
+    mixSpeed = { skewed: 0, wave: 0, shelf: 0, arc: 0 }
+  } else mix = next
+  if (far < 0.0006 && !trail.length) return false
+  trail.push({ at: clock, mix })
+  while (trail.length && clock - trail[0].at > 0.5) trail.shift()
+  if (trail.every((s) => s.mix[state.view] === 1)) trail = []
+  return true
+}
+
+function mixFor(/** @type {number} */ o) {
+  const at = clock - LAG * Math.min(12, Math.abs(o))
+  let i = trail.length - 1
+  while (i > 0 && trail[i].at > at) i--
+  const a = trail[i]
+  const b = trail[i + 1]
+  if (!a) return mix
+  if (!b || a.at >= at) return a.mix
+  const k = (at - a.at) / (b.at - a.at)
+  return /** @type {import('./layouts.js').Mix} */ (Object.fromEntries(VIEWS.map((v) => [v, a.mix[v] + (b.mix[v] - a.mix[v]) * k])))
+}
+
+const WHIRL = 1.25 // radians a second: a turn every five, slow enough to read the art
+
+/** Moves everything on by dt seconds. Returns whether anything is still moving. */
+function step(/** @type {number} */ dt) {
+  state.since += dt
+  let moving = hand.down || state.then !== null || state.since < ENTER + 0.8 || state.scroll !== state.goal
+  if (state.then) {
+    state.fade = Math.max(0, state.fade - dt / EXIT)
+    if (state.fade === 0) {
+      state.then()
+      state.then = null
+      state.since = 0
+      state.fade = 1
+    }
+  }
+  state.scroll = toward(state.scroll, state.goal, 9, dt)
+  if (travel(dt)) moving = true
+  const c = state.chosen
+  if (!c) return moving
+  const goal = c.opening ? 1 : 0
+  moving ||= c.open !== goal
+  c.open = toward(c.open, goal, 7.5, dt)
+  if (!hand.down && Math.abs(c.dyaw) + Math.abs(c.dpitch) > 0.002) {
+    c.yaw += c.dyaw * dt
+    c.pitch += c.dpitch * dt
+    c.dyaw *= Math.exp(-3.2 * dt)
+    c.dpitch *= Math.exp(-3.2 * dt)
+    moving = true
+  }
+  c.pitch = Math.max(-1.35, Math.min(1.35, c.pitch))
+  // The disc turns while this album sounds and the case is open; it takes its time both ways.
+  const whirl = c.opening && now.playing && now.albumId === c.album.id ? WHIRL : 0
+  c.whirl = toward(c.whirl, whirl, whirl ? 1.5 : 1.1, dt)
+  if (c.whirl) {
+    c.spin = (c.spin + c.whirl * dt) % (Math.PI * 2)
+    moving = true
+  }
+  if (whirl !== c.whirl) moving = true
+  return moving
+}
+
+function arrange() {
+  placed = []
+  slots = []
+  const c = state.chosen
+  if (c) {
+    const skin = skinOf(c.album)
+    if (!skin) return
+    const come = easeOut(state.since / 0.85)
+    const o = c.open
+    placed.push({
+      position: new Vector3(REST.shut.x, 0, REST.shut.z + (REST.open.z - REST.shut.z) * o - 9 * (1 - come)),
+      quaternion: new Quaternion().setFromEuler(new Euler(c.pitch + REST.pitch, c.yaw + REST.yaw * (1 - o * 0.55) - 0.16 * (1 - come), 0)),
+      skin: { print: c.print ?? skin.print, label: skin.label },
+      open: o,
+      spin: c.spin,
+      pivot: REST.open.x * o
+    })
+    slots.push(0)
+    return
+  }
+  const seen = VIEWS.filter((v) => v === state.view || mix[v] !== 0 || trail.some((s) => s.mix[v] !== 0))
+  const before = Math.max(...seen.map((v) => REACH[v][0]))
+  const after = Math.max(...seen.map((v) => REACH[v][1]))
+  const fov = lensAt(mix)
+  const first = Math.ceil(state.scroll - before)
+  const last = Math.floor(state.scroll + after)
+  // The ones nearest the focus are made first.
+  const inReach = Array.from({ length: last - first + 1 }, (_, i) => first + i)
+  const nearest = [...inReach].sort((a, b) => Math.abs(a - state.scroll) - Math.abs(b - state.scroll))
+  wanted = [...new Set(nearest.map((slot) => albums[albumAt(slot, albums.length)]))]
+  void makeNext()
+  for (const slot of inReach) {
+    const skin = skinOf(albums[albumAt(slot, albums.length)])
+    if (!skin) continue
+    placed.push({ ...poseBetween(mixFor(slot - state.scroll), slot - state.scroll, state.since, fov), skin, open: 0, spin: 0 })
+    slots.push(slot)
+  }
+}
+
+function render() {
+  arrange()
+  stage.draw(placed, { fov: state.chosen ? FOV.detail : lensAt(mix), fade: state.fade, close: state.chosen ? 1 : 0 })
+}
+
+let before = 0
+let running = false
+let frozen = false
+/** The last intervals between frames, in milliseconds. @type {number[]} */
+const frames = []
+
+function frame(/** @type {number} */ t) {
+  if (before) frames.push(t - before)
+  if (frames.length > 2000) frames.shift()
+  const moving = step(before ? Math.min(0.05, (t - before) / 1000) : 1 / 60)
+  before = t
+  render()
+  if ((moving || making) && !document.hidden && !frozen) requestAnimationFrame(frame)
+  else {
+    running = false
+    before = 0
+  }
+}
+/** Nothing is drawn while nothing moves: a still shelf costs the graphics card nothing. */
+function wake() {
+  if (running || frozen) return
+  running = true
+  requestAnimationFrame(frame)
+}
+
+// --- Going places -----------------------------------------------------------------------------------
+
+function cut(/** @type {() => void} */ then) {
+  state.then = then
+  wake()
+}
+
+function controls() {
+  const c = state.chosen
+  $('views').hidden = Boolean(c)
+  $('close-up').hidden = !c
+  $('play').hidden = !c?.opening
+  for (const b of $('views').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.view === state.view))
+  const mine = now.playing && now.albumId === c?.album.id
+  $('play').querySelector('span')?.replaceChildren(mine ? 'Pausar' : 'Reproducir')
+  $('play').querySelector('path')?.setAttribute('d', mine ? 'M2 1h3v10H2zM7 1h3v10H7z' : 'M2.5 1.2v9.6L10.5 6z')
+  document.title = c ? `${c.album.title} · ${c.album.artist}` : 'CDs'
+}
+
+function show(/** @type {View} */ view) {
+  if (state.chosen || state.then) return
+  state.view = view
+  state.goal = Math.round(state.goal)
+  controls()
+  wake()
+}
+
+function choose(/** @type {number} */ slot) {
+  const album = albums[albumAt(slot, albums.length)]
+  cut(() => {
+    state.goal = state.scroll = slot
+    state.chosen = { album, print: null, yaw: 0, pitch: 0, dyaw: 0, dpitch: 0, open: 0, opening: false, spin: 0, whirl: 0 }
+    controls()
+    void refreshNow()
+    // Close up, the print deserves every pixel the cover has.
+    cover(album, 1400).then((image) => {
+      if (state.chosen?.album !== album) return
+      state.chosen.print = skinTexture(discPrint(image, album, Math.max(LIST_PRINT, Math.min(1400, image.width))), stage.anisotropy)
+      wake()
+    }, () => {})
+  })
+}
+
+function leave() {
+  if (!state.chosen) return
+  cut(() => {
+    state.chosen?.print?.dispose()
+    state.chosen = null
+    controls()
+  })
+}
+
+function toggleLid() {
+  const c = state.chosen
+  if (!c) return
+  c.opening = !c.opening
+  controls()
+  wake()
+}
+
+// --- Playing, through B-Side --------------------------------------------------------------------------
+
+let noteTimer = 0
+function say(/** @type {string} */ text) {
+  $('note').textContent = text
+  $('note').classList.add('on')
+  clearTimeout(noteTimer)
+  noteTimer = window.setTimeout(() => $('note').classList.remove('on'), 4200)
+}
+
+async function dj(/** @type {string} */ name, body = {}) {
+  const res = await fetch(`/api/dj/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const out = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(out?.error?.message ?? 'B-Side no pudo')
+  return out
+}
+
+let asking = false
+async function refreshNow() {
+  if (asking) return
+  asking = true
+  const data = await dj('now').then((r) => r.data, () => null)
+  asking = false
+  const was = `${now.playing} ${now.albumId}`
+  now.playing = data?.state === 'playing'
+  now.albumId = data?.albumId ?? null
+  if (was === `${now.playing} ${now.albumId}`) return
+  controls()
+  wake()
+}
+setInterval(() => {
+  if (state.chosen && !document.hidden) void refreshNow()
+}, 1000)
+
+async function playOrPause() {
+  const c = state.chosen
+  if (!c) return
+  try {
+    if (now.albumId === c.album.id) await dj('control', { action: now.playing ? 'pause' : 'play' })
+    else await dj('play', { albumId: c.album.id })
+  } catch (error) {
+    say(error instanceof Error ? error.message : String(error))
+  }
+  await refreshNow()
+}
+
+// --- The hand ------------------------------------------------------------------------------------------
+
+/** Places moved per pixel of drag, across and down, in each view. @type {Record<View, [number, number]>} */
+const PULL = { skewed: [-0.0042, 0.0042], wave: [-0.003, -0.004], shelf: [-0.0048, 0], arc: [-0.0028, 0] }
+let settle = 0
+
+function scrollBy(/** @type {number} */ amount) {
+  state.goal += amount
+  clearTimeout(settle)
+  settle = window.setTimeout(() => {
+    state.goal = Math.round(state.goal)
+    wake()
+  }, 180)
+  wake()
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId)
+  Object.assign(hand, { down: true, x: e.clientX, y: e.clientY, far: 0, at: performance.now() })
+  if (state.chosen) state.chosen.dyaw = state.chosen.dpitch = 0
+})
+canvas.addEventListener('pointermove', (e) => {
+  if (!hand.down) {
+    canvas.classList.toggle('over', !state.then && stage.pick(placed, e.clientX, e.clientY) >= 0)
+    return
+  }
+  const dx = e.clientX - hand.x
+  const dy = e.clientY - hand.y
+  const dt = Math.max(0.004, (performance.now() - hand.at) / 1000)
+  Object.assign(hand, { x: e.clientX, y: e.clientY, at: performance.now(), far: hand.far + Math.hypot(dx, dy) })
+  if (hand.far < 5) return
+  canvas.classList.add('dragging')
+  const c = state.chosen
+  if (c) {
+    const k = 3.4 / canvas.clientHeight
+    c.yaw += dx * k
+    c.pitch += dy * k
+    c.dyaw = c.dyaw * 0.6 + ((dx * k) / dt) * 0.4
+    c.dpitch = c.dpitch * 0.6 + ((dy * k) / dt) * 0.4
+  } else scrollBy(dx * PULL[state.view][0] + dy * PULL[state.view][1])
+  wake()
+})
+canvas.addEventListener('pointerup', (e) => {
+  const clicked = hand.down && hand.far < 5
+  hand.down = false
+  canvas.classList.remove('dragging')
+  // A hand that stopped before letting go does not throw the case.
+  if (state.chosen && performance.now() - hand.at > 90) state.chosen.dyaw = state.chosen.dpitch = 0
+  wake()
+  if (!clicked || state.then) return
+  const i = stage.pick(placed, e.clientX, e.clientY)
+  if (i < 0) return
+  if (state.chosen) toggleLid()
+  else choose(slots[i])
+})
+canvas.addEventListener('pointercancel', () => {
+  hand.down = false
+})
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault()
+  const d = (Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * (e.deltaMode ? 30 : 1)
+  if (!state.chosen) return scrollBy(Math.max(-3, Math.min(3, d * 0.0085)))
+  state.chosen.yaw += d * 0.002
+  wake()
+}, { passive: false })
+
+/** What a key does, or undefined when it is not ours. @param {string} key @returns {(() => void) | undefined} */
+function keyAction(key) {
+  const c = state.chosen
+  if (key === 'f') {
+    return () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())
+  }
+  if (c) {
+    /** @type {Record<string, () => void>} */
+    const keys = {
+      Escape: leave,
+      Enter: toggleLid,
+      ArrowLeft: () => (c.dyaw = -2.2),
+      ArrowRight: () => (c.dyaw = 2.2),
+      ArrowUp: () => (c.dpitch = -1.6),
+      ArrowDown: () => (c.dpitch = 1.6)
+    }
+    return key === ' ' && c.opening ? () => void playOrPause() : keys[key]
+  }
+  if (key === 'Enter') return () => choose(Math.round(state.goal))
+  if (key === 'ArrowRight' || key === 'ArrowUp') return () => (state.goal = Math.round(state.goal) + 1)
+  if (key === 'ArrowLeft' || key === 'ArrowDown') return () => (state.goal = Math.round(state.goal) - 1)
+  const view = VIEWS[Number(key) - 1]
+  return view && (() => show(view))
+}
+addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.altKey || e.metaKey) return
+  if (e.target instanceof HTMLButtonElement && (e.key === 'Enter' || e.key === ' ')) return
+  const act = keyAction(e.key)
+  if (!act) return
+  e.preventDefault()
+  act()
+  wake()
+})
+
+$('views').addEventListener('click', (e) => {
+  const view = e.target instanceof HTMLElement ? e.target.dataset.view : undefined
+  if (view) show(/** @type {View} */ (view))
+})
+$('back').addEventListener('click', leave)
+$('play').addEventListener('click', () => void playOrPause())
+addEventListener('resize', () => {
+  stage.resize()
+  wake()
+})
+document.addEventListener('visibilitychange', wake)
+new EventSource('/api/alive') // the server stops by itself when the last window closes
+
+// For tools/: put the page in a state, stop the clock, draw one picture.
+Object.assign(window, {
+  cds: {
+    state, albums, frames, stage, skins, show, choose, leave, toggleLid, wake,
+    freeze(/** @type {boolean} */ on) {
+      frozen = on
+      if (!on) wake()
+    },
+    still(/** @type {Partial<typeof state>} */ change) {
+      Object.assign(state, change)
+      if (change.view) settleView()
+      controls()
+      render()
+    },
+    /** Moves the stopped clock by hand. */
+    advance(/** @type {number} */ dt) {
+      step(dt)
+      render()
+    },
+    now,
+    ready: () => making === 0 && wanted.length > 0 && wanted.every((a) => skins.get(a.id)?.skin)
+  }
+})
+
+controls()
+wake()

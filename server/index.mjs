@@ -1,0 +1,45 @@
+// node server/index.mjs [--open]: serves the page and, with --open, shows it in its own window.
+import { createServer } from 'node:http'
+import { createApp } from './app.mjs'
+import { openCollection } from './collection.mjs'
+import { closeBrowser, closeLeftover, openWindow } from './window.mjs'
+
+const PORT = Number(process.env.PORT) || 47800
+const address = `http://127.0.0.1:${PORT}/`
+const open = process.argv.includes('--open')
+const extra = process.argv.filter((a) => a.startsWith('--window-'))
+
+/** @type {NodeJS.Timeout | undefined} */
+let leaving
+/** Opened from the shortcut there is no console to close: it stops with its last window. */
+function onWindows(/** @type {number} */ windows) {
+  clearTimeout(leaving)
+  if (!open || windows > 0) return
+  // A reload closes and opens again at once.
+  leaving = setTimeout(() => {
+    closeBrowser()
+    process.exit()
+  }, 1500)
+}
+
+const app = await openCollection().then(
+  (collection) => createApp(collection, { onWindows }),
+  (error) => {
+    console.error(error)
+    return createServer((_, res) => {
+      res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' })
+      res.end(`No pude leer la biblioteca de B-Side.\n\n${error.message}`, () => process.exit(1))
+    })
+  }
+)
+app.on('error', (/** @type {NodeJS.ErrnoException} */ error) => {
+  if (error.code !== 'EADDRINUSE') throw error
+  console.log(`Ya está abierto en ${address}`)
+  if (open) openWindow(address, extra)
+})
+app.listen(PORT, '127.0.0.1', () => {
+  console.log(address)
+  if (!open) return
+  closeLeftover()
+  openWindow(address, extra)
+})

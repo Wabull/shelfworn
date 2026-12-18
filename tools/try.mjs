@@ -1,0 +1,118 @@
+// Uses the page the way a person does, mouse and keys, in a hidden browser with a pretend B-Side.
+//
+//   node tools/try.mjs [--gpu] [--clip folder]
+//
+// Leaves pictures of each step in shots/try-*.png. Nothing sounds.
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import { parseArgs } from 'node:util'
+import { openPage } from './browser.mjs'
+
+const { values } = parseArgs({ options: { gpu: { type: 'boolean' } } })
+const player = { state: 'stopped', albumId: /** @type {string | null} */ (null) }
+/** @type {any[]} */
+const calls = []
+const ask = async (/** @type {any} */ { tool, args }) => {
+  if (tool !== 'now_playing') calls.push({ tool, ...args })
+  if (tool === 'play') Object.assign(player, { state: 'playing', albumId: args.albumId })
+  if (tool === 'control') player.state = args.action === 'pause' ? 'paused' : 'playing'
+  return { status: 200, body: { data: /** @type {any} */ ({ ...player }) } }
+}
+const [width, height] = [1302, 882]
+await mkdir('shots', { recursive: true })
+const { page, close } = await openPage({ width, height, gpu: Boolean(values.gpu), ask })
+const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const look = () => page.evaluate(() => {
+  const { state, now } = /** @type {any} */ (window).cds
+  const c = state.chosen
+  return { view: state.view, goal: state.goal, scroll: state.scroll, now: { ...now }, chosen: c && { id: c.album.id, open: c.open, yaw: c.yaw, spin: c.spin, whirl: c.whirl } }
+})
+const picture = (/** @type {string} */ name) => page.screenshot({ path: `shots/try-${name}.png` })
+const step = (/** @type {string} */ text) => console.log(`ok  ${text}`)
+try {
+  await page.evaluate(() => /** @type {any} */ (window).cds.freeze(false))
+  await page.waitForFunction(() => /** @type {any} */ (window).cds.ready(), { timeout: 30000 })
+  await wait(1500)
+
+  for (const view of ['wave', 'shelf', 'arc', 'skewed']) {
+    await page.click(`[data-view=${view}]`)
+    await wait(260)
+    await picture(`to-${view}`)
+    await wait(1100)
+    assert.equal((await look()).view, view)
+  }
+  step('the four buttons change the view')
+  await page.keyboard.press('3')
+  await wait(200)
+  await page.keyboard.press('2')
+  await wait(150)
+  await page.keyboard.press('4')
+  await wait(1500)
+  assert.equal((await look()).view, 'arc')
+  step('a change of mind half way ends in the last view asked for')
+
+  await page.mouse.move(width / 2, height / 2)
+  await page.mouse.wheel({ deltaY: 100 })
+  await wait(1600)
+  let s = await look()
+  assert.equal(s.goal, 1)
+  assert.equal(s.scroll, 1)
+  await page.keyboard.press('ArrowLeft')
+  await wait(1300)
+  assert.equal((await look()).scroll, 0)
+  step('the wheel and the arrows move one case and settle on it')
+
+  await page.mouse.click(width / 2, height / 2)
+  await wait(1500)
+  s = await look()
+  assert.ok(s.chosen, 'a click brings the case close')
+  await page.mouse.click(width / 2, height / 2)
+  await wait(1300)
+  s = await look()
+  assert.equal(s.chosen.open, 1)
+  step('a click brings a case close, another opens it')
+  assert.equal(s.chosen.whirl, 0)
+
+  await page.click('#play')
+  await wait(500)
+  const starting = (await look()).chosen.whirl
+  await wait(3500)
+  const going = (await look()).chosen
+  assert.deepEqual(calls, [{ tool: 'play', albumId: going.id }])
+  assert.ok(starting > 0 && starting < 0.9 * going.whirl, `it starts gently: ${starting} then ${going.whirl}`)
+  assert.equal(await page.$eval('#play span', (e) => e.textContent), 'Pausar')
+  await picture('playing')
+  step('playing asks B-Side for that album and the disc gathers speed')
+
+  player.state = 'paused' // paused from AIMP or B-Side, not from here
+  await wait(1500)
+  const slowing = (await look()).chosen.whirl
+  await wait(6500)
+  const still = (await look()).chosen
+  assert.ok(slowing > 0 && slowing < going.whirl, `it slows down: ${slowing}`)
+  assert.equal(still.whirl, 0)
+  const rest = await page.evaluate(() => /** @type {any} */ (window).cds.frames.length)
+  await wait(300)
+  assert.equal(await page.evaluate(() => /** @type {any} */ (window).cds.frames.length), rest)
+  step('a pause made elsewhere brakes the disc, and a still picture is not redrawn')
+
+  await page.mouse.move(700, 400)
+  await page.mouse.down()
+  await page.mouse.move(1000, 420, { steps: 12 })
+  await page.mouse.up()
+  await wait(1500)
+  const turned = (await look()).chosen
+  assert.ok(turned.yaw > 1, `a drag turns the case: ${turned.yaw}`)
+  assert.equal(turned.open, 1)
+  step('a drag turns the case without closing it')
+
+  await page.keyboard.press('Escape')
+  await wait(1800)
+  s = await look()
+  assert.equal(s.chosen, null)
+  assert.equal(s.view, 'arc')
+  step('Escape goes back to the same view')
+} finally {
+  await close()
+}
+process.exit()

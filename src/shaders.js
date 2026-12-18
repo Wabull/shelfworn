@@ -1,0 +1,272 @@
+// The materials. All light is made here: a black room with a few bright panels (`room`), which the
+// plastic, the disc and the paper read by direction, so every bevel catches the same lights.
+
+const VERTEX = /* glsl */ `
+varying vec3 vLocal;
+varying vec3 vNormalLocal;
+varying vec3 vNormalWorld;
+varying vec3 vWorld;
+varying vec2 vUv;
+void main() {
+  vLocal = position;
+  vUv = uv;
+  vNormalLocal = normal;
+  vNormalWorld = normalize(mat3(modelMatrix) * normal);
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vWorld = world.xyz;
+  gl_Position = projectionMatrix * viewMatrix * world;
+}`
+
+const COMMON = /* glsl */ `
+varying vec3 vLocal;
+varying vec3 vNormalLocal;
+varying vec3 vNormalWorld;
+varying vec3 vWorld;
+varying vec2 vUv;
+uniform float uClose;   // 0 in the four views, 1 with one case close up
+
+// How much of [from, to] a soft window around x sees. Widening it keeps the total light.
+float band(float x, float from, float to, float soft) {
+  return smoothstep(from - soft, from + soft, x) - smoothstep(to - soft, to + soft, x);
+}
+// What a ray leaving in direction d sees: small, strong lights in a black room. The viewer stands
+// on +z. "wide" is how far the directions inside one pixel spread: a bevel thinner than a pixel
+// sees an average of the room, not one lucky point of it.
+float room(vec3 d, float wide) {
+  float az = atan(d.x, d.z);
+  float a = wide * 1.4;
+  float l = 0.0;
+  l += 3.2 * band(d.y, 0.40, 0.58, 0.03 + wide) * band(az, -1.15, 0.55, 0.12 + a);    // panel above, in front
+  l += 3.4 * band(d.y, -0.86, -0.72, 0.03 + wide) * band(az, -1.7, 1.1, 0.2 + a);     // floor strip
+  l += 3.0 * band(az, 1.10, 1.24, 0.03 + a) * band(d.y, -0.5, 0.75, 0.1 + wide);      // strip on the right
+  l += 2.6 * band(az, -1.60, -1.48, 0.03 + a) * band(d.y, -0.6, 0.6, 0.1 + wide);     // strip on the left
+  return l;
+}
+// Two lamps behind the cases. Only the top and bottom walls send them to the viewer: through the
+// spine or along a lid they would burn the picture out.
+float lamps(vec3 d, float wide) {
+  float back = atan(d.x, -d.z);
+  float a = wide * 1.4;
+  return (3.6 * band(back, -0.05, 0.17, 0.012 + a) + 2.6 * band(back, 0.42, 0.58, 0.02 + a)) * band(d.y, -0.6, 0.6, 0.05 + wide);
+}
+vec3 toEye() { return normalize(cameraPosition - vWorld); }
+`
+
+/** Cover on the disc, its data side, its rim, and paper: the parts light does not go through. */
+export const SOLID = {
+  vertexShader: VERTEX,
+  print: COMMON + /* glsl */ `
+uniform sampler2D uPrint;
+uniform vec2 uDisc;
+uniform float uRadius;
+uniform float uSpin;
+void main() {
+  vec3 n = normalize(vNormalWorld);
+  vec3 v = toEye();
+  vec2 p = (vLocal.xy - uDisc) / uRadius;
+  float r = length(p);
+  float c = cos(uSpin), s = sin(uSpin);
+  vec2 q = mat2(c, -s, s, c) * p;
+  vec3 ink = texture2D(uPrint, q * 0.5 + 0.5).rgb;
+  float facing = max(dot(n, v), 0.0);
+  // A lacquered print: a wide soft sheen that slides as the disc tilts.
+  float sheen = room(normalize(reflect(-v, n) + vec3(0.0, 0.08, 0.0)), 0.25) * (0.01 + 0.25 * pow(1.0 - facing, 4.0));
+  vec3 col = ink * mix(0.98, 0.80, uClose) * (0.86 + 0.14 * facing) + sheen;
+  // The moulded lip at the rim and the faint ring around the clear centre.
+  col *= 1.0 - 0.35 * smoothstep(0.988, 1.0, r);
+  col += 0.12 * band(r, 0.302, 0.306, 0.0015);
+  gl_FragColor = vec4(col, 1.0);
+}`,
+  mirror: COMMON + /* glsl */ `
+uniform vec2 uDisc;
+uniform float uRadius;
+uniform float uSpin;
+// Colour of one wavelength, in micrometres.
+vec3 spectrum(float w) {
+  vec3 x = vec3((w - 0.610) / 0.052, (w - 0.545) / 0.045, (w - 0.455) / 0.036);
+  vec3 c = max(vec3(0.0), 1.0 - x * x);
+  c.r += 0.35 * max(0.0, 1.0 - pow((w - 0.425) / 0.028, 2.0));
+  return c;
+}
+// The track is a grating 1.6 micrometres wide: it sends each colour back at its own angle.
+vec3 grating(vec3 l, vec3 v, vec3 radial, vec3 around, vec3 n, float strength) {
+  vec3 h = l + v;
+  // Light only comes back where the track does not turn it aside, which draws a wedge of the disc.
+  float w = dot(normalize(h), around);
+  float wedge = exp(-w * w * 26.0);
+  float path = abs(dot(h, radial)) * 1.6;
+  vec3 c = vec3(0.0);
+  for (int k = 1; k <= 3; k++) c += spectrum(path / float(k)) / (0.7 + 0.5 * float(k));
+  float white = exp(-path * path * 22.0) * 0.55;
+  return (c + white) * wedge * strength * step(0.0, dot(n, l));
+}
+void main() {
+  vec3 n = normalize(vNormalWorld);
+  vec3 v = toEye();
+  vec2 p = (vLocal.xy - uDisc) / uRadius;
+  float r = length(p);
+  // The case's own x and y axes in the world, read from how the surface lies on screen.
+  vec3 px = dFdx(vWorld), py = dFdy(vWorld);
+  vec2 qx = dFdx(vLocal.xy), qy = dFdy(vLocal.xy);
+  float det = qx.x * qy.y - qx.y * qy.x;
+  vec3 ax = normalize((px * qy.y - py * qx.y) / det);
+  vec3 ay = normalize((py * qx.x - px * qy.x) / det);
+  vec2 u = p / max(r, 1e-4);
+  vec3 radial = normalize(ax * u.x + ay * u.y);
+  vec3 around = normalize(ay * u.x - ax * u.y);
+  float facing = max(dot(n, v), 0.0);
+  vec3 base = mix(vec3(0.030, 0.031, 0.036), vec3(0.135, 0.130, 0.145), uClose);
+  base += mix(0.02, 0.10, uClose) * pow(abs(dot(radial, normalize(vec3(0.75, 0.2, 0.4)))), 6.0);
+  vec3 col = base * (0.6 + 0.4 * facing);
+  float shine = mix(0.25, 1.0, uClose);
+  col += shine * grating(normalize(vec3(0.35, -0.75, 0.75)), v, radial, around, n, 1.15);
+  col += shine * grating(normalize(vec3(-0.62, 0.62, 0.65)), v, radial, around, n, 0.50);
+  col += shine * grating(normalize(vec3(0.85, 0.35, 0.45)), v, radial, around, n, 0.32);
+  // Data starts after the mirror band, where the pressing plant writes a code in bars.
+  float inner = 1.0 - smoothstep(0.342, 0.346, r);
+  vec3 ring = vec3(mix(0.02, 0.055, uClose));
+  float a = (atan(p.y, p.x) + uSpin) * 57.2958;
+  float bars = step(0.45, fract(sin(floor(a / 1.15) * 12.9898) * 43758.5453)) * band(r, 0.298, 0.326, 0.002);
+  ring += bars * mix(0.05, 0.22, uClose);
+  col = mix(col, ring, inner);
+  col *= 1.0 - 0.5 * smoothstep(0.985, 1.0, r);
+  gl_FragColor = vec4(col, 1.0);
+}`,
+  edge: COMMON + /* glsl */ `
+void main() {
+  vec3 n = normalize(vNormalWorld);
+  vec3 v = toEye();
+  if (!gl_FrontFacing) n = -n;
+  float wide = min(1.2, length(fwidth(n)));
+  float l = room(reflect(-v, n), wide) * 0.28 + room(refract(-v, n, 0.67), wide) * 0.08;
+  gl_FragColor = vec4(vec3(0.05) + vec3(0.92, 0.96, 1.0) * l * mix(0.55, 0.35, uClose), 1.0);
+}`,
+  paper: COMMON + /* glsl */ `
+uniform sampler2D uLabel;
+uniform float uBlank;
+void main() {
+  vec4 t = texture2D(uLabel, vUv);
+  if (t.a < 0.5) discard;
+  vec3 n = normalize(vNormalWorld);
+  if (!gl_FrontFacing) n = -n;
+  vec3 bare = vec3(0.64, 0.61, 0.56);
+  bool printed = gl_FrontFacing && uBlank < 0.5;
+  vec3 col = printed ? t.rgb : bare;
+  float light = 0.62 + 0.42 * max(dot(n, normalize(vec3(-0.25, 0.35, 0.9))), 0.0);
+  if (!printed) light *= smoothstep(0.05, 0.75, dot(n, toEye()));
+  gl_FragColor = vec4(col * light * mix(1.0, 0.80, uClose), 1.0);
+}`
+}
+
+/**
+ * The plastic, drawn twice per piece: first `LINES`, added on top of what is there, so the far
+ * bevels show; then the surface itself, which bends what lies behind it (a copy of the picture so
+ * far) and adds its reflections.
+ */
+export const GLASS = {
+  vertexShader: VERTEX,
+  fragmentShader: COMMON + /* glsl */ `
+uniform sampler2D uBehind;
+uniform sampler2D uHairlines;
+uniform vec2 uSize;
+uniform float uBend;    // how far the picture behind shifts, in picture heights
+uniform float uTint;
+void main() {
+  vec3 n = normalize(vNormalWorld);
+  vec3 local = normalize(vNormalLocal);
+  if (!gl_FrontFacing) { n = -n; local = -local; }
+  vec3 v = toEye();
+  float facing = clamp(dot(n, v), 0.0, 1.0);
+  float fresnel = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
+  // Flat walls let you read what is under them; bevels and curves act as prisms.
+  float wide = min(1.2, length(fwidth(n)));
+  float thin = smoothstep(0.15, 0.7, wide);
+  float flatness = smoothstep(0.965, 0.998, max(abs(local.x), max(abs(local.y), abs(local.z))));
+  flatness = mix(flatness, 0.25, thin);
+  float plate = smoothstep(0.94, 0.999, abs(local.z)) * (1.0 - thin);
+  vec3 refl = reflect(-v, n);
+  vec3 bent = refract(-v, n, 0.67);
+#ifdef LINES
+  float curve = 1.0 - flatness;
+  float l = room(refl, wide) * (0.10 + fresnel) + room(bent, wide) * 0.09;
+  float wall = (1.0 - plate) * flatness;
+  gl_FragColor = vec4(vec3(0.95, 0.98, 1.0) * l * (curve * 1.5 + wall * 0.10) * mix(1.0, 0.36, uClose), 1.0);
+#else
+  vec2 at = gl_FragCoord.xy / uSize;
+  vec2 shift = -(mat3(viewMatrix) * n).xy * uBend * mix(1.0, 2.6, (1.0 - flatness) * (1.0 - thin));
+  shift.x *= uSize.y / uSize.x;
+  float split = 0.06 * (1.0 - plate);
+  vec3 behind = vec3(
+    texture2D(uBehind, at + shift * (1.0 - split)).r,
+    texture2D(uBehind, at + shift).g,
+    texture2D(uBehind, at + shift * (1.0 + split)).b);
+  // Side walls are long paths through plastic: they carry the light of the room more than the view.
+  float side = 1.0 - plate;
+  vec3 glow = vec3(0.96, 0.985, 1.0) * ((room(bent, wide) * 0.05 + 0.006) * side + (room(refl, wide) + lamps(refl, wide) * smoothstep(0.9, 0.99, abs(local.y))) * (fresnel + 0.10 * (1.0 - flatness)));
+  vec3 col = behind * (1.0 - uTint) * mix(1.0, 0.62, side) + glow * mix(1.0, 0.30, uClose);
+  // The plastic's own veil: a broad, weak reflection of the lit room in front of it.
+  float veil = mix(0.024, 0.0075, uClose) * (0.7 + 0.9 * (1.0 - facing));
+  col += plate * vec3(1.0, 0.95, 0.88) * veil;
+  // Hairlines only light up when the light runs across them.
+  vec3 hair = texture2D(uHairlines, vLocal.xy / 9.0 + 0.31).rgb;
+  vec2 across = hair.rg * 2.0 - 1.0;
+  vec3 leaned = normalize(n + 0.32 * vec3(across, 0.0));
+  float caught = room(reflect(-v, leaned), 0.15) + 0.10;
+  col += plate * hair.b * caught * mix(0.16, 0.10, uClose);
+  gl_FragColor = vec4(col, 1.0);
+#endif
+}`
+}
+
+const FULL = /* glsl */ `
+varying vec2 vUv;
+void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`
+
+export const BLUR = {
+  vertexShader: FULL,
+  fragmentShader: /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D uFrom;
+uniform vec2 uStep;
+void main() {
+  vec3 c = texture2D(uFrom, vUv).rgb * 0.1964826;
+  c += (texture2D(uFrom, vUv + uStep * 1.4117647).rgb + texture2D(uFrom, vUv - uStep * 1.4117647).rgb) * 0.2969069;
+  c += (texture2D(uFrom, vUv + uStep * 3.2941176).rgb + texture2D(uFrom, vUv - uStep * 3.2941176).rgb) * 0.0944704;
+  c += (texture2D(uFrom, vUv + uStep * 5.1764706).rgb + texture2D(uFrom, vUv - uStep * 5.1764706).rgb) * 0.0103814;
+  gl_FragColor = vec4(c, 1.0);
+}`
+}
+
+/** Last pass: the edges of the picture go soft and milky, over a near-black room with a blue heart. */
+export const FINISH = {
+  vertexShader: FULL,
+  fragmentShader: /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D uSharp;
+uniform sampler2D uSoft;
+uniform vec2 uTexel;
+uniform float uFade;
+uniform float uMist;
+vec3 toScreen(vec3 c) {
+  vec3 rolled = 0.75 + 0.25 * (1.0 - exp(-(c - 0.75) * 2.2));
+  c = mix(c, rolled, step(0.75, c));
+  return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+void main() {
+  vec2 o = uTexel * 0.5;
+  vec3 sharp = 0.25 * (texture2D(uSharp, vUv + o).rgb + texture2D(uSharp, vUv - o).rgb
+    + texture2D(uSharp, vUv + vec2(o.x, -o.y)).rgb + texture2D(uSharp, vUv + vec2(-o.x, o.y)).rgb);
+  vec3 soft = texture2D(uSoft, vUv).rgb;
+  float d = length((vUv - 0.5) * 2.0 * vec2(0.80, 1.0));
+  float mist = uMist * smoothstep(0.86, 1.22, d);
+  float cover = smoothstep(0.0, 0.05, dot(soft, vec3(0.333)));
+  vec3 col = mix(sharp, soft, mist);
+  col = mix(col, col * 0.85 + 0.05, mist * cover);
+  col *= uFade;
+  vec2 q = (vUv - vec2(0.5, 0.54)) / vec2(0.42, 0.36);
+  col += vec3(0.00004, 0.00010, 0.0017) * exp(-dot(q, q) * 1.6);
+  // Half a step of noise, so the dark gradient does not band.
+  float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+  gl_FragColor = vec4(toScreen(col) + grain / 255.0, 1.0);
+}`
+}

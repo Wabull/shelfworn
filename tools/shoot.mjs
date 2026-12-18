@@ -1,0 +1,42 @@
+// Takes still pictures of the page in named moments, in a browser nobody sees.
+//
+//   node tools/shoot.mjs [--gpu] [--size 1302x882] [--n 20] moment...
+//
+// Without --gpu the pictures are drawn by the processor (slow, and the same), so it can run while
+// the graphics card is busy. They go to shots/, which git ignores: they show the owner's covers.
+import { mkdir } from 'node:fs/promises'
+import { parseArgs } from 'node:util'
+import { openPage } from './browser.mjs'
+
+/** Seconds after the view starts coming in; `open`, `yaw` and `pitch` are for the case close up. */
+/** @type {Record<string, { view?: string, t?: number, scroll?: number, open?: number, yaw?: number, pitch?: number, spin?: number }>} */
+const MOMENTS = {
+  skewed: { view: 'skewed' }, wave: { view: 'wave' }, shelf: { view: 'shelf' }, arc: { view: 'arc' },
+  'skewed-in': { view: 'skewed', t: 0.28 }, 'wave-in': { view: 'wave', t: 0.36 }, 'shelf-in': { view: 'shelf', t: 0.28 }, 'arc-in': { view: 'arc', t: 0.28 },
+  'wave-moved': { view: 'wave', scroll: -2.5 },
+  close: { open: 0 }, opening: { open: 0.42 }, open: { open: 1 }, turned: { open: 1, yaw: -0.8, pitch: 0.42 }, edge: { open: 1, yaw: 1.5 }, back: { open: 1, yaw: 2.35, pitch: -0.1 }, 'back-flat': { open: 1, yaw: 2.9, pitch: 0.05 }
+}
+
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { gpu: { type: 'boolean' }, size: { type: 'string', default: '1302x882' }, n: { type: 'string', default: '20' }, sharp: { type: 'string', default: '1.25' }, album: { type: 'string', default: '0' }, scale: { type: 'string', default: '2' } } })
+const [width, height] = values.size.split('x').map(Number)
+await mkdir('shots', { recursive: true })
+const { page, close } = await openPage({ width, height, gpu: Boolean(values.gpu), scale: Number(values.scale), query: `n=${values.n}&sharp=${values.sharp}` })
+try {
+  for (const name of positionals.length ? positionals : Object.keys(MOMENTS)) {
+    const m = MOMENTS[name]
+    if (!m) throw new Error(`Unknown moment ${name}; there are ${Object.keys(MOMENTS).join(', ')}`)
+    await page.evaluate((m, album) => {
+      const { cds } = /** @type {any} */ (window)
+      const chosen = m.view ? null : { album: cds.albums[album], print: null, yaw: m.yaw ?? 0, pitch: m.pitch ?? 0, dyaw: 0, dpitch: 0, open: m.open, opening: m.open === 1, spin: m.spin ?? 0, whirl: 0 }
+      cds.still({ view: m.view ?? 'skewed', since: m.t ?? 99, scroll: m.scroll ?? album, goal: m.scroll ?? album, chosen })
+    }, m, Number(values.album))
+    await page.waitForFunction(() => /** @type {any} */ (window).cds.ready(), { timeout: 60000 })
+    await page.evaluate(() => /** @type {any} */ (window).cds.still({}))
+    await new Promise((resolve) => setTimeout(resolve, 280)) // the buttons' own fade
+    await page.screenshot({ path: `shots/${name}.png` })
+    console.log(`shots/${name}.png`)
+  }
+} finally {
+  await close()
+}
+process.exit()

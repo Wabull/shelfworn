@@ -1,0 +1,6 @@
+node_modules/
+# Screenshots and measurements show the owner's covers: they stay on this PC.
+shots/
+*.log
+stages/
+*.lnk
