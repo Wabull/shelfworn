@@ -70,7 +70,7 @@ export function createApp(collection, { ask = askDj, output = 'direct', onWindow
       }
       if (path === '/api/albums') {
         const n = url.searchParams.get('n')
-        return send(200, n === 'all' ? collection.albums : pick(collection.albums, Math.max(1, Number(n) || 20)))
+        return send(200, Number(n) > 0 ? pick(collection.albums, Number(n)) : collection.albums)
       }
       if (path.startsWith('/api/cover/')) {
         const cover = await collection.cover(path.slice('/api/cover/'.length))

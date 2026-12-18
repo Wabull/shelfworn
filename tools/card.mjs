@@ -19,6 +19,12 @@ export function browserMemory(pid) {
   return Math.round(Number(run('powershell', ['-NoProfile', '-Command', script]).trim().replace(',', '.')))
 }
 
+/** Megabytes of the PC's memory a browser takes, with all its processes. @param {number} pid */
+export function processMemory(pid) {
+  const script = `$ids = @(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | ForEach-Object ProcessId) + ${pid}; (Get-Process -Id $ids -ErrorAction SilentlyContinue | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB`
+  return Math.round(Number(run('powershell', ['-NoProfile', '-Command', script]).trim().replace(',', '.')))
+}
+
 /** Errors the card's driver has written down since a moment. @param {Date} since */
 export function driverErrors(since) {
   const script = `@(Get-WinEvent -FilterHashtable @{ LogName='System'; ProviderName='nvlddmkm'; StartTime=[DateTime]::Parse('${since.toISOString()}') } -ErrorAction SilentlyContinue).Count`

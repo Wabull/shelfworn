@@ -143,6 +143,14 @@ try {
   await press('l')
   await until((s) => s.goal === 1, 'L goes to the disc that sounds')
   step('Escape goes back, and L finds the disc that sounds')
+
+  const last = (await page.evaluate(() => /** @type {any} */ (window).cds.albums.length)) - 1
+  const front = (/** @type {number} */ goal) => ((goal % (last + 1)) + last + 1) % (last + 1)
+  await press('End')
+  await until((s) => front(s.goal) === last, 'the last disc')
+  await press('Home')
+  await until((s) => front(s.goal) === 0, 'the first one')
+  step('Home and End go to the first disc and the last')
 } finally {
   await close()
 }

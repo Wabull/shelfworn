@@ -18,6 +18,7 @@ const en = {
 
   help: 'Keys',
   help_browse: 'Browse discs',
+  help_ends: 'First or last disc',
   help_enter: 'Bring closer, then open',
   help_escape: 'Back',
   help_space: 'Play or pause',
@@ -62,6 +63,7 @@ const es = {
 
   help: 'Teclas',
   help_browse: 'Recorrer los discos',
+  help_ends: 'Primer disco o último',
   help_enter: 'Acercar, y después abrir',
   help_escape: 'Volver',
   help_space: 'Reproducir o pausar',
@@ -102,6 +104,7 @@ export const languageFor = (wanted) => (/^es\b/i.test(wanted ?? '') ? 'es' : 'en
 /** The keys, as the help shows them. The same in every language. @type {[string[], keyof typeof en][]} */
 export const KEYS = [
   [['←', '→'], 'help_browse'],
+  [['Home', 'End'], 'help_ends'],
   [['Enter'], 'help_enter'],
   [['Esc'], 'help_escape'],
   [['Space'], 'help_space'],

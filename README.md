@@ -19,6 +19,7 @@ El segundo comando crea `CDs 3D.lnk` en esta carpeta: un clic abre la ventana, y
 | --- | --- | --- |
 | Cambiar de vista | botones de abajo | `1` a `4` |
 | Recorrer los discos | arrastrar o rueda | `←` `→` |
+| Primer disco o último | | `Inicio` `Fin` |
 | Elegir un disco | clic | `Enter` |
 | Girar la caja | arrastrar | `Shift` y las flechas |
 | Abrir y cerrar la tapa | clic en la caja o en la tapa | `Enter` |
@@ -33,7 +34,7 @@ El segundo comando crea `CDs 3D.lnk` en esta carpeta: un clic abre la ventana, y
 | Pantalla completa | | `F` |
 | Ver las teclas y elegir idioma | | `?` |
 
-Los botones y el puntero se esconden solos cuando la mano se queda quieta. Muestra 20 discos. Con `?n=all` en la dirección, todos.
+Los botones y el puntero se esconden solos cuando la mano se queda quieta. Muestra toda la colección. Con `?n=20` en la dirección, veinte discos de artistas distintos.
 
 ## Sonido
 

@@ -32,7 +32,7 @@ function remember(key, value) {
 const KEEP = 72 // skins kept on the graphics card; the ones not seen for longest go first
 
 /** @type {Album[]} */
-const albums = await (await fetch(`/api/albums?n=${query.get('n') ?? 20}`)).json()
+const albums = await (await fetch(`/api/albums?n=${query.get('n') ?? 'all'}`)).json()
 /** Pictures since anything but a steady disc moved. */
 let calm = 0
 const quality = createQuality()
@@ -662,9 +662,11 @@ function choose(/** @type {number} */ slot) {
 }
 
 /** Goes to the album that sounds, wherever it is. */
-function goToSounding() {
-  const at = albums.findIndex((a) => a.id === now.albumId)
-  if (at < 0 || state.then || state.chosen?.album.id === now.albumId) return
+const goToSounding = () => goTo(albums.findIndex((a) => a.id === now.albumId))
+
+/** Goes to one album, the short way round. @param {number} at its place in the collection */
+function goTo(at) {
+  if (at < 0 || state.then || state.chosen?.album === albums[at]) return
   const from = Math.round(state.goal)
   const ahead = albumAt(at - from, albums.length)
   const slot = from + (ahead > albums.length / 2 ? ahead - albums.length : ahead)
@@ -949,6 +951,8 @@ const KEY = {
   p: { act: () => void player.skip(-1) },
   MediaTrackPrevious: { act: () => void player.skip(-1) },
   m: { act: () => setVolume(sound.level, !sound.muted) },
+  Home: { act: () => goTo(0) },
+  End: { act: () => goTo(albums.length - 1) },
   l: { act: goToSounding },
   f: { act: () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()) },
   '?': { act: () => help.showModal() },
@@ -977,7 +981,7 @@ addEventListener('keydown', (e) => {
   if (!key && !tab) return
   e.preventDefault()
   if (e.repeat && !key?.held && !tab) return
-  if (['Enter', 'Tab', 'ArrowLeft', 'ArrowRight'].includes(e.key) && !e.shiftKey || tab) keyboard.used = true
+  if (['Enter', 'Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) && !e.shiftKey || tab) keyboard.used = true
   if (tab) nextTrack(e.shiftKey ? -1 : 1)
   else key.act()
   wake()
@@ -1051,6 +1055,9 @@ Object.assign(window, {
       render()
     },
     placed: () => placed, slots: () => slots, arrange, lens: () => lensAt(mix), mixAt: (/** @type {number} */ slot) => mixFor(slot - state.scroll), gauge, sound, keyboard, zoom, near, quality, fit, speak, render, step, turn: turnDiscs, discOf, now, player,
+    /** Every case in reach has its picture. */
+    shown: () => wanted.length > 0 && wanted.every((a) => skins.get(a.id)?.skin),
+    /** And so does every other there is room for. */
     ready: () => making === 0 && wanted.length > 0 && wanted.every((a) => skins.get(a.id)?.skin)
   }
 })
