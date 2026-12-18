@@ -331,6 +331,7 @@ try {
   await wait(1600)
   s = await look()
   assert.deepEqual([s.goal - goal, s.scroll - goal, await page.evaluate(() => /** @type {any} */ (window).cds.state.side)], [-8, -8, 0], 'the row above, and one to the left')
+  assert.ok(await page.evaluate(() => /** @type {any} */ (window).cds.stage.drawn()) < 24, 'the cases off the picture are not drawn')
   await picture('floor')
   step('in Floor a drag goes both ways, and settles on a case')
   await page.click('[data-view=floor]')

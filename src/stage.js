@@ -218,7 +218,7 @@ export async function createStage(canvas, { taken, given } = {}) {
 
   /** What the buffers were made for. */
   let made = ''
-  /** The samples they have, and whether the card said there was room. */
+  /** The most samples the card has said there was room for. */
   let room = 0
   let lost = false
 
@@ -245,7 +245,7 @@ export async function createStage(canvas, { taken, given } = {}) {
     }
     const k = Math.min(sharp, Math.sqrt((most * 1e6) / (w * h * ratio * ratio)))
     size.set(Math.round(w * ratio * k), Math.round(h * ratio * k))
-    // Asking the card waits for all it has been given to do, half a second when it is slow. What is smaller than what there was fits.
+    // Asking the card waits for all it has been given to do, half a second when it is slow. What has fitted once is not asked again.
     const asks = size.x * size.y * samples > room
     if (asks) while (gl.getError() !== gl.NO_ERROR); // not ours
     target.setSize(size.x, size.y)
@@ -269,7 +269,7 @@ export async function createStage(canvas, { taken, given } = {}) {
     // Only the lack of memory counts: after the card comes back, letting go of what it had is an error too.
     let full = !whole
     if (asks) for (let e = gl.getError(); e !== gl.NO_ERROR; e = gl.getError()) full ||= e === gl.OUT_OF_MEMORY
-    room = full ? 0 : size.x * size.y * samples
+    room = full ? 0 : Math.max(room, size.x * size.y * samples)
     return !full
   }
 
@@ -300,7 +300,7 @@ export async function createStage(canvas, { taken, given } = {}) {
   const corner = new Vector3()
   /** The pixels a case can touch, or null when it is off screen. @param {Box3} box @returns {[number, number, number, number] | null} */
   function coverage(box) {
-    let [x0, y0, x1, y1] = [1, 1, -1, -1]
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
     for (let i = 0; i < 8; i++) {
       corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(caseMatrix)
       if (corner.z > -camera.near) return [0, 0, size.x, size.y] // too near the eye to project
