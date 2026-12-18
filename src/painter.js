@@ -24,11 +24,11 @@ function still(c) {
   return { data, width, height }
 }
 
-addEventListener('message', async (/** @type {MessageEvent<{ job: number, album: Album, least: number, most: number, label: number, titles?: string[], wide?: number, small?: boolean }>} */ { data }) => {
-  const { job, album, least, most, label, titles, wide, small = false } = data
+addEventListener('message', async (/** @type {MessageEvent<{ job: number, album: Album, least: number, most: number, label: number, titles?: string[], quiet?: number[], wide?: number, small?: boolean }>} */ { data }) => {
+  const { job, album, least, most, label, titles, quiet, wide, small = false } = data
   const { image, native } = await cover(album, most, small).catch(() => ({ image: blankCover(album), native: 4096 }))
   if (titles) {
-    const { list, lengths, vivid } = trackList(image, album, titles, wide)
+    const { list, lengths, vivid } = trackList(image, album, titles, wide, quiet)
     const ink = still(list)
     return postMessage({ job, ink, lengths, vivid }, { transfer: [ink.data.buffer] })
   }

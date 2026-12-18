@@ -53,7 +53,9 @@ Lo que leyó queda en `%LOCALAPPDATA%\Shelfworn`: la próxima vez abre con eso y
 | FLAC (hasta 24 bits y 192 kHz), WAV, AIFF | sí | sí, sin cortes entre temas |
 | MP3, M4A/AAC, Ogg Vorbis, Opus | sí | sí, sin cortes si el archivo dice cuánto le agregó el codificador |
 | Un disco entero en un archivo con su CUE | sí, con sus temas | sí, si el formato suena |
-| ALAC, DSD (DSF y DFF), APE, WavPack, TAK, TTA, WMA, Musepack | sí | todavía no; al abrir la caja lo dice |
+| Apple Lossless (ALAC, en .m4a) | sí | sí, sin pérdida |
+| DSD (DSF y DFF), APE, WavPack, TAK, TTA, WMA, Musepack | sí | todavía no: el tema se ve tachado en la lista y al abrir la caja dice por qué |
+| Un archivo dañado, vacío o protegido | sí, por su nombre | no: igual que arriba |
 
 ## Sonido
 

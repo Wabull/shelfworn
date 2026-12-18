@@ -11,8 +11,8 @@ import { extname } from 'node:path'
  *   codec: string, title: string, artist: string, albumArtist: string, album: string,
  *   number: number | null, disc: number | null, year: number | null, compilation: boolean,
  *   sampleRate: number | null, channels: number | null, bits: number | null, durationMs: number | null,
- *   picture: Picture | null, cue: string
- * }} Tags `cue`: a whole disc in one file can say where its tracks begin
+ *   picture: Picture | null, cue: string, broken?: true
+ * }} Tags `broken`: nothing in it says there is sound; `cue`: a whole disc in one file can say where its tracks begin
  * @typedef {(pos: number, len: number) => Promise<Buffer>} Read
  */
 
@@ -23,8 +23,11 @@ const TAG = 16 * 1024 * 1024 // a block of tags, at most
 /** The formats by their files' names. @type {Record<string, string>} */
 const CODECS = {
   flac: 'FLAC', mp3: 'MP3', m4a: 'AAC', m4b: 'AAC', mp4: 'AAC', aac: 'AAC', alac: 'ALAC', ogg: 'Vorbis', oga: 'Vorbis', opus: 'Opus', wav: 'WAV', aif: 'AIFF', aiff: 'AIFF', aifc: 'AIFF',
+  m4p: 'AAC', w64: 'Wave64', mp2: 'MP2', mka: 'Matroska', ac3: 'AC-3', dts: 'DTS', caf: 'CAF', au: 'AU', shn: 'Shorten', ra: 'RealAudio',
   dsf: 'DSD', dff: 'DSD', ape: 'APE', wv: 'WavPack', tak: 'TAK', tta: 'TTA', wma: 'WMA', mpc: 'Musepack'
 }
+/** Those whose headers are read here, so one that says nothing is damaged. */
+const READ = new Set(['FLAC', 'MP3', 'AAC', 'ALAC', 'Vorbis', 'Opus', 'WAV', 'AIFF'])
 const extOf = (/** @type {string} */ path) => extname(path).slice(1).toLowerCase()
 export const codecOf = (/** @type {string} */ path) => CODECS[extOf(path)] ?? ''
 export const isAudio = (/** @type {string} */ path) => extOf(path) in CODECS
@@ -316,6 +319,7 @@ async function mp4(read, size, out) {
     if (!stsd || stsd.end - stsd.start < 44) continue
     const e = stsd.start + 8
     const kind = b.toString('latin1', e + 4, e + 8)
+    if (kind === 'drms') Object.assign(out, { codec: 'protected AAC', sampleRate: b.readUInt32BE(e + 32) >>> 16 || null }) // bought long ago, locked to its shop
     if (kind !== 'mp4a' && kind !== 'alac') continue
     Object.assign(out, { codec: kind === 'alac' ? 'ALAC' : 'AAC', channels: b.readUInt16BE(e + 24) || null, sampleRate: b.readUInt32BE(e + 32) >>> 16 || null })
     // Its own box holds the real rate: the other field cannot say 96000.
@@ -563,6 +567,7 @@ export async function readTags(path) {
   } finally {
     await file.close()
   }
+  if (READ.has(out.codec) && !out.sampleRate) out.broken = true
   return out
 }
 

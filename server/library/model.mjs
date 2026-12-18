@@ -4,6 +4,7 @@
 // Pure: node --test checks it.
 import { createHash } from 'node:crypto'
 import { win32 } from 'node:path'
+import { joined, onceEach } from './same.mjs'
 import { codecOf } from './tags.mjs'
 
 /**
@@ -196,8 +197,8 @@ export function buildModel(files) {
     const numbers = new Set(list.map((t) => t.disc))
     return list.length <= MOST || numbers.size < 2 ? [list] : [...numbers].map((n) => list.filter((t) => t.disc === n).map((t) => ({ ...t, album: `${t.album} – CD ${n}` })))
   })
-  const discs = boxed.map((list) => {
-    list.sort((a, b) => a.disc - b.disc || (a.number ?? 1e9) - (b.number ?? 1e9) || compare(a.name, b.name))
+  const discs = boxed.map((all) => {
+    const list = onceEach(all.sort((a, b) => a.disc - b.disc || (a.number ?? 1e9) - (b.number ?? 1e9) || compare(a.name, b.name)))
     const [{ album, dir }] = list
     const artist = artistOf(list)
     const around = [...new Set([dir, ...list.map((t) => win32.dirname(t.track.file.path))])].flatMap(picturesIn)
@@ -208,12 +209,13 @@ export function buildModel(files) {
       : inside?.tags?.picture ? { file: inside, picture: inside.tags.picture }
         : [...around.sort((a, b) => a.rank - b.rank), ...scans()].map(({ file }) => ({ file, picture: null }))[0] ?? null
     const years = list.flatMap((t) => t.year ?? [])
-    return {
+    const disc = {
       id: shortId('l', `${keyOf(artist)}|${keyOf(album)}|${pathKey(dir)}`),
       title: album, artist, year: years.length ? mostOf(years) : null, cover,
       // On a disc by several, each track says whose it is.
       tracks: list.map(({ track, artist: by }) => (keyOf(artist) === keyOf(VARIOUS) && by && keyOf(by) !== keyOf(artist) ? { ...track, title: `${by} – ${track.title}` } : track))
     }
+    return { disc, list }
   })
-  return discs.sort((a, b) => compare(a.artist, b.artist) || (a.year ?? 9999) - (b.year ?? 9999) || compare(a.title, b.title))
+  return joined(discs).map(({ disc }) => disc).sort((a, b) => compare(a.artist, b.artist) || (a.year ?? 9999) - (b.year ?? 9999) || compare(a.title, b.title))
 }

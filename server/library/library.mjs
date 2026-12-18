@@ -6,22 +6,22 @@ import { isAbsolute, join, normalize } from 'node:path'
 import { imageType } from '../images.mjs'
 import { parseCue, textOf } from './cue.mjs'
 import { buildModel, pathKey } from './model.mjs'
+import { PLAYS } from './same.mjs'
 import { findFolders, isThere, scanFolder } from './scan.mjs'
 import { readPicture, readTags } from './tags.mjs'
 
 /**
  * @typedef {import('./model.mjs').FileRecord} FileRecord
  * @typedef {{ id: string, title: string, artist: string, year: number | null, tracks: number, hasCover: boolean }} Album
- * @typedef {'cloud_only' | 'away' | 'format' | null} Trouble why a track cannot sound
+ * @typedef {'cloud_only' | 'away' | 'format' | 'empty_file' | 'unreadable' | null} Trouble why a track cannot sound
  * @typedef {{ id: string, title: string, seconds: number, codec: string, trouble: Trouble, from?: number, to?: number }} Track
  * @typedef {{ phase: 'new' | 'looking' | 'reading' | 'ready', files: number, read: number, total: number, discs: number, version: number,
  *   folders: { path: string, trouble: 'away' | 'closed' | 'empty' | null, closed: number }[] }} Status
  *   `new`: no folders chosen yet; `files`: found so far; `read` of `total`: how many were opened for their names; `version` changes with the discs
  */
 
-const READER = 1 // what the reader finds in a file; another number reads all again
+const READER = 2 // what the reader finds in a file; another number reads all again
 const AT_ONCE = 6 // files read at the same time
-const PLAYS = new Set(['FLAC', 'MP3', 'AAC', 'ALAC', 'Vorbis', 'Opus', 'WAV', 'AIFF'])
 /** @type {Record<string, string>} */
 const TYPES = { FLAC: 'audio/flac', MP3: 'audio/mpeg', AAC: 'audio/mp4', ALAC: 'audio/mp4', Vorbis: 'audio/ogg', Opus: 'audio/ogg', WAV: 'audio/wav', AIFF: 'audio/aiff' }
 
@@ -97,7 +97,7 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
   build()
 
   const keep = () => save(INDEX, { reader: READER, files })
-  const troubleOf = (/** @type {import('./model.mjs').Track} */ { file, codec }) => /** @type {Trouble} */ (file.cloud ? 'cloud_only' : troubles.get(file.root)?.trouble === 'away' ? 'away' : PLAYS.has(codec) ? null : 'format')
+  const troubleOf = (/** @type {import('./model.mjs').Track} */ { file, codec }) => /** @type {Trouble} */ (file.cloud ? 'cloud_only' : troubles.get(file.root)?.trouble === 'away' ? 'away' : !PLAYS.has(codec) ? 'format' : file.size === 0 ? 'empty_file' : file.tags?.broken ? 'unreadable' : null)
 
   /** Opens a file for what it says of itself. @param {FileRecord} f */
   async function readOne(f) {

@@ -122,8 +122,10 @@ const order = (/** @type {Album} */ album, /** @type {object} */ how) =>
   })
 /** @type {(album: Album, how: { least: number, most: number, label: number }) => Promise<{ print: Pixels, spine: Pixels | null, native: number }>} */
 const paint = order
-/** @type {(album: Album, titles: string[], wide?: number) => Promise<{ ink: Pixels, lengths: number[], vivid: [number, number, number] }>} */
-const paintList = (album, titles, wide) => order(album, { least: 48, most: 48, label: 0, titles, wide })
+/** @type {(album: Album, tracks: List['tracks'], wide?: number) => Promise<{ ink: Pixels, lengths: number[], vivid: [number, number, number] }>} */
+const paintList = (album, tracks, wide) => order(album, { least: 48, most: 48, label: 0, titles: tracks.map((t) => t.title), quiet: tracks.flatMap((t, i) => (isQuiet(t) ? [i] : [])), wide })
+/** Whether it cannot sound. AIMP plays formats the app does not. @param {List['tracks'][number]} track */
+const isQuiet = ({ trouble }) => Boolean(trouble) && !(output === 'aimp' && trouble === 'format')
 
 /** The next album to paint: one on screen, or else one that soon could be, while there is room. */
 function nextToPaint() {
@@ -523,7 +525,7 @@ async function fineList() {
   const wide = zoom.toZ > 1.3 ? NEAR.list : 1408
   if (!c || !list || list.wide === wide) return
   list.wide = wide
-  const { ink } = await paintList(c.album, list.tracks.map((t) => t.title), wide)
+  const { ink } = await paintList(c.album, list.tracks, wide)
   const finer = maskTexture(ink, stage.anisotropy)
   if (state.chosen === c && list.wide === wide) await send(finer)
   if (state.chosen !== c || list.wide !== wide) return finer.dispose()
@@ -940,7 +942,7 @@ async function printList(/** @type {Chosen} */ c) {
   /** @type {List['tracks']} */
   const tracks = res.ok ? await res.json() : []
   if (!tracks.length) return
-  const { ink, lengths, vivid } = await paintList(c.album, tracks.map((t) => t.title))
+  const { ink, lengths, vivid } = await paintList(c.album, tracks)
   const sheet = maskTexture(ink, stage.anisotropy)
   if (state.chosen === c) await send(sheet)
   if (state.chosen !== c) return sheet.dispose()
@@ -1022,7 +1024,7 @@ function toggleLid() {
 
 /** What will not sound of an open disc, said before anybody tries. @param {Chosen} c */
 function tellQuiet({ list, opening }) {
-  const quiet = list?.tracks.filter((t) => t.trouble && !(output === 'aimp' && t.trouble === 'format')) ?? []
+  const quiet = list?.tracks.filter(isQuiet) ?? []
   if (!list || !opening || !quiet.length) return
   const { trouble, codec = '' } = quiet[0]
   const why = () => words[/** @type {'format'} */ (trouble)].replace('{format}', codec)

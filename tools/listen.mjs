@@ -122,7 +122,8 @@ try {
     }, track, at)
     const left = await page.evaluate(() => /** @type {any} */ (window).heard.flatMap((/** @type {Float32Array[]} */ b) => [...b[0]]))
     const from = CUTS[Number(track)] + Math.round(Number(at) * RATE)
-    const begins = left.findIndex((/** @type {number} */ _, /** @type {number} */ s) => [...Array(300).keys()].every((k) => close16(left[s + k], original[2 * (from + k)])))
+    // The last place it is at: what was sounding before the jump can go past there too.
+    const begins = left.findLastIndex((/** @type {number} */ _, /** @type {number} */ s) => [...Array(300).keys()].every((k) => close16(left[s + k], original[2 * (from + k)])))
     assert.ok(begins >= 0, `track ${track} at ${at} s is in the recording`)
     const n = Math.min(12000, left.length - begins, original.length / 2 - from)
     for (let k = 0; k < n; k++) assert.ok(close16(left[begins + k], original[2 * (from + k)]), `sample ${k} after the jump`)

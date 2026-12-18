@@ -248,3 +248,56 @@ test('the folders found say how many discs each has', async () => {
   assert.deepEqual(await countDiscs(join(dir, 'one')), { discs: 2, more: false })
   assert.deepEqual((await findFolders(async () => [join(dir, 'two'), join(dir, 'one'), join(dir, 'one')])).map((f) => f.discs), [2, 0])
 })
+
+test('no track goes missing without a word: damaged, empty, oddly named or in a format not played', async () => {
+  const odd = 'Café – ¿qué？ 東京 [$&] #1 100%'
+  const music = await folder({
+    'Ana/Uno/01 First.flac': flacFile({ title: 'First', artist: 'Ana', album: 'Uno', number: 1 }),
+    'Ana/Uno/02 Torn.flac': Buffer.from('not a flac at all, though its name says so'),
+    'Ana/Uno/03 Cut.flac': flacFile({ title: 'Cut', album: 'Uno' }).subarray(0, 20),
+    'Ana/Uno/04 Nothing.mp3': '',
+    'Ana/Uno/05 Torn.m4a': Buffer.concat([Buffer.from([0, 0, 0, 8]), Buffer.from('ftyp'), Buffer.from([0x7f, 0xff, 0xff, 0xff]), Buffer.from('moov')]),
+    'Ana/Uno/06 Bad tag.mp3': Buffer.concat([Buffer.from('ID3\x03\0\0\x7f\x7f\x7f\x7f'), Buffer.from('TIT2\xff\xff\xff\xff', 'latin1'), Buffer.alloc(300, 0xff)]),
+    'Ana/Uno/07 Windows.wma': Buffer.alloc(2000, 3),
+    'Ana/Uno/08 Deep.dsf': dsfFile({ title: 'Deep' }),
+    'Ana/Uno/09 Shop.m4p': Buffer.alloc(50, 1),
+    'Ana/Uno/Track 10.ogg': Buffer.from('OggS and no more'),
+    [`Ana/Uno/11 ${odd.replace('？', '')}.flac`]: flacFile({}),
+    'Ana/Uno/no number.ape': apeFile({})
+  })
+  const library = await openLibrary({ data: `${music}-data` })
+  made.push(`${music}-data`)
+  await library.setFolders([music])
+  await until(library)
+  assert.equal(library.albums.length, 1)
+  const tracks = library.tracks(library.albums[0].id)
+  assert.equal(tracks.length, 12)
+  const says = Object.fromEntries(tracks.map((t) => [t.title, t.trouble]))
+  assert.deepEqual(says, {
+    First: null, Torn: 'unreadable', Cut: 'unreadable', Nothing: 'empty_file', 'Bad tag': 'unreadable', Windows: 'format', Deep: 'format', Shop: 'unreadable', 'Track 10': 'unreadable',
+    [odd.replace('？', '')]: null, 'no number': 'format'
+  })
+  for (const t of tracks) assert.equal((await library.audio(t.id))?.size, (await stat((await library.audio(t.id))?.path ?? '')).size)
+})
+
+test('one disc in two formats is one disc, with the best copy of each track', () => {
+  const kinds = { flac: { codec: 'FLAC', bits: 16, sampleRate: 44100 }, m4a: { codec: 'ALAC', bits: 16, sampleRate: 44100 }, mp3: { codec: 'MP3', sampleRate: 44100 }, dsf: { codec: 'DSD', bits: 1, sampleRate: 2822400 } }
+  /** @param {string} dir @param {keyof typeof kinds} kind @param {number[]} numbers @param {Partial<import('../server/library/tags.mjs').Tags>} [more] @param {string} [album] */
+  const copy = (dir, kind, numbers, more = {}, album = 'Uno') => numbers.map((n) => audio(`${dir}\\${n}.${kind}`, { artist: 'Ana', album, title: `Song ${n}`, number: n, durationMs: 180000 + n * 7000 + (kind === 'mp3' ? 40 : 0), ...kinds[kind], ...more }))
+  const codecs = (/** @type {import('../server/library/model.mjs').FileRecord[]} */ files) => buildModel(files).map((d) => d.tracks.map((t) => t.codec).join())
+
+  assert.deepEqual(codecs([...copy('FLAC\\Uno', 'flac', [1, 2, 3]), ...copy('ALAC\\Uno', 'm4a', [1, 2, 3])]), ['FLAC,FLAC,FLAC'], 'in two folders')
+  assert.deepEqual(codecs([...copy('Ana\\Uno', 'flac', [1, 2, 3]), ...copy('Ana\\Uno', 'm4a', [1, 2, 3])]), ['FLAC,FLAC,FLAC'], 'in one')
+  assert.deepEqual(codecs([...copy('A\\Uno', 'flac', [1, 3]), ...copy('B\\Uno', 'm4a', [1, 2, 3])]), ['FLAC,ALAC,FLAC'], 'one of them not whole')
+  assert.deepEqual(codecs([...copy('A\\Uno', 'flac', [1, 2]), ...copy('B\\Uno', 'm4a', [1, 2], { bits: 24, sampleRate: 96000 })]), ['ALAC,ALAC'], 'the finer')
+  assert.deepEqual(codecs([...copy('A\\Uno', 'mp3', [1, 2]), ...copy('B\\Uno', 'dsf', [1, 2])]), ['MP3,MP3'], 'the one that plays')
+  assert.deepEqual(codecs([...copy('A\\Uno', 'flac', [1, 2], { broken: true }), ...copy('B\\Uno', 'm4a', [1, 2])]), ['ALAC,ALAC'], 'the one that is whole')
+  const [own] = buildModel(copy('A\\Uno', 'flac', [1, 2]))
+  assert.equal(buildModel([...copy('A\\Uno', 'flac', [1, 2]), ...copy('B\\Uno', 'm4a', [1, 2])])[0].id, own.id, 'it is still the disc it was')
+
+  // These are different discs.
+  assert.equal(codecs([...copy('A\\Uno', 'flac', [1, 2]), ...copy('B\\Uno', 'm4a', [1, 2], { durationMs: 99000 })]).length, 2, 'played at another length')
+  assert.equal(codecs([...copy('A\\Uno', 'flac', [1, 2, 4]), ...copy('B\\Uno', 'm4a', [1, 2, 3])]).length, 2, 'each with a track of its own')
+  assert.equal(codecs([...copy('A\\Uno', 'flac', [1, 2]), ...copy('B\\Uno', 'm4a', [1, 2], {}, 'Uno (Live)')]).length, 2, 'another name')
+  assert.equal(codecs([...copy('A\\Uno', 'flac', [1, 2]), ...copy('B\\Uno', 'flac', [1, 2])]).length, 2, 'two of one format stay as they were')
+})

@@ -272,10 +272,10 @@ function fitted(title, fits) {
 /**
  * The track list, as ink on the inside of the lid, in the spine's own lettering. Not a picture but
  * three masks: the ink as new in red, the ink that is left in green, the numbers in blue.
- * @param {CanvasImageSource} cover @param {Album} album @param {string[]} titles
+ * @param {CanvasImageSource} cover @param {Album} album @param {string[]} titles @param {number} [w] @param {number[]} [quiet] the ones that cannot sound: paler, and struck out
  * @returns {{ list: OffscreenCanvas, lengths: number[], vivid: Rgb }} how far each line reaches, and the ink of the one that sounds
  */
-export function trackList(cover, album, titles, w = 1408) {
+export function trackList(cover, album, titles, w = 1408, quiet = []) {
   const { rows, size } = listLayout(titles.length)
   const cm = w / PRINT.width
   const { c, g } = canvas(w, Math.round(PRINT.height * cm))
@@ -293,7 +293,7 @@ export function trackList(cover, album, titles, w = 1408) {
     g.textAlign = 'right'
     if (margin) g.fillText(String(i + 1), row.x * cm + margin - size * 0.62 * cm, y)
     g.textAlign = 'left'
-    g.fillStyle = '#f00'
+    g.fillStyle = quiet.includes(i) ? '#800' : '#f00'
     const room = row.width * cm - margin
     fontAt(size)
     const wide = (/** @type {string} */ t) => g.measureText(t).width
@@ -308,8 +308,9 @@ export function trackList(cover, album, titles, w = 1408) {
       // Small letters lose their thin strokes on the way to the screen.
       g.strokeStyle = '#f00'
       g.lineWidth = size * cm * 0.035
-      g.strokeText(text, 0, 0)
+      if (!quiet.includes(i)) g.strokeText(text, 0, 0)
     }
+    if (quiet.includes(i)) g.fillRect(0, -size * cm * 0.02, wide(text), Math.max(1.5, size * cm * 0.05))
     g.restore()
     return (margin + wide(text) * squeeze) / cm
   })
