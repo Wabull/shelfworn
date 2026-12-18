@@ -1,10 +1,10 @@
 // node server/index.mjs [--open]: serves the page and, with --open, shows it in its own window.
 import { readFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
-import { languageFor, WORDS } from '../src/words.js'
+import { join } from 'node:path'
 import { createApp } from './app.mjs'
 import { freeOnCard } from './card.mjs'
-import { openCollection } from './collection.mjs'
+import { openLibrary } from './library/library.mjs'
+import { chooseFolder } from './library/scan.mjs'
 import { closeBrowser, closeLeftover, openWindow } from './window.mjs'
 
 const PORT = Number(process.env.PORT) || 47800
@@ -33,16 +33,10 @@ if (typeof outside !== 'string' || !/^([a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?)?$/.test
 const { shrink } = outside ? await import('./shrink.mjs') : { shrink: undefined }
 
 void freeOnCard() // wakes the card, so the page has its answer sooner
-const app = await openCollection().then(
-  (collection) => createApp(collection, { output, onWindows, outside, shrink }),
-  (error) => {
-    console.error(error)
-    return createServer((req, res) => {
-      res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' })
-      res.end(`${WORDS[languageFor(/\blanguage=(\w+)/.exec(req.headers.cookie ?? '')?.[1] ?? req.headers['accept-language'])].no_library}\n\n${error.message}`, () => process.exit(1))
-    })
-  }
-)
+// Somebody who had B-Side already said where the music is.
+const library = await openLibrary({ before: join(process.env.LOCALAPPDATA || '', 'B-Side', 'cache', 'library.json') })
+const app = createApp(library, { output, onWindows, outside, shrink, library, choose: chooseFolder })
+void library.refresh().catch(console.error)
 app.on('error', (/** @type {NodeJS.ErrnoException} */ error) => {
   if (error.code !== 'EADDRINUSE') throw error
   console.log(`Already open at ${address}`)

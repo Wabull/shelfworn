@@ -9,7 +9,6 @@ import { brotliCompress, gzip } from 'node:zlib'
 import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { freeOnCard } from './card.mjs'
-import { pick } from './collection.mjs'
 import { askDj, djCall } from './dj.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -17,12 +16,35 @@ const MOUNTS = { '/src/': 'src', '/vendor/three/': 'node_modules/three', '/': 'p
 /** @type {Record<string, string>} */
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.glb': 'model/gltf-binary', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
 
-/** What only this PC's own page is for: orders to AIMP, its graphics card, and how the server knows when to stop. */
-const HERE_ONLY = /^\/api\/(dj\/|card$|alive$)/
+/** What only this PC's own page is for: orders to AIMP, the music's folders, its graphics card, and how the server knows when to stop. */
+const HERE_ONLY = /^\/api\/(dj\/|library|card$|alive$)/
 /** The sides a cover is made smaller to for the page outside, in pixels. */
 const SIZES = ['512', '1024']
 const WEEK = 'private, max-age=604800'
 const squeeze = { br: promisify(brotliCompress), gzip: promisify(gzip) }
+
+/**
+ * `count` albums that show the collection's breadth: the first of every artist, then the second,
+ * and so on, kept in the library's own order (artist, then year).
+ * @template {{ artist: string }} T
+ * @param {T[]} albums
+ * @param {number} count
+ * @returns {T[]}
+ */
+export function pick(albums, count) {
+  /** @type {Map<string, number>} */
+  const seen = new Map()
+  const ranked = albums.map((album, order) => {
+    const round = seen.get(album.artist) ?? 0
+    seen.set(album.artist, round + 1)
+    return { album, order, round }
+  })
+  return ranked
+    .sort((a, b) => a.round - b.round || a.order - b.order)
+    .slice(0, count)
+    .sort((a, b) => a.order - b.order)
+    .map((x) => x.album)
+}
 
 /** The file a URL path names, or null when it would leave its folder. @param {string} path */
 export function fileFor(path, root = ROOT) {
@@ -43,14 +65,16 @@ export function rangeOf(range, size) {
 }
 
 /**
- * @param {{ albums: import('./collection.mjs').Album[], cover: (id: string) => Promise<{ bytes: Buffer, type: string } | null>,
- *   tracks: (albumId: string) => { id: string, title: string, seconds: number }[], audio: (id: string) => Promise<{ path: string, size: number, missing: string | null } | null> }} collection
+ * @typedef {import('./library/library.mjs').Library} Library
+ * @param {Pick<Library, 'albums' | 'cover'> & { tracks: (albumId: string) => { id: string, title: string, seconds: number }[],
+ *   audio: (id: string) => Promise<{ path: string, size: number, missing: string | null, type?: string } | null> }} collection
  * @param {object} [options]
  * @param {typeof askDj} [options.ask] @param {string} [options.output] @param {typeof freeOnCard} [options.card] @param {(open: number) => void} [options.onWindows]
  * @param {string} [options.outside] the one name, besides this PC's own, the page answers to; only to look and listen
  * @param {(bytes: Buffer, side: number) => Promise<{ bytes: Buffer, type: string }>} [options.shrink]
+ * @param {Pick<Library, 'status' | 'find' | 'refresh' | 'setFolders'>} [options.library] @param {(title: string) => Promise<string | null>} [options.choose] Windows' window to choose a folder
  */
-export function createApp(collection, { ask = askDj, output = 'direct', card = freeOnCard, onWindows = () => {}, outside = '', shrink } = {}) {
+export function createApp(collection, { ask = askDj, output = 'direct', card = freeOnCard, onWindows = () => {}, outside = '', shrink, library, choose = async () => null } = {}) {
   let windows = 0
   /** Squeezed files and small covers, as they were sent. @type {Map<string, Promise<any>>} */
   const made = new Map()
@@ -86,11 +110,32 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
         res.end(bytes)
       }
 
+      /** What was sent with it, or null when it is too much. @param {number} most */
+      const sent = async (most) => {
+        let text = ''
+        for await (const chunk of req) if ((text += chunk).length > most) return null
+        return text ? JSON.parse(text) : {}
+      }
+      if (path.startsWith('/api/library')) {
+        if (!library) return send(404, { error: 'not found' })
+        if (req.method === 'GET') {
+          if (path === '/api/library') return send(200, library.status())
+          if (path === '/api/library/find') return send(200, await library.find())
+        }
+        if (req.method !== 'POST') return send(405, { error: 'POST only' })
+        const body = await sent(65536)
+        if (!body) return send(413, { error: 'too large' })
+        if (path === '/api/library/choose') return send(200, { path: await choose(String(body.title ?? '').slice(0, 200)) })
+        if (path === '/api/library/folders') await library.setFolders(body.folders)
+        else if (path === '/api/library/refresh') void library.refresh()
+        else return send(404, { error: 'not found' })
+        return send(200, library.status())
+      }
       if (path.startsWith('/api/dj/')) {
         if (req.method !== 'POST') return send(405, { error: 'POST only' })
-        let text = ''
-        for await (const chunk of req) if ((text += chunk).length > 4096) return send(413, { error: 'too large' })
-        const call = djCall(path.slice('/api/dj/'.length), text ? JSON.parse(text) : {})
+        const body = await sent(4096)
+        if (!body) return send(413, { error: 'too large' })
+        const call = djCall(path.slice('/api/dj/'.length), body)
         if (!call) return send(400, { error: { code: 'not_allowed' } })
         const out = await ask(call)
         return send(out.status, out.body)
@@ -132,7 +177,7 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
           return
         }
         res.writeHead(req.headers.range ? 206 : 200, {
-          'content-type': 'audio/flac', 'content-length': range.to - range.from + 1, 'accept-ranges': 'bytes', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+          'content-type': track.type ?? 'audio/flac', 'content-length': range.to - range.from + 1, 'accept-ranges': 'bytes', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
           ...(req.headers.range ? { 'content-range': `bytes ${range.from}-${range.to}/${track.size}` } : {})
         })
         // A listener that leaves half way is not a fault.

@@ -3,9 +3,10 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { createApp } from '../server/app.mjs'
-import { openCollection } from '../server/collection.mjs'
+import { openLibrary } from '../server/library/library.mjs'
 import { waitForCard } from './card.mjs'
 import { bringHere } from './https.mjs'
 
@@ -14,10 +15,18 @@ const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 /** The DJ as the tools see it: it answers, and nothing sounds. @param {{ tool: string }} call */
 export const silentDj = async (call) => ({ status: 200, body: call.tool === 'now_playing' ? { data: { state: 'stopped', albumId: null } } : { data: { ok: true } } })
 
-/** @param {{ width: number, height: number, gpu: boolean | 'integrated', query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], scale?: number, more?: string[], outside?: string }} options `gpu`: the fast card, or the processor's own; `outside`: come by this name, as a telephone */
-export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', card, collection, scale = 1, more = [], outside }) {
+/** The collection of this PC, with an index of the tools' own: in stages/, which git does not see. */
+async function realLibrary() {
+  const library = await openLibrary({ data: fileURLToPath(new URL('../stages/library', import.meta.url)), before: join(process.env.LOCALAPPDATA || '', 'B-Side', 'cache', 'library.json') })
+  await library.refresh()
+  return library
+}
+
+/** @param {{ width: number, height: number, gpu: boolean | 'integrated', query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], library?: import('../server/library/library.mjs').Library, choose?: (title: string) => Promise<string | null>, scale?: number, more?: string[], outside?: string }} options `gpu`: the fast card, or the processor's own; `outside`: come by this name, as a telephone */
+export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', card, collection, library: given, choose, scale = 1, more = [], outside }) {
   if (gpu) await waitForCard()
-  const server = createApp(collection ?? (await openCollection()), { ask, output, card, outside, shrink: outside ? (await import('../server/shrink.mjs')).shrink : undefined })
+  const library = given ?? (collection ? undefined : await realLibrary())
+  const server = createApp(collection ?? /** @type {NonNullable<typeof library>} */ (library), { library, choose, ask, output, card, outside, shrink: outside ? (await import('../server/shrink.mjs')).shrink : undefined })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(null)))
   const { port } = /** @type {import('node:net').AddressInfo} */ (server.address())
   const way = outside ? await bringHere(outside, port) : null

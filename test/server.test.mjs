@@ -5,9 +5,9 @@ import { connect } from 'node:net'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { brotliDecompressSync } from 'node:zlib'
-import { createApp, fileFor, rangeOf } from '../server/app.mjs'
-import { imageType, pick } from '../server/collection.mjs'
+import { createApp, fileFor, pick, rangeOf } from '../server/app.mjs'
 import { askDj, djCall } from '../server/dj.mjs'
+import { imageType } from '../server/images.mjs'
 
 const TONE = fileURLToPath(new URL('tone.flac', import.meta.url))
 const albums = ['a1 A', 'a2 A', 'a3 A', 'b1 B', 'c1 C', 'c2 C'].map((s) => ({ id: s.split(' ')[0], artist: s.split(' ')[1], title: s, year: null, tracks: 1, hasCover: true }))

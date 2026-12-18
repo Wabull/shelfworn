@@ -1,0 +1,242 @@
+// The person's own collection: which folders it is in, what was read of them, and keeping it from one
+// day to the next. The music is only read. What is written goes to the app's own folder: the folders
+// chosen, and the index, so the next time it opens at once and only what changed is read.
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { isAbsolute, join, normalize } from 'node:path'
+import { imageType } from '../images.mjs'
+import { parseCue, textOf } from './cue.mjs'
+import { buildModel, pathKey } from './model.mjs'
+import { findFolders, isThere, scanFolder } from './scan.mjs'
+import { readPicture, readTags } from './tags.mjs'
+
+/**
+ * @typedef {import('./model.mjs').FileRecord} FileRecord
+ * @typedef {{ id: string, title: string, artist: string, year: number | null, tracks: number, hasCover: boolean }} Album
+ * @typedef {'cloud_only' | 'away' | 'format' | null} Trouble why a track cannot sound
+ * @typedef {{ id: string, title: string, seconds: number, codec: string, trouble: Trouble, from?: number, to?: number }} Track
+ * @typedef {{ phase: 'new' | 'looking' | 'reading' | 'ready', files: number, read: number, total: number, discs: number, version: number,
+ *   folders: { path: string, trouble: 'away' | 'closed' | 'empty' | null, closed: number }[] }} Status
+ *   `new`: no folders chosen yet; `files`: found so far; `read` of `total`: how many were opened for their names; `version` changes with the discs
+ */
+
+const READER = 1 // what the reader finds in a file; another number reads all again
+const AT_ONCE = 6 // files read at the same time
+const PLAYS = new Set(['FLAC', 'MP3', 'AAC', 'Vorbis', 'Opus', 'WAV', 'AIFF'])
+/** @type {Record<string, string>} */
+const TYPES = { FLAC: 'audio/flac', MP3: 'audio/mpeg', AAC: 'audio/mp4', Vorbis: 'audio/ogg', Opus: 'audio/ogg', WAV: 'audio/wav', AIFF: 'audio/aiff' }
+
+export const dataFolder = (env = process.env) => env.SHELFWORN_DATA || join(env.LOCALAPPDATA || env.HOME || '.', 'Shelfworn')
+
+/** Writes it whole or not at all. @param {string} path @param {unknown} what */
+async function save(path, what) {
+  await writeFile(`${path}.new`, JSON.stringify(what))
+  for (let tries = 0; ; tries++) {
+    try {
+      return await rename(`${path}.new`, path)
+    } catch (error) {
+      if (tries > 4) throw error // an antivirus can hold it for a moment
+      await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** tries))
+    }
+  }
+}
+const load = async (/** @type {string} */ path) => JSON.parse(await readFile(path, 'utf8').catch(() => 'null')) // a damaged one says so
+const loadOr = (/** @type {string} */ path) => load(path).catch(() => null)
+
+/** The folders as they are kept: whole paths, each once, and none that is inside another. @param {unknown} said */
+export function cleanFolders(said) {
+  const paths = (Array.isArray(said) ? said : []).filter((p) => typeof p === 'string' && p.length < 1000 && isAbsolute(p.trim())).map((p) => {
+    const path = normalize(p.trim())
+    return path.length > 3 ? path.replace(/[\\/]+$/, '') : path
+  })
+  const each = [...new Map(paths.map((p) => [pathKey(p), p])).entries()]
+  const inside = (/** @type {string} */ key, /** @type {string} */ other) => key !== other && key.startsWith(other.endsWith('\\') ? other : `${other}\\`)
+  return each.filter(([key]) => !each.some(([other]) => inside(key, other))).map(([, path]) => path).slice(0, 32)
+}
+
+/**
+ * @param {{ data?: string, before?: string, scan?: typeof scanFolder, find?: typeof findFolders, read?: typeof readTags }} [how]
+ *   `before`: an index of B-Side's, whose folders are taken when none were ever chosen
+ */
+export async function openLibrary({ data = dataFolder(), before, scan = scanFolder, find = findFolders, read = readTags } = {}) {
+  const [SETTINGS, INDEX] = [join(data, 'settings.json'), join(data, 'library.json')]
+  await mkdir(data, { recursive: true })
+  const settings = await loadOr(SETTINGS)
+  let folders = cleanFolders(settings?.folders)
+  if (!settings && before) {
+    folders = cleanFolders((await loadOr(before))?.folders?.map?.((/** @type {any} */ f) => f?.path ?? f))
+    if (folders.length) await save(SETTINGS, { folders })
+  }
+  const kept = await loadOr(INDEX)
+  const wanted = () => new Set(folders.map(pathKey))
+  /** @type {FileRecord[]} */
+  let files = kept?.reader === READER && Array.isArray(kept.files) ? kept.files.filter((/** @type {FileRecord} */ f) => wanted().has(pathKey(f.root))) : []
+  /** By folder, what is wrong with it. @type {Map<string, { trouble: Status['folders'][number]['trouble'], closed: number }>} */
+  let troubles = new Map()
+  /** @type {Status['phase']} */
+  let phase = folders.length ? 'ready' : 'new'
+  const count = { files: 0, read: 0, total: 0 }
+  let turn = 0
+  let version = 0
+
+  /** @type {Album[]} */
+  let albums = []
+  /** @type {Map<string, import('./model.mjs').Disc>} */
+  let discs = new Map()
+  /** @type {Map<string, import('./model.mjs').Track>} */
+  let tracks = new Map()
+  let seen = ''
+  function build() {
+    const all = buildModel(files)
+    discs = new Map(all.map((d) => [d.id, d]))
+    tracks = new Map(all.flatMap((d) => d.tracks.map((t) => /** @type {const} */ ([t.id, t]))))
+    albums = all.map((d) => ({ id: d.id, title: d.title, artist: d.artist, year: d.year, tracks: d.tracks.length, hasCover: d.cover !== null }))
+    const now = JSON.stringify(albums)
+    if (now !== seen) version++
+    seen = now
+  }
+  build()
+
+  const keep = () => save(INDEX, { reader: READER, files })
+  const troubleOf = (/** @type {import('./model.mjs').Track} */ { file, codec }) => /** @type {Trouble} */ (file.cloud ? 'cloud_only' : troubles.get(file.root)?.trouble === 'away' ? 'away' : PLAYS.has(codec) ? null : 'format')
+
+  /** Opens a file for what it says of itself. @param {FileRecord} f */
+  async function readOne(f) {
+    try {
+      if (f.kind === 'cue') {
+        if (f.size < 1 << 18) f.sheet = parseCue(textOf(await readFile(f.path)))
+        delete f.unread
+        return
+      }
+      const { cue, ...tags } = await read(f.path)
+      // Only what is said is kept: there can be tens of thousands.
+      f.tags = Object.fromEntries(Object.entries(tags).filter(([, v]) => v !== '' && v !== null && v !== false))
+      if (cue) f.sheet = parseCue(cue)
+      delete f.unread
+    } catch {
+      // In use, or its disk is gone: another time.
+    }
+  }
+
+  /** Goes through the folders again, and reads what is new or changed. Another call leaves this one behind. */
+  async function refresh() {
+    const mine = ++turn
+    const stopped = () => mine !== turn
+    if (!folders.length) {
+      phase = 'new'
+      return
+    }
+    phase = 'looking'
+    Object.assign(count, { files: 0, read: 0, total: 0 })
+    const old = new Map(files.map((f) => [f.path, f]))
+    /** @type {FileRecord[]} */
+    const found = []
+    /** @type {typeof troubles} */
+    const wrong = new Map()
+    for (const root of folders) {
+      const before = count.files
+      const got = await scan(root, { stopped, onFolder: (n) => (count.files = before + n) })
+      if (stopped()) return
+      // What cannot be seen now is not lost: a disk that is not connected, a folder that does not open.
+      const hidden = got.away ? [pathKey(root)] : got.closed.map(pathKey)
+      const was = hidden.length ? files.filter((f) => pathKey(f.root) === pathKey(root) && hidden.some((dir) => pathKey(f.path).startsWith(dir.endsWith('\\') ? dir : `${dir}\\`))) : []
+      found.push(...got.files, ...was)
+      count.files = before + got.files.length + was.length
+      const music = found.some((f) => f.root === root && f.kind === 'audio')
+      wrong.set(root, { trouble: got.away ? 'away' : music ? null : got.closed.length ? 'closed' : 'empty', closed: got.closed.length })
+    }
+    troubles = wrong
+    /** @type {FileRecord[]} */
+    const toRead = []
+    const next = found.map((f) => {
+      const was = old.get(f.path)
+      if (was && was.root === f.root && was.size === f.size && was.mtime === f.mtime && !was.unread && !was.cloud === !f.cloud) return was
+      if (f.kind === 'image' || f.cloud) return f
+      f.unread = true
+      if (wrong.get(f.root)?.trouble !== 'away') toRead.push(f)
+      return f
+    })
+    const changed = toRead.length > 0 || next.length !== files.length || next.some((f) => !old.has(f.path))
+    files = next
+    if (toRead.length) phase = 'reading'
+    count.total = toRead.length
+    let [shown, saved] = [performance.now() - 1500, performance.now()]
+    for (let i = 0; i < toRead.length; i += AT_ONCE) {
+      const some = toRead.slice(i, i + AT_ONCE)
+      await Promise.all(some.map(readOne))
+      if (stopped()) return
+      count.read = i + some.length
+      // Somebody pulled the cable: the rest of that disk is left for when it is back.
+      if (some.every((f) => f.unread)) {
+        for (const root of new Set(some.map((f) => f.root))) {
+          if (await isThere(root)) continue
+          wrong.set(root, { trouble: 'away', closed: 0 })
+          for (let k = toRead.length - 1; k >= i + AT_ONCE; k--) if (toRead[k].root === root) toRead.splice(k, 1)
+          count.total = toRead.length
+        }
+      }
+      const t = performance.now()
+      if (t - shown > 2500) {
+        build()
+        shown = performance.now() + (performance.now() - t) * 10 // never more than a tenth of the time
+      }
+      if (t - saved > 20000) {
+        await keep()
+        saved = performance.now()
+      }
+    }
+    if (changed) {
+      build()
+      await keep()
+    }
+    if (!stopped()) phase = 'ready'
+  }
+
+  /** The bytes' own path, or why they must not be asked for: opening a file that is only in the cloud would download it. @param {FileRecord} f @returns {Promise<{ size: number, missing: string | null }>} */
+  async function place(f) {
+    if (f.cloud) return { size: 0, missing: 'cloud_only' }
+    const info = await stat(f.path).catch(() => null)
+    if (!info) return { size: 0, missing: (await isThere(f.root)) ? 'file_gone' : 'away' }
+    if (info.size > 0 && info.blocks === 0 && !f.sure) return { size: 0, missing: 'cloud_only' }
+    return { size: info.size, missing: null }
+  }
+
+  return {
+    get albums() {
+      return albums
+    },
+    /** The cover's bytes, or null when there is none on this PC. @param {string} id */
+    async cover(id) {
+      const from = discs.get(id)?.cover
+      if (!from || (await place(from.file)).missing) return null
+      const bytes = from.picture ? await readPicture(from.file.path, from.picture) : await readFile(from.file.path)
+      const type = bytes && imageType(bytes)
+      return type ? { bytes, type } : null
+    },
+    /** An album's tracks, in the disc's order. @param {string} id @returns {Track[]} */
+    tracks: (id) => (discs.get(id)?.tracks ?? []).map((t) => ({ id: t.id, title: t.title, seconds: t.seconds, codec: t.codec, trouble: troubleOf(t), ...(t.from === undefined ? {} : { from: t.from, to: t.to }) })),
+    /** Where a track is, its size and its kind, or why it cannot sound. Only ids of the collection have a place. @param {string} id */
+    async audio(id) {
+      const track = tracks.get(id)
+      if (!track) return null
+      const { size, missing } = await place(track.file)
+      return { path: track.file.path, size, type: TYPES[track.codec] ?? 'application/octet-stream', missing: missing ?? (PLAYS.has(track.codec) ? null : 'format') }
+    },
+    /** @returns {Status} */
+    status: () => ({ phase, ...count, discs: albums.length, version, folders: folders.map((path) => ({ path, trouble: null, closed: 0, ...troubles.get(path) })) }),
+    /** Where there may be music, to choose from. */
+    find: () => find(),
+    refresh,
+    /** @param {unknown} said */
+    async setFolders(said) {
+      folders = cleanFolders(said)
+      await save(SETTINGS, { folders })
+      const keeps = wanted()
+      files = files.filter((f) => keeps.has(pathKey(f.root)))
+      troubles = new Map()
+      build()
+      await keep()
+      void refresh()
+    }
+  }
+}
+/** @typedef {Awaited<ReturnType<typeof openLibrary>>} Library */
