@@ -3,11 +3,11 @@
 
 import { createEar } from './ear.js'
 
-/** @typedef {{ id: string, title: string, seconds: number }} Track */
+/** @typedef {{ id: string, title: string, seconds: number, codec?: string, trouble?: string | null, from?: number, to?: number }} Track `trouble`: why it cannot sound */
 /**
  * What the reel has been given: `starts` is where each track begins on it, and from which of its
  * samples; `played` counts samples; `at` is the second of the first track that was asked for.
- * @typedef {{ albumId: string, tracks: Track[], first: number, at: number, starts: { at: number, index: number, from: number, seconds: number }[], played: number, sounding: boolean, paused: boolean }} Tape
+ * @typedef {{ albumId: string, tracks: Track[], first: number, at: number, starts: { at: number, index: number, from: number, seconds?: number }[], played: number, sounding: boolean, paused: boolean }} Tape
  */
 
 const FADE = 0.012 // so stopping and starting never click
@@ -70,7 +70,7 @@ export function directPlayer({ changed, trouble }, { far = false }) {
       await out?.context.resume()
       void fade(1)
     }
-    if (data.broken) trouble(data.broken, tape.tracks[data.index ?? 0].title)
+    if (data.broken) trouble(data.broken, tape.tracks[data.index ?? 0].title, tape.tracks[data.index ?? 0].codec)
     if (data.over) {
       tape = null
       tell()
@@ -85,7 +85,7 @@ export function directPlayer({ changed, trouble }, { far = false }) {
     tape = { albumId, tracks, first, at, starts: [], played: 0, sounding: tape?.albumId === albumId && tape.sounding && !tape.paused, paused }
     tell()
     await fade(0)
-    if (mine === session) ask({ run: mine, ids: tracks.map((t) => t.id), first, at, ahead: far ? 30 : 12 })
+    if (mine === session) ask({ run: mine, tracks: tracks.map(({ id, from, to }) => ({ id, from, to })), first, at, ahead: far ? 30 : 12 })
   }
 
   return {
@@ -93,7 +93,12 @@ export function directPlayer({ changed, trouble }, { far = false }) {
       const res = await fetch(`/api/tracks/${albumId}`)
       if (!res.ok) return trouble('no_tracks')
       /** @type {Track[]} */
-      const tracks = await res.json()
+      const all = await res.json()
+      const tracks = all.filter((t) => !t.trouble)
+      const asked = all.find((t) => t.id === trackId)
+      const not = asked?.trouble ? asked : tracks.length ? null : all[0]
+      if (not?.trouble) return trouble(not.trouble, not.title, not.codec)
+      if (!all.length) return trouble('no_tracks')
       void run(albumId, tracks, Math.max(0, tracks.findIndex((t) => t.id === trackId)))
     },
     async pause() {
@@ -127,7 +132,7 @@ export function directPlayer({ changed, trouble }, { far = false }) {
       if (!tape) return null
       const now = current(tape)
       const began = tape.starts.length > 0 && out
-      return { at: began ? (now.from + tape.played - now.at) / began.context.sampleRate : tape.at, of: now.seconds }
+      return { at: began ? (now.from + tape.played - now.at) / began.context.sampleRate : tape.at, of: now.seconds ?? tape.tracks[now.index].seconds }
     },
     async seek(at) {
       if (tape) void run(tape.albumId, tape.tracks, current(tape).index, at, tape.paused)

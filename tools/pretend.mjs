@@ -14,7 +14,7 @@ function chunk(type, data) {
 }
 
 /** Rings and stripes with some grain: as hard to unpack as a photograph. @param {number} i */
-function cover(i) {
+export function cover(i) {
   const random = seeded(`cover ${i}`)
   const [a, b] = [0, 1].map(() => [random() * 255, random() * 255, random() * 255])
   const [cx, cy, wide, slant] = [random() * SIZE, random() * SIZE, 30 + random() * 120, random() * 2 - 1]

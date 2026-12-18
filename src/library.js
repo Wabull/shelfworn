@@ -1,0 +1,166 @@
+// Where the music is: the first time, and whenever it changes. A panel with the folders there are,
+// how the reading goes, and what is wrong with any of them.
+
+/** @typedef {import('../server/library/library.mjs').Status} Status */
+/** @typedef {typeof import('./words.js').WORDS.en} Words */
+/** @typedef {{ path: string, on: boolean, says: string, wrong: boolean }} Line */
+
+const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
+const dialog = /** @type {HTMLDialogElement} */ ($('music'))
+const path = /** @type {HTMLInputElement} */ ($('path'))
+const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
+/** @param {string} what @param {object} [body] */
+async function ask(what, body) {
+  const res = await fetch(`/api/library${what}`, body && { method: 'POST', body: JSON.stringify(body) })
+  if (!res.ok) throw new Error(`${what}: ${res.status}`)
+  return res.json()
+}
+export const libraryNow = () => /** @type {Promise<Status>} */ (ask(''))
+
+/** Puts numbers in a text. @param {string} text @param {Record<string, string | number>} what */
+export const fill = (text, what) => text.replace(/\{(\w+)\}/g, (_, key) => (typeof what[key] === 'number' ? what[key].toLocaleString(document.documentElement.lang) : what[key] ?? ''))
+/** @param {Words} words @param {number} n */
+export const discs = (words, n) => fill(n === 1 ? words.one_disc : words.discs, { n })
+
+/** @type {Words} */
+let words
+/** @type {Line[]} */
+let lines = []
+/** Each opening leaves the one before behind. */
+let turn = 0
+let busy = false
+
+function draw() {
+  $('folders').replaceChildren(...lines.map((line) => {
+    const [item, label, box, name, says] = ['li', 'label', 'input', 'span', 'small'].map((tag) => document.createElement(tag))
+    Object.assign(box, { type: 'checkbox', checked: line.on, disabled: busy })
+    box.addEventListener('change', () => {
+      line.on = /** @type {HTMLInputElement} */ (box).checked
+      draw()
+    })
+    name.textContent = line.path
+    says.textContent = line.says
+    says.classList.toggle('wrong', line.wrong)
+    label.append(box, name, says)
+    item.append(label)
+    return item
+  }))
+  for (const id of ['choose', 'path', 'again']) $(id).toggleAttribute('disabled', busy)
+  $('done').toggleAttribute('disabled', busy || !lines.some((l) => l.on))
+}
+/** @param {string} text */
+const say = (text) => ($('music-says').textContent = text)
+
+/** @param {string} folder @param {boolean} [on] */
+function add(folder, on = true) {
+  const was = lines.find((l) => l.path.toLowerCase() === folder.toLowerCase())
+  if (was) was.on = on
+  else lines.push({ path: folder, on, says: '', wrong: false })
+  draw()
+}
+
+/** @param {Status['folders'][number]} folder @returns {Line} */
+function lineOf({ path, trouble, closed }) {
+  const says = trouble ? words[/** @type {const} */ (`folder_${trouble}`)] : closed ? fill(words.folders_closed, { n: closed }) : ''
+  return { path, on: true, says, wrong: Boolean(trouble) }
+}
+
+/** Follows the reading until it ends; then the collection is shown anew. @param {number} mine @param {number | null} version the discs already on screen */
+async function follow(mine, version) {
+  busy = true
+  draw()
+  for (;;) {
+    const s = await libraryNow()
+    if (mine !== turn) return
+    const bar = /** @type {HTMLProgressElement} */ ($('reading'))
+    bar.hidden = s.phase === 'ready'
+    if (s.phase === 'ready') {
+      busy = false
+      lines = s.folders.map(lineOf)
+      draw()
+      $('look').hidden = true
+      if (s.discs && s.version !== version) return location.reload()
+      return say(s.discs ? words.nothing_new : words.no_music)
+    }
+    if (s.total) Object.assign(bar, { max: s.total, value: s.read })
+    else bar.removeAttribute('value')
+    say(s.total ? fill(words.reading, { read: s.read, total: s.total, discs: discs(words, s.discs) }) : fill(words.looking, { files: s.files }))
+    $('look').hidden = !s.discs || version !== null
+    await wait(300)
+  }
+}
+
+/** @param {Words} to @param {number | null} version the discs on screen, or null when there are none yet */
+export async function openMusic(to, version) {
+  words = to
+  const mine = ++turn
+  for (const e of dialog.querySelectorAll('[data-word]')) e.textContent = words[/** @type {keyof Words} */ (/** @type {HTMLElement} */ (e).dataset.word)]
+  path.placeholder = words.or_write
+  path.setAttribute('aria-label', words.or_write)
+  $('again').hidden = version === null
+  $('look').hidden = true
+  $('reading').hidden = true
+  busy = false
+  const status = await libraryNow()
+  lines = status.folders.map(lineOf)
+  say(version === null ? words.find_first : '')
+  draw()
+  if (!dialog.open) dialog.showModal()
+  if (status.phase === 'looking' || status.phase === 'reading') return follow(mine, version)
+  if (status.phase !== 'new') return version === null && say(words.no_music)
+  // The first time: what there is, to be confirmed with a click.
+  say(words.searching)
+  const found = /** @type {{ path: string, discs: number, more: boolean }[]} */ (await ask('/find').catch(() => []))
+  if (mine !== turn) return
+  for (const { path, discs: n, more } of found) {
+    if (lines.some((l) => l.path === path)) continue
+    lines.push({ path, on: n > 0, says: n ? `${more ? '+' : ''}${discs(words, n)}` : words.folder_empty, wrong: false })
+  }
+  say(found.some((f) => f.discs) ? words.found_some : words.found_none)
+  draw()
+  if (!busy) $(found.some((f) => f.discs) ? 'done' : 'choose').focus()
+}
+
+/** The discs on screen when the panel was opened. @type {number | null} */
+let onScreen = null
+export const forVersion = (/** @type {number | null} */ version) => (onScreen = version)
+
+$('choose').addEventListener('click', async () => {
+  $('choose').toggleAttribute('disabled', true)
+  const got = await ask('/choose', { title: words.where_music }).catch(() => ({ path: null }))
+  if (got.path) add(got.path)
+  else draw()
+})
+/** What was written there joins the others. */
+function written() {
+  const folder = path.value.trim().replace(/^"(.*)"$/, '$1')
+  path.value = ''
+  if (/^([a-z]:|\\\\[^\\/]+[\\/][^\\/]+)/i.test(folder)) add(/^[a-z]:$/i.test(folder) ? `${folder}\\` : folder)
+  else if (folder) say(words.whole_path)
+}
+path.addEventListener('change', written)
+$('add').addEventListener('submit', (e) => {
+  e.preventDefault()
+  written()
+})
+$('done').addEventListener('click', async () => {
+  const mine = ++turn
+  await ask('/folders', { folders: lines.filter((l) => l.on).map((l) => l.path) })
+  void follow(mine, null)
+})
+$('again').addEventListener('click', async () => {
+  const mine = ++turn
+  await ask('/refresh', {})
+  void follow(mine, onScreen)
+})
+$('look').addEventListener('click', () => location.reload())
+// With no collection behind it there is nothing to go back to.
+dialog.addEventListener('cancel', (e) => {
+  if (onScreen === null) e.preventDefault()
+})
+dialog.addEventListener('click', (e) => {
+  const box = dialog.getBoundingClientRect()
+  const out = e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom
+  if (e.target === dialog && e.detail && out && onScreen !== null) dialog.close()
+})
+dialog.addEventListener('close', () => turn++)

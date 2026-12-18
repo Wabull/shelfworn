@@ -22,8 +22,8 @@ async function realLibrary() {
   return library
 }
 
-/** @param {{ width: number, height: number, gpu: boolean | 'integrated', query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], library?: import('../server/library/library.mjs').Library, choose?: (title: string) => Promise<string | null>, scale?: number, more?: string[], outside?: string }} options `gpu`: the fast card, or the processor's own; `outside`: come by this name, as a telephone */
-export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', card, collection, library: given, choose, scale = 1, more = [], outside }) {
+/** @param {{ width: number, height: number, gpu: boolean | 'integrated', query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], library?: import('../server/library/library.mjs').Library, choose?: (title: string) => Promise<string | null>, scale?: number, more?: string[], outside?: string, first?: boolean }} options `gpu`: the fast card, or the processor's own; `outside`: come by this name, as a telephone; `first`: there are no discs yet, so there is no scene to wait for */
+export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', card, collection, library: given, choose, scale = 1, more = [], outside, first = false }) {
   if (gpu) await waitForCard()
   const library = given ?? (collection ? undefined : await realLibrary())
   const server = createApp(collection ?? /** @type {NonNullable<typeof library>} */ (library), { library, choose, ask, output, card, outside, shrink: outside ? (await import('../server/shrink.mjs')).shrink : undefined })
@@ -54,6 +54,7 @@ export async function openPage({ width, height, gpu, query = '', ask = silentDj,
   }
   try {
     await page.goto(`${outside ? `https://${outside}` : `http://127.0.0.1:${port}`}/?${query}`)
+    if (first) return { page, close, port, way, pid: Number(browser.process()?.pid) }
     await Promise.race([broken, page.waitForFunction(() => /** @type {any} */ (window).cds, { timeout: 60000 })])
     await page.evaluate(() => /** @type {any} */ (window).cds.freeze(true))
   } catch (error) {

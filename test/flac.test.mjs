@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { findFrame, frameCutter, streamInfo } from '../src/flac.js'
+import { findFrame, frameCutter, streamInfo } from '../src/sounds/flac.js'
 
 const file = new Uint8Array(readFileSync(new URL('tone.flac', import.meta.url))) // 0.7 s made for this test
 const info = /** @type {NonNullable<ReturnType<typeof streamInfo>>} */ (streamInfo(file))

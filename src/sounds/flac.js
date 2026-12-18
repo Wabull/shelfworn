@@ -1,6 +1,8 @@
 // Just enough FLAC to hand its frames, one by one, to the browser's decoder: where the sound
 // starts, and where each frame ends. Pure: node --test checks it.
 
+import { join, whole } from './bytes.js'
+
 const CRC8 = Uint8Array.from({ length: 256 }, (_, i) => {
   let c = i
   for (let k = 0; k < 8; k++) c = c & 0x80 ? (c << 1) ^ 0x07 : c << 1
@@ -133,5 +135,54 @@ export function frameCutter() {
     seen = Math.max(0, i - from)
     closed = Math.max(0, closed - from)
     return frames
+  }
+}
+
+const LOOK = 1 << 17 // bytes read to find a frame: several fit
+
+/** @param {import('./bytes.js').Bytes} file @returns {Promise<import('./bytes.js').Sound>} */
+export async function openFlac(file) {
+  let head = await file.read(0)
+  let info = streamInfo(head)
+  while (!info && head.length < file.total) {
+    head = join(head, await file.read(head.length))
+    info = streamInfo(head)
+  }
+  if (!info) throw new Error('empty_file')
+  const { rate, channels, samples, block, start, description } = info
+
+  /**
+   * Where to start reading to hear a sample: the place of a frame a little before it, and that
+   * frame's first sample. A guess by proportion, corrected by what is found there.
+   * @param {number} sample
+   */
+  async function locate(sample) {
+    let low = { byte: start, sample: 0 }
+    let high = { byte: file.total, sample: samples }
+    for (let tries = 0; tries < 8 && sample - low.sample > rate; tries++) {
+      const guess = low.byte + ((high.byte - low.byte) * (sample - low.sample)) / (high.sample - low.sample) - LOOK / 2
+      const from = Math.floor(Math.max(low.byte + 1, guess))
+      if (from >= high.byte) break
+      const found = findFrame(await whole(file, from, LOOK), block)
+      if (!found || found.sample > sample) high = { byte: from, sample: Math.min(high.sample, found?.sample ?? high.sample) }
+      else low = { byte: from + found.at, sample: found.sample }
+    }
+    return low
+  }
+  async function* frames(/** @type {number} */ from) {
+    const cut = frameCutter()
+    while (from < file.total) {
+      const bytes = await file.read(from)
+      from += bytes.length
+      yield cut(bytes, from >= file.total)
+    }
+  }
+  return {
+    rate, channels, samples: samples || Infinity,
+    config: { codec: 'flac', sampleRate: rate, numberOfChannels: channels, description },
+    async from(sample) {
+      const place = sample ? await locate(sample) : { byte: start, sample: 0 }
+      return { early: sample - place.sample, pieces: frames(place.byte) }
+    }
   }
 }

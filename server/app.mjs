@@ -165,7 +165,7 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
         return cover ? send(200, cover.bytes, cover.type, size ? WEEK : 'private, max-age=3600') : send(404, { error: 'no cover' })
       }
       if (path === '/api/card') return send(200, { free: await card() })
-      if (path === '/api/config') return send(200, away ? { output: 'direct', away } : { output, away })
+      if (path === '/api/config') return send(200, away ? { output: 'direct', away, library: false } : { output, away, library: Boolean(library) })
       if (path.startsWith('/api/tracks/')) return send(200, collection.tracks(path.slice('/api/tracks/'.length)))
       if (path.startsWith('/api/audio/')) {
         const track = await collection.audio(path.slice('/api/audio/'.length))

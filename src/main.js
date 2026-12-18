@@ -3,6 +3,7 @@ import { Euler, Quaternion, Vector3 } from 'three'
 import { seeded } from './art.js'
 import { albumAt, ALL, CLOSE_UP, lensAt, only, poseAmong, poseBetween, REST, reachOf, restIn, share, viewOf } from './layouts.js'
 import { groups, orderFor, ORDERS } from './order.js'
+import { fill, forVersion, libraryNow, openMusic } from './library.js'
 import { headset } from './players/headset.js'
 import { createPlayer } from './players/player.js'
 import { createQuality, finest, LEVELS, LIGHT, needs } from './quality.js'
@@ -25,7 +26,22 @@ const query = new URLSearchParams(location.search)
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
 const canvas = /** @type {HTMLCanvasElement} */ ($('stage'))
 const answer = async (/** @type {string} */ what) => (await fetch(what)).json()
-const [albums, { output, away }] = /** @type {[Album[], { output: string, away: boolean }]} */ (await Promise.all([answer(`/api/albums?n=${query.get('n') ?? 'all'}`), answer('/api/config')]))
+const config = /** @type {Promise<{ output: string, away: boolean, library: boolean }>} */ (answer('/api/config'))
+/** How the collection is; null away from the PC, where its folders cannot be touched. */
+const library = config.then((c) => (c.library ? libraryNow() : null))
+const [albums, { output, away }, atFirst] = /** @type {[Album[], Awaited<typeof config>, Awaited<typeof library>]} */ (await Promise.all([answer(`/api/albums?n=${query.get('n') ?? 'all'}`), config, library]))
+if (!away) new EventSource('/api/alive') // the server stops by itself when the last window closes
+let language = languageFor(remember('language') ?? navigator.language)
+let words = WORDS[language]
+if (!albums.length) {
+  // Nothing to show yet: where the music is comes first, and then the page starts again.
+  document.documentElement.lang = language
+  if (atFirst) await openMusic(words, null)
+  else $('note').replaceChildren(words.from_pc)
+  $('note').classList.toggle('on', !atFirst)
+  await new Promise(() => {})
+}
+for (const album of albums) Object.assign(album, { title: album.title || words.loose, artist: album.artist || words.unknown_artist })
 /** The pixels of a print in a row, and of one close up. Away from the PC they come over a telephone's connection, to a small screen. */
 const [LIST_PRINT, CLOSE_PRINT] = away ? [512, 1024] : [768, 1400]
 const light = away || query.has('light')
@@ -218,7 +234,7 @@ const chances = new Map(albums.map(({ id }) => {
 }))
 /**
  * The track list inside the lid. `lit`: the line that sounds, the one that did, the one under the hand.
- * @typedef {{ tracks: { id: string, title: string }[], layout: import('./tracklist.js').Layout, lengths: number[], ink: import('three').Texture,
+ * @typedef {{ tracks: import('./players/direct.js').Track[], layout: import('./tracklist.js').Layout, lengths: number[], ink: import('three').Texture,
  *   wide: number, vivid: [number, number, number], mark: number, lit: { row: number, rect: import('./tracklist.js').Row | null, amount: number }[], over: number }} List `over`: the line under the hand, or the keyboard
  * @typedef {{ album: Album, print: import('three').Texture | null, list: List | null, yaw: number, pitch: number, dyaw: number, dpitch: number,
  *   open: number, opening: boolean }} Chosen
@@ -820,9 +836,6 @@ function cut(/** @type {() => void} */ then) {
   wake()
 }
 
-let language = languageFor(remember('language') ?? navigator.language)
-let words = WORDS[language]
-
 $('views').append(...VIEWS.map(({ id }) => {
   const b = document.createElement('button')
   Object.assign(b.dataset, { view: id, word: id })
@@ -933,6 +946,7 @@ async function printList(/** @type {Chosen} */ c) {
   if (state.chosen !== c) return sheet.dispose()
   const none = () => ({ row: -1, rect: null, amount: 0 })
   c.list = { tracks, layout: listLayout(tracks.length), lengths, ink: sheet, wide: 1408, vivid, mark: 0, lit: [none(), none(), none()], over: -1 }
+  tellQuiet(c)
   wake()
 }
 
@@ -1001,8 +1015,18 @@ function toggleLid() {
   const c = state.chosen
   if (!c) return
   c.opening = !c.opening
+  if (c.opening) tellQuiet(c)
   controls()
   wake()
+}
+
+/** What will not sound of an open disc, said before anybody tries. @param {Chosen} c */
+function tellQuiet({ list, opening }) {
+  const quiet = list?.tracks.filter((t) => t.trouble && !(output === 'aimp' && t.trouble === 'format')) ?? []
+  if (!list || !opening || !quiet.length) return
+  const { trouble, codec = '' } = quiet[0]
+  const why = () => words[/** @type {'format'} */ (trouble)].replace('{format}', codec)
+  say(() => (quiet.length < list.tracks.length ? fill(words.some_quiet, { n: quiet.length, all: list.tracks.length, why: why() }) : why().replace(/^./, (first) => first.toUpperCase())), 6000)
 }
 
 // --- Playing --------------------------------------------------------------------------
@@ -1021,8 +1045,8 @@ function say(text, ms = 4200) {
 }
 
 const player = createPlayer(output, {
-  trouble(what, about) {
-    const text = () => words[/** @type {keyof typeof words} */ (what)] ?? words.failed
+  trouble(what, about, codec = '') {
+    const text = () => (words[/** @type {keyof typeof words} */ (what)] ?? words.failed).replace('{format}', codec)
     say(() => (about ? `${about}: ${text()}` : text()))
   },
   heard(level) {
@@ -1212,7 +1236,7 @@ canvas.addEventListener('pointercancel', () => {
 addEventListener('wheel', (e) => {
   if (!e.ctrlKey) return
   e.preventDefault()
-  if (help.open || state.then) return
+  if (document.querySelector('dialog[open]') || state.then) return
   const d = e.deltaY * (e.deltaMode ? 30 : 1)
   // Fingers send many small steps; a wheel, few and large.
   zoomBy(Math.exp(-d * (Math.abs(d) < 40 ? 0.01 : 0.0024)), (e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2)
@@ -1350,6 +1374,7 @@ addEventListener('keydown', (e) => {
 })
 
 addEventListener('keydown', (e) => {
+  if ($('music').hasAttribute('open')) return
   if (help.open) {
     if (e.key !== '?') return
     e.preventDefault()
@@ -1434,7 +1459,32 @@ async function askPace() {
   quality.screen(times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b)[6])
 }
 document.addEventListener('visibilitychange', wake)
-if (!away) new EventSource('/api/alive') // the server stops by itself when the last window closes
+
+/** The music's folders may have changed since the last time: they are looked at while the page is already there. */
+async function watchLibrary() {
+  if (!atFirst) return
+  forVersion(atFirst.version)
+  $('to-music').hidden = false
+  const fresh = /** @type {HTMLButtonElement} */ ($('fresh'))
+  for (let now = atFirst; ; now = await libraryNow()) {
+    const changed = now.version !== atFirst.version
+    const reading = now.phase === 'reading' && now.total > 60
+    if (now.phase === 'ready') {
+      const gone = now.folders.find((f) => f.trouble === 'away')
+      if (gone) say(() => fill(words.folder_gone, { path: gone.path }), 8000)
+    }
+    fresh.hidden = !(changed || reading) || (reading && state.chosen !== null)
+    fresh.disabled = reading
+    fresh.textContent = reading ? fill(words.still_reading, { percent: Math.floor((now.read / now.total) * 100) }) : words.new_discs
+    if (now.phase === 'ready') return
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+  }
+}
+$('fresh').addEventListener('click', () => location.reload())
+$('to-music').addEventListener('click', () => {
+  help.close()
+  void openMusic(words, atFirst?.version ?? 0)
+})
 
 // For tools/: put the page in a state, stop the clock, draw one picture.
 Object.assign(window, {
@@ -1475,3 +1525,4 @@ setInterval(async () => {
   if (running && (await askRoom())) fit()
 }, 15000)
 void askPace()
+void watchLibrary()

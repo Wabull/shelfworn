@@ -89,6 +89,7 @@ function rank(path) {
   const own = NAMES.indexOf(stem)
   return (own >= 0 ? own : /\b(front|cover|folder)\b|^albumart.*large/.test(stem) ? 4 : 5) * 10 + KINDS.indexOf(kind)
 }
+const MOST = 100 // tracks in a disc, before it is split in its CDs
 const OWN = 40 // below it, the name says it is the cover
 
 // --- The collection -------------------------------------------------------------------------------------
@@ -190,7 +191,12 @@ export function buildModel(files) {
     }
   }
 
-  const discs = [...groups.values()].map((list) => {
+  // A box with more than a lid can list is as many discs as it says it has.
+  const boxed = [...groups.values()].flatMap((list) => {
+    const numbers = new Set(list.map((t) => t.disc))
+    return list.length <= MOST || numbers.size < 2 ? [list] : [...numbers].map((n) => list.filter((t) => t.disc === n).map((t) => ({ ...t, album: `${t.album} – CD ${n}` })))
+  })
+  const discs = boxed.map((list) => {
     list.sort((a, b) => a.disc - b.disc || (a.number ?? 1e9) - (b.number ?? 1e9) || compare(a.name, b.name))
     const [{ album, dir }] = list
     const artist = artistOf(list)
