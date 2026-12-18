@@ -21,9 +21,9 @@ import { readPicture, readTags } from './tags.mjs'
 
 const READER = 1 // what the reader finds in a file; another number reads all again
 const AT_ONCE = 6 // files read at the same time
-const PLAYS = new Set(['FLAC', 'MP3', 'AAC', 'Vorbis', 'Opus', 'WAV', 'AIFF'])
+const PLAYS = new Set(['FLAC', 'MP3', 'AAC', 'ALAC', 'Vorbis', 'Opus', 'WAV', 'AIFF'])
 /** @type {Record<string, string>} */
-const TYPES = { FLAC: 'audio/flac', MP3: 'audio/mpeg', AAC: 'audio/mp4', Vorbis: 'audio/ogg', Opus: 'audio/ogg', WAV: 'audio/wav', AIFF: 'audio/aiff' }
+const TYPES = { FLAC: 'audio/flac', MP3: 'audio/mpeg', AAC: 'audio/mp4', ALAC: 'audio/mp4', Vorbis: 'audio/ogg', Opus: 'audio/ogg', WAV: 'audio/wav', AIFF: 'audio/aiff' }
 
 export const dataFolder = (env = process.env) => env.SHELFWORN_DATA || join(env.LOCALAPPDATA || env.HOME || '.', 'Shelfworn')
 

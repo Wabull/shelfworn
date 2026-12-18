@@ -29,7 +29,8 @@ const KINDS = {
   aac: { file: 'aac', how: ['-c:a', 'aac', '-b:a', '256k'], off: 2e-3 },
   ogg: { file: 'ogg', how: ['-c:a', 'libvorbis', '-q:a', '7'], off: 2e-3 },
   opus: { file: 'opus', how: ['-c:a', 'libopus', '-b:a', '192k'], rate: 48000, off: 2e-3 },
-  alac: { file: 'm4a', how: ['-c:a', 'alac'], off: null },
+  alac16: { file: 'm4a', how: ['-c:a', 'alac', '-sample_fmt', 's16p'], off: 2e-5 },
+  alac96: { file: 'm4a', how: ['-c:a', 'alac', '-sample_fmt', 's32p'], rate: 96000, off: 2e-6 },
   wavpack: { file: 'wv', how: ['-c:a', 'wavpack'], off: null },
   dsd: { file: 'dsf', how: [], off: null }
 }
@@ -154,7 +155,7 @@ try {
         await page.evaluate((id) => /** @type {any} */ (window).cds.player.play(id), album.id)
         await new Promise((resolve) => setTimeout(resolve, 200))
         const note = await page.$eval('#note', (e) => e.textContent)
-        assert.match(note ?? '', /Shelfworn cannot play (ALAC|WavPack|DSD) yet/)
+        assert.match(note ?? '', /Shelfworn cannot play (WavPack|DSD) yet/)
         step(`${name}: ${note}`)
         continue
       }

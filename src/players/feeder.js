@@ -60,7 +60,7 @@ function toStereo(planes) {
   const [left, right, ...more] = planes
   // As they come: left, right, middle, lowest, and those behind. With four there is no middle.
   const four = planes.length === 4
-  const sides = more.filter((_, i) => four || (i !== 1 && i !== 0))
+  const sides = more.filter((_, i) => four || (i !== 0 && (i !== 1 || planes.length === 5)))
   const middle = four ? null : more[0]
   const loud = 1 / (1 + (middle ? Math.SQRT1_2 : 0) + (sides.length ? Math.SQRT1_2 : 0))
   return [left, right].map((own, side) => own.map((v, i) => {

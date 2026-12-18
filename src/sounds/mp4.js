@@ -1,4 +1,5 @@
-// AAC inside an MP4 (.m4a): its tables say where each packet is.
+// AAC or Apple Lossless inside an MP4 (.m4a): its tables say where each packet is.
+import { alacConfig, alacDecoder } from './alac.js'
 import { text, view, whole } from './bytes.js'
 
 const PIECE = 1 << 20
@@ -79,16 +80,20 @@ export async function openMp4(file) {
     const stbl = inside(b, trak, 'mdia/minf/stbl')
     const table = (/** @type {string} */ type) => inside(b, stbl, type)
     const stsd = table('stsd')
-    if (!stsd || text(b, stsd.from + 12, stsd.from + 16) !== 'mp4a') continue
+    const kind = stsd ? text(b, stsd.from + 12, stsd.from + 16) : ''
+    if (!stsd || (kind !== 'mp4a' && kind !== 'alac')) continue
     const entry = stsd.from + 8
     // QuickTime's version 1 has more fields before its boxes, and the description deeper.
     const more = v.getUint16(entry + 16) === 1 ? 16 : 0
     const own = boxes(b, entry + 36 + more, entry + v.getUint32(entry))
-    const esds = own.find((x) => x.type === 'esds') ?? inside(b, own.find((x) => x.type === 'wave'), 'esds')
+    const describes = kind === 'alac' ? 'alac' : 'esds'
+    const said = own.find((x) => x.type === describes) ?? inside(b, own.find((x) => x.type === 'wave'), describes)
     const [stsz, stsc, stco, co64, stts] = ['stsz', 'stsc', 'stco', 'co64', 'stts'].map(table)
     const chunks = stco ?? co64
-    if (!esds || !stsz || !stsc || !chunks || !stts) throw new Error('unreadable')
-    const { description, object, rate, times, channels } = aacConfig(b.slice(esds.from, esds.to))
+    if (!said || !stsz || !stsc || !chunks || !stts) throw new Error('unreadable')
+    const cookie = kind === 'alac' ? alacConfig(b.subarray(said.from, said.to)) : null
+    const decode = cookie && alacDecoder(cookie)
+    const { description, object, rate, times, channels } = cookie ? { ...cookie, description: undefined, object: 0, times: 1 } : aacConfig(b.slice(said.from, said.to))
 
     const count = v.getUint32(stsz.from + 8)
     const same = v.getUint32(stsz.from + 4)
@@ -121,8 +126,8 @@ export async function openMp4(file) {
       if (mvhd && lasts) samples = Math.min(samples, Math.round((lasts * rate) / v.getUint32(mvhd.from + (b[mvhd.from] === 1 ? 20 : 12))))
     }
     const note = new TextDecoder('latin1').decode(b)
-    const said = /iTunSMPB.{0,32}? [0-9A-F]{8} ([0-9A-F]{8}) ([0-9A-F]{8}) ([0-9A-F]{16})/s.exec(note)
-    if (said && parseInt(said[3], 16)) [before, samples] = [parseInt(said[1], 16), parseInt(said[3], 16)]
+    const added = /iTunSMPB.{0,32}? [0-9A-F]{8} ([0-9A-F]{8}) ([0-9A-F]{8}) ([0-9A-F]{16})/s.exec(note)
+    if (added && parseInt(added[3], 16)) [before, samples] = [parseInt(added[1], 16), parseInt(added[3], 16)]
 
     const packets = async function* (/** @type {number} */ i) {
       while (i < count) {
@@ -133,14 +138,17 @@ export async function openMp4(file) {
         const bytes = await whole(file, from, places[end - 1] + sizeOf(end - 1) - from)
         const some = []
         for (; i < end; i++) some.push(bytes.slice(places[i] - from, places[i] - from + sizeOf(i)))
-        yield some.filter((packet) => packet.length)
+        const full = some.filter((packet) => packet.length)
+        // Sound worked out here is large: a few packets at a time.
+        if (decode) for (let k = 0; k < full.length; k += 8) yield full.slice(k, k + 8).map(decode)
+        else yield full
       }
     }
     return {
       rate, channels, samples,
-      config: { codec: `mp4a.40.${object}`, sampleRate: rate, numberOfChannels: channels, description },
+      config: decode ? null : { codec: `mp4a.40.${object}`, sampleRate: rate, numberOfChannels: channels, description },
       async from(sample) {
-        const first = Math.max(0, Math.floor((sample + before) / long) - 2)
+        const first = Math.max(0, Math.floor((sample + before) / long) - (decode ? 0 : 2))
         return { early: sample + before - first * long, pieces: packets(first) }
       }
     }
