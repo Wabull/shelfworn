@@ -261,7 +261,10 @@ export async function createStage(canvas, { taken, given } = {}) {
     softA.setSize(Math.round((270 * w) / h), 270)
     softB.setSize(Math.round((270 * w) / h), 270)
     finish.uniforms.uTexel.value.set(1 / size.x, 1 / size.y)
-    return whole && gl.getError() === gl.NO_ERROR
+    // Only the lack of memory counts: after the card comes back, letting go of what it had is an error too.
+    let full = false
+    for (let e = gl.getError(); e !== gl.NO_ERROR; e = gl.getError()) full ||= e === gl.OUT_OF_MEMORY
+    return whole && !full
   }
 
   // The card can be taken away: its driver starts again, or it has no memory left. three makes its
