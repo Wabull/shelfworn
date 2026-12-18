@@ -1,7 +1,7 @@
 // Sleeves in a record shop's crate: one behind another, facing the viewer, seen from a little above.
 // The ones already flipped past lean over towards the viewer and lie there, showing their backs.
 import { Vector3 } from 'three'
-import { DEG, turn } from './pose.js'
+import { DEG, spot, turn } from './pose.js'
 
 const ABOVE = 21 // degrees the viewer looks down
 const TALL = 6.2 // half a case's height: they tip over on their lower edge
@@ -38,7 +38,8 @@ export const crate = {
   pull: [-0.003, 0.0052],
   out: [0, 2.4, 0],
   dim: 0.8,
-  guide: { at: [-7.7, 6, 0], left: 1, over: 0.5 },
+  // The ones flipped past lie down, head to the viewer: there it stands up by the top wall.
+  guide: [spot(-7.5, 5.3, { left: 1 }), spot(-8.3, 5.3, { left: 1 }), { at: [-7.5, 6.25, 0.45], right: [1, 0, 0], up: [0, 0, -1], left: 1 }],
   place,
   arrive(o, late, _t, which) {
     // They are lowered into the crate, the nearest first.

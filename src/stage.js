@@ -494,13 +494,18 @@ export async function createStage(canvas, { taken, given } = {}) {
     return { x, y, size: size / scale }
   }
 
-  /** Where a point of a case is on the page, or null behind the eye. @param {Placed} c @param {[number, number, number]} point */
-  function onPage(c, point) {
+  /**
+   * How the page sees the plane of a text on a case: each way of the plane, and its first point, as
+   * x, y and what both are divided by. Null behind the eye. @param {Placed} c @param {import('./views/pose.js').Spot} spot
+   */
+  function planeOf(c, { at, right, up }) {
     setMatrices(c)
-    corner.set(...point).applyMatrix4(caseMatrix)
-    if (corner.z > -camera.near) return null
-    corner.project(camera)
-    return { x: ((corner.x + 1) / 2) * canvas.clientWidth, y: ((1 - corner.y) / 2) * canvas.clientHeight }
+    const seen = (/** @type {[number, number, number]} */ v, /** @type {0 | 1} */ w) => {
+      const p = new Vector4(...v, w).applyMatrix4(caseMatrix).applyMatrix4(camera.projectionMatrix)
+      return new Vector3(((p.x + p.w) / 2) * canvas.clientWidth, ((p.w - p.y) / 2) * canvas.clientHeight, p.w)
+    }
+    const from = seen(at, 1)
+    return from.z > camera.near ? { from, right: seen(right, 0), up: seen(up, 0) } : null
   }
 
   /** The point of a case's own plane in the middle of the page: what is being looked at. Null when it is edge on. @param {Placed} c @returns {[number, number, number] | null} */
@@ -543,5 +548,5 @@ export async function createStage(canvas, { taken, given } = {}) {
     return [Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1)]
   }
 
-  return { draw, reshape, extent, onPage, lookedAt, inPicture, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn }
+  return { draw, reshape, extent, planeOf, lookedAt, inPicture, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn }
 }

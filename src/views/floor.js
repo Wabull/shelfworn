@@ -2,7 +2,7 @@
 // seven, and the row below goes on where the one above ends. What is uneven belongs to each album,
 // so it always lies the same way.
 import { Quaternion, Vector3 } from 'three'
-import { focus, turn } from './pose.js'
+import { focus, spot, turn } from './pose.js'
 
 const ROW = 7
 const ACROSS = 15.3
@@ -35,7 +35,7 @@ export const floor = {
   reach: [17, 17],
   pull: [-0.0027, -0.003],
   dim: 0.5,
-  guide: { at: [-6.9, 6.45, 0.6], left: 0, over: 1, or: [[-3, 6.45, 0.6], [1, 6.45, 0.6], [4.5, 6.45, 0.6], [-6.9, -7.6, 0.6], [-2, -7.6, 0.6], [3, -7.6, 0.6]] },
+  guide: [-6.9, -4.5, -2, 0.5, 3, 4.9].map((x) => spot(x, 6.5)),
   rows: ROW,
   place,
   arrive(o, late, _t, which) {

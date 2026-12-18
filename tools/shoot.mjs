@@ -50,7 +50,7 @@ try {
       for (let k = 0; k < 120; k++) (cds.turn(0.05), !cds.state.chosen || cds.step(0.05))
     }, Number(values.playing), Number(values.track))
     await page.evaluate(() => (document.body.classList.remove('quiet'), /** @type {any} */ (window).cds.still({})))
-    await new Promise((resolve) => setTimeout(resolve, values.guides ? 700 : 280)) // the fade of the buttons and the texts
+    await page.waitForFunction(() => document.getAnimations().length === 0) // the fade of the buttons and the texts
     await page.screenshot({ path: `shots/${values.as ?? name}.png` })
     console.log(`shots/${values.as ?? name}.png`)
   }

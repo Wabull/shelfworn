@@ -8,6 +8,7 @@ import { createQuality, LEVELS } from './quality.js'
 import { createRows } from './rows.js'
 import { pull } from './spring.js'
 import { createStage, maskTexture, skinTexture } from './stage.js'
+import { stand, touch } from './standing.js'
 import { listLayout, rowAt } from './tracklist.js'
 import { VIEWS } from './views/index.js'
 import { easeOut, ENTER, GUIDE } from './views/pose.js'
@@ -588,7 +589,7 @@ function render(onlyDiscs = false) {
   if (!onlyDiscs) placeGuides()
 }
 
-const guides = { on: remember('guides') === 'on', by: /** @type {object | null} */ (null), says: /** @type {ReturnType<typeof groups>} */ ([]), /** By disc; `spot`: which of the view's points it is at; `slot`: the disc's place. @type {Map<string, { e: HTMLElement, spot: number, slot: number }>} */ shown: new Map() }
+const guides = { /** The view they have come to. */ view: '', on: remember('guides') === 'on', by: /** @type {object | null} */ (null), says: /** @type {ReturnType<typeof groups>} */ ([]), /** By disc; `spot`: which of the view's places it is at; `slot`: the disc's place. @type {Map<string, { e: HTMLElement, spot: number, slot: number }>} */ shown: new Map() }
 
 function groupsNow() {
   if (guides.by !== rows.row()) Object.assign(guides, { by: rows.row(), says: groups(rows.row(), rows.by()) })
@@ -597,55 +598,74 @@ function groupsNow() {
 /** @param {NonNullable<ReturnType<typeof groups>[number]>} says */
 const groupName = (says) => ('letter' in says ? says.letter : says.year === null ? words.no_year : says.decade ? decadeIn(language, says.year) : String(says.year))
 
-/** The letter or the year of each group, next to its first disc: only where it covers no disc, nor another text. */
+/** The room around a guide's letters, in their own size: as in the style sheet. */
+const GUIDE_PAD = 0.3
+const guideText = () => $('guides').appendChild(document.createElement('span'))
+/** A view's own place for a text, or its first when it has not that many. @param {import('./views/pose.js').View} v @param {number} n */
+const spotIn = (v, n) => (v.guide ?? GUIDE)[n] ?? (v.guide ?? GUIDE)[0]
+
+/** The letter or the year of each group, standing on its first disc's case: only where it is read, and covers no disc nor another text. */
 function placeGuides() {
   /** @type {Set<string>} */
   const used = new Set()
   if (guides.on && !state.chosen && !state.then) {
     const groupAt = groupsNow()
-    const at = /** @type {[number, number, number]} */ ([0, 1, 2].map((axis) => share(mix, (v) => (v.guide ?? GUIDE).at[axis])))
-    const [left, over] = [share(mix, (v) => (v.guide ?? GUIDE).left), share(mix, (v) => (v.guide ?? GUIDE).over)]
-    const others = mix[state.view] > 0.98 ? (viewOf(state.view).guide?.or ?? []) : []
-    /** @type {{ x: number, y: number, w: number, h: number }[]} */
+    const font = parseFloat(getComputedStyle($('guides')).fontSize)
+    // On the way between two views it goes from its place in one to its place in the other.
+    const blend = (/** @type {number} */ n, /** @type {'at' | 'right' | 'up'} */ what) => /** @type {[number, number, number]} */ ([0, 1, 2].map((axis) => share(mix, (v) => spotIn(v, n)[what][axis])))
+    const places = (viewOf(state.view).guide ?? GUIDE).length
+    const settled = mix[state.view] > 0.98
+    const arrived = settled && guides.view !== state.view
+    guides.view = settled ? state.view : ''
+    /** @type {{ x: number, y: number }[][]} */
     const taken = []
     const nearest = placed.map((p, i) => ({ p, i, slot: slots[i] })).filter(({ p }) => p.seen).sort((a, b) => Math.abs(a.slot - state.scroll) - Math.abs(b.slot - state.scroll))
     for (const { p, i, slot } of nearest) {
       const says = groupAt[albumAt(slot, albums.length)]
       if (!says) continue
       const key = `${p.album} ${Math.floor(slot / albums.length)}`
-      const guide = guides.shown.get(key) ?? { e: document.createElement('span'), spot: 0, slot }
-      const { e } = guide
-      if (!guides.shown.has(key)) {
-        guides.shown.set(key, guide)
-        $('guides').append(e)
-      }
-      const text = groupName(says)
+      const guide = guides.shown.get(key) ?? { e: guideText(), spot: 0, slot }
+      guides.shown.set(key, guide)
       guide.slot = slot
-      if (e.textContent !== text) e.textContent = text
-      const [w, h] = [e.offsetWidth, e.offsetHeight]
-      const spots = [at, ...others]
-      /** Where it would be at one of the points, and whether nothing else is there. @param {number} n */
+      const text = groupName(says)
+      const write = () => guide.e.textContent !== text && (guide.e.textContent = text)
+      write()
+      const box = { width: guide.e.offsetWidth, height: guide.e.offsetHeight, font, pad: font * GUIDE_PAD }
+      /** How it would stand at one of its places, if there it is read whole and nothing else is there. @param {number} n */
       const look = (n) => {
-        const spot = spots[n] && stage.onPage(p, spots[n])
-        if (!spot) return null
-        const box = { x: spot.x - w * left, y: spot.y - h * over, w, h }
-        const outside = box.x < 4 || box.y < 4 || box.x + w > canvas.clientWidth - 4 || box.y + h > canvas.clientHeight - 4
-        const covers = () => [[0, 0.25], [0.5, 0.25], [1, 0.25], [0, 0.75], [0.5, 0.75], [1, 0.75]].some(([right, down]) => {
-          const [x, y] = [box.x + w * right, box.y + h * down]
+        const plane = stage.planeOf(p, { at: blend(n, 'at'), right: blend(n, 'right'), up: blend(n, 'up'), left: 0 })
+        const stands = plane && stand(plane, box, share(mix, (v) => spotIn(v, n).left))
+        if (!stands) return null
+        const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([right, down]) => stands.at(right, down))
+        if (corners.some(({ x, y }) => x < 4 || y < 4 || x > canvas.clientWidth - 4 || y > canvas.clientHeight - 4)) return null
+        if (taken.some((other) => touch(other, corners))) return null
+        const covers = [[0.1, 0.3], [0.5, 0.3], [0.9, 0.3], [0.1, 0.7], [0.5, 0.7], [0.9, 0.7]].some(([right, down]) => {
+          const { x, y } = stands.at(right, down)
           const under = stage.pick(placed, x, y)
-          return under >= 0 && under !== i && (others.length > 0 || stage.onDisc(placed[under], x, y))
+          return under >= 0 && under !== i && (placed[under].position.z > p.position.z || stage.onDisc(placed[under], x, y))
         })
-        return { box, free: !outside && taken.every((t) => t.x > box.x + w + 6 || box.x > t.x + t.w + 6 || t.y > box.y + h || box.y > t.y + t.h) && !covers() }
+        return covers ? null : { ...stands, corners, n }
       }
-      // It stays at the point it had for as long as there is room.
-      let there = look(guide.spot)
-      for (let n = 0; n < spots.length && !there?.free; n++) {
-        const other = look(n)
-        if (other?.free) [there, guide.spot] = [other, n]
+      // It stays at the place it had for as long as there is room, and looks for the best one when a view has come in.
+      let there = arrived ? null : look(guide.spot)
+      for (let n = 0; n < places && !there; n++) if (arrived || n !== guide.spot) there = look(n)
+      if (there && there.n !== guide.spot) {
+        // It does not jump: it goes out there and comes up here.
+        if (guide.e.classList.contains('on')) {
+          const old = guide.e
+          old.classList.remove('on')
+          setTimeout(() => old.remove(), 300)
+          guide.e = guideText()
+          write()
+          void guide.e.offsetWidth
+        }
+        guide.spot = there.n
       }
-      if (there) e.style.transform = `translate(${there.box.x.toFixed(1)}px, ${there.box.y.toFixed(1)}px)`
-      if (there?.free) taken.push(there.box)
-      e.classList.toggle('on', Boolean(there?.free))
+      if (there) {
+        guide.e.style.transform = there.transform
+        taken.push(there.corners)
+      }
+      guide.e.classList.toggle('on', Boolean(there))
       used.add(key)
     }
   }

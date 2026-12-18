@@ -1,7 +1,7 @@
 // The pile turns about the discs' own axis while the axis itself barely moves. The numbers were solved from the
 // reference video: the corners of each case, measured on its frames, against a 14.2 x 12.4 cm box.
 import { Vector3 } from 'three'
-import { along, turn } from './pose.js'
+import { along, spot, turn } from './pose.js'
 
 const WAVE = {
   x: [-20.5, -11.4, -6.6, -2.5, 1.6, 3.9, 7.4, 10.4, 13.2],
@@ -23,6 +23,8 @@ export const wave = {
   fov: 42.7,
   reach: [6, 9],
   pull: [-0.003, -0.004],
+  // Each lies under the one before: only its left side is in sight, which the turn takes to the bottom.
+  guide: [spot(-6.9, 6.5), spot(-7.5, -6, { left: 1 }), spot(-7.5, 5.1, { left: 1 }), spot(-8.3, 6, { right: [0, -1, 0], up: [1, 0, 0] })],
   place,
   arrive(o, late) {
     // It climbs from the near end and the head unrolls last.

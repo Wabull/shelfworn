@@ -9,9 +9,9 @@ import { Euler, MathUtils, Quaternion } from 'three'
  * @typedef {{ chance: [number, number, number], slot: number, side: number, row?: number }} Which
  */
 /**
- * A point of the case, and how much of the text stays to the left of it and over it: 0 to 1.
- * `or`: other points, for when a neighbour is on that one.
- * @typedef {{ at: [number, number, number], left: number, over: number, or?: [number, number, number][] }} Guide
+ * Where a text stands on a case, in the case's own centimetres: the point of the line it is written on,
+ * which way that line goes and which way is up, and how much of the text stays before the point, 0 to 1.
+ * @typedef {{ at: [number, number, number], right: [number, number, number], up: [number, number, number], left: number }} Spot
  */
 /**
  * One way of showing the collection. A case's place depends on its offset from the one in focus: 0
@@ -28,7 +28,7 @@ import { Euler, MathUtils, Quaternion } from 'three'
  *   spines?: boolean,
  *   dim?: number,
  *   rows?: number,
- *   guide?: Guide,
+ *   guide?: Spot[],
  * }} View
  *   `fov`: the lens, its vertical angle; `reach`: cases drawn before and after the one in focus, past
  *   which they are off screen; `pull`: places moved per pixel of drag, across and down; `arrive`: the
@@ -36,8 +36,7 @@ import { Euler, MathUtils, Quaternion } from 'three'
  *   stands out, where its disc is hard to see; `spines`: what is looked at is the spine; `dim`: how much
  *   the cases' top walls hold back their light; `rows`: they lie in rows of this
  *   many, dragged both ways, and `pull` down is in rows
-; `guide`: where the group's
- *   letter or year goes, for the first case of each, or else over its left corner
+ *   `guide`: where the group's letter or year stands on the first case of each, the best place first
  */
 
 export const DEG = MathUtils.DEG2RAD
@@ -53,8 +52,11 @@ export const focus = (/** @type {number} */ o) => {
 /** Fast, then slower and slower, from 0 to 1. */
 export const easeOut = (/** @type {number} */ t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 4)
 
-/** Over the case's left corner. @type {Guide} */
-export const GUIDE = { at: [-7, 6.5, 0], left: 0, over: 1 }
+/** A text on the case's front, upright unless it says otherwise. @param {number} x @param {number} y @param {Partial<Spot>} [more] @returns {Spot} */
+export const spot = (x, y, more) => ({ at: [x, y, 0.63], right: [1, 0, 0], up: [0, 1, 0], left: 0, ...more })
+
+/** On the top edge, or else before its corner. */
+export const GUIDE = [spot(-6.9, 6.5), spot(-7.5, 5.1, { left: 1 })]
 
 /** Seconds a view takes to come in. */
 export const ENTER = 1.15
