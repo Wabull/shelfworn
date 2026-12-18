@@ -151,6 +151,10 @@ try {
   await press('Home')
   await until((s) => front(s.goal) === 0, 'the first one')
   step('Home and End go to the first disc and the last')
+  await page.waitForFunction(() => {
+    const { state } = /** @type {any} */ (window).cds
+    return Math.abs(state.scroll - state.goal) < 0.01
+  })
 
   const order = () => page.evaluate(() => {
     const { rows, state, now } = /** @type {any} */ (window).cds

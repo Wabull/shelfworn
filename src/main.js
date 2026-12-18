@@ -663,7 +663,7 @@ function placeGuides() {
         // It does not jump: it goes out there and comes up here.
         if (guide.e.classList.contains('on')) {
           const old = guide.e
-          old.classList.remove('on')
+          old.className = 'gone'
           setTimeout(() => old.remove(), 300)
           guide.e = guideText()
           write()
@@ -753,6 +753,7 @@ function speak(to) {
   }))
   for (const b of $('languages').children) b.setAttribute('aria-pressed', String(/** @type {HTMLElement} */ (b).lang === to))
   $('note').textContent = said()
+  for (const e of document.querySelectorAll('#guides .gone')) e.remove()
   // For the server, which has a page of its own when the library cannot be read.
   document.cookie = `language=${to}; max-age=31536000; samesite=strict`
   controls()
