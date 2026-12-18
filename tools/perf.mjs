@@ -1,7 +1,7 @@
 // How fluid it is, in numbers: pictures a second, the slowest one in a hundred, and the card's
 // memory, on a 1080p screen and on a 4K television. Fails when any falls below its limit.
 //
-//   node tools/perf.mjs [--only 1080p|4K|4K100] [--n 20] [--pretend 1000] [--fixed] [--paced]
+//   node tools/perf.mjs [--only 1080p|4K|4K100] [--n 20] [--pretend 1000] [--fixed] [--paced] [--scene crate]
 //
 // `--pretend`: a made-up collection of that many albums. `--paced`: at a screen's own pace, which is what
 // a person sees: without it there is no pace but the card's, to know how much is left, and Windows
@@ -11,12 +11,13 @@ import { openPage } from './browser.mjs'
 import { browserMemory, cardMemory, driverErrors, processMemory, watchCard } from './card.mjs'
 import { pretendCollection } from './pretend.mjs'
 
-const { values } = parseArgs({ options: { only: { type: 'string' }, n: { type: 'string', default: 'all' }, pretend: { type: 'string' }, fixed: { type: 'boolean' }, paced: { type: 'boolean' } } })
+const { values } = parseArgs({ options: { only: { type: 'string' }, n: { type: 'string', default: 'all' }, pretend: { type: 'string' }, fixed: { type: 'boolean' }, paced: { type: 'boolean' }, scene: { type: 'string' } } })
 const SCREENS = {
   '1080p': { view: { width: 1536, height: 864, scale: 1.25 }, mean: 60, slow: 40, memory: 900 },
   '4K': { view: { width: 1280, height: 720, scale: 3 }, mean: 50, slow: 30, memory: 1100 }, // a television as Windows sets it, at 300%
   '4K100': { view: { width: 3840, height: 2160, scale: 1 }, mean: 50, slow: 30, memory: 1100 } // and at its own pixels
 }
+if (values.only && !(values.only in SCREENS)) throw new Error(`--only takes one of ${Object.keys(SCREENS).join(', ')}`)
 const began = new Date()
 /** @type {string[]} */
 const bad = []
@@ -38,7 +39,8 @@ for (const [name, { view, ...limit }] of Object.entries(SCREENS)) {
     })
     console.log(`    ${name.padEnd(5)} ${opening.albums} albums: the first picture is whole after ${opening.shown.toFixed(0)} ms, and all there is room for after ${opening.all.toFixed(0)} ms`)
     const views = await page.$$eval('#views button', (all) => all.map((b) => /** @type {HTMLElement} */ (b).dataset.view ?? ''))
-    for (const scene of [...views, 'open', 'changing', 'across']) {
+    for (const scene of [...views, 'open', 'changing', 'across', 'serpent']) {
+      if (values.scene && values.scene !== scene) continue
       const f = await page.evaluate(async (scene, views) => {
         const { cds } = /** @type {any} */ (window)
         const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -48,9 +50,16 @@ for (const [name, { view, ...limit }] of Object.entries(SCREENS)) {
           cds.wake()
           await wait(900)
         } else if (scene !== 'changing') {
-          cds.still({ view: scene === 'across' ? 'skewed' : scene, since: 99, scroll: 0, goal: 0 })
+          cds.still({ view: ['across', 'serpent'].includes(scene) ? 'skewed' : scene, since: 99, scroll: 0, goal: 0 })
           cds.wake()
           await wait(400)
+        }
+        if (scene === 'serpent') {
+          // As if a drum sounded, without any sound.
+          Object.assign(cds.now, { playing: true, albumId: cds.rows.album(0).id })
+          cds.player.ear = () => ({ hear: () => ({ bass: 0.1 + 0.8 * Math.exp(-((performance.now() / 500) % 1) * 9), energy: 0.7 }), stop() {} })
+          cds.wakeSnake()
+          await wait(1200)
         }
         cds.frames.length = 0
         const end = performance.now() + 2500
@@ -66,13 +75,14 @@ for (const [name, { view, ...limit }] of Object.entries(SCREENS)) {
               look()
             }
           } else if (scene === 'changing') cds.show(views[(i >> 2) % views.length])
-          else cds.state.goal += 0.12
+          else if (scene !== 'serpent') cds.state.goal += 0.12
           cds.wake()
           await wait(80)
         }
         const all = [...cds.frames]
         const arrived = scene === 'across' ? cds.across : 0
         if (scene === 'open') cds.leave()
+        if (scene === 'serpent') cds.calmSnake()
         await wait(500)
         return { all, level: cds.quality.level(), arrived, took: performance.now() - from }
       }, scene, views)

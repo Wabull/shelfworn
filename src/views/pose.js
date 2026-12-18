@@ -5,8 +5,8 @@ import { Euler, MathUtils, Quaternion } from 'three'
 /**
  * The case being placed: its album's own chances, three numbers from 0 to 1 that never change, the
  * number of its place in the row, how far the hand has pulled the picture down, in rows,
- * and which row it is in when that does not come from the offset.
- * @typedef {{ chance: [number, number, number], slot: number, side: number, row?: number }} Which
+ * which row it is in when that does not come from the offset, and how it dances.
+ * @typedef {{ chance: [number, number, number], slot: number, side: number, row?: number, dance?: import('../serpent.js').Dance }} Which
  */
 /**
  * Where a text stands on a case, in the case's own centimetres: the point of the line it is written on,

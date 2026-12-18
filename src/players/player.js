@@ -14,8 +14,10 @@ import { directPlayer } from './direct.js'
  *   volume: (level: number) => void,
  *   position: () => { at: number, of: number } | null,
  *   seek: (at: number) => Promise<void>,
+ *   ear?: () => ReturnType<typeof import('./ear.js').createEar> | null,
  * }} Player `play` goes through the album in order, from the track named to the end.
- *   `level` goes from 0 to 1 as the ear hears it; `position` and `seek` are seconds of the track that sounds
+ *   `level` goes from 0 to 1 as the ear hears it; `position` and `seek` are seconds of the track that sounds;
+ *   `ear` listens to it, where the sound passes through the page
  */
 
 /** @typedef {{ far?: boolean }} Where `far`: the music comes over a telephone's connection, which comes and goes */

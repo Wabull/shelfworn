@@ -1,6 +1,8 @@
 // The page makes the sound itself: a worker reads and decodes the album, the reel plays it, and here
 // is what is known about it: what sounds, where it is, how loud.
 
+import { createEar } from './ear.js'
+
 /** @typedef {{ id: string, title: string, seconds: number }} Track */
 /**
  * What the reel has been given: `starts` is where each track begins on it, and from which of its
@@ -130,6 +132,7 @@ export function directPlayer({ changed, trouble }, { far = false }) {
     async seek(at) {
       if (tape) void run(tape.albumId, tape.tracks, current(tape).index, at, tape.paused)
     },
+    ear: () => out && createEar(out.context, out.gain),
     output: () => out
   }
 }

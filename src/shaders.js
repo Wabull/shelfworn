@@ -310,6 +310,15 @@ const FULL = /* glsl */ `
 varying vec2 vUv;
 void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`
 
+export const BEFORE = {
+  vertexShader: FULL,
+  fragmentShader: /* glsl */ `
+uniform sampler2D uBefore;
+uniform vec2 uSize;
+uniform float uGone;
+void main() { gl_FragColor = vec4(texture2D(uBefore, gl_FragCoord.xy / uSize).rgb, uGone); }`
+}
+
 export const BLUR = {
   vertexShader: FULL,
   fragmentShader: /* glsl */ `

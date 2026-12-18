@@ -10,12 +10,14 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { hairlines } from './art.js'
 import { lensFor, standBack } from './layouts.js'
 import { fineness } from './quality.js'
-import { BLUR, FINISH, GLASS, SOLID } from './shaders.js'
+import { BEFORE, BLUR, FINISH, GLASS, SOLID } from './shaders.js'
 import { onItsSide, PRINT } from './tracklist.js'
 
 /** Where the disc lies in the model, in centimetres (blender/case.py). */
 const DISC = new Vector2(0.73, 0)
 const DISC_RADIUS = 5.65
+/** Cases less tall than this, in picture heights, are drawn the cheap way. */
+const SMALL = 0.2
 /** The lid turns about the middle of the spine column, so its edge ends against the spine. */
 const HINGE_X = -6.35
 const DISC_BOX = new Box3(new Vector3(DISC.x - 5.7, -5.7, -0.1), new Vector3(DISC.x + 5.7, 5.7, 0.35))
@@ -33,7 +35,7 @@ const SWEEP = new Box3(new Vector3(-21.4, -6.3, -0.7), new Vector3(7.2, 6.3, 14.
  * @typedef {{ ink: Texture, vivid: [number, number, number], lit: { rect: Rect | null, amount: number }[], mark: number }} List its lines that stand out: `lit`, three at most; `mark` underlines the third
  * @typedef {{ z: number, x: number, y: number }} Zoom how many times closer, and how far the picture moved, in half pictures
  * @typedef {{ track: number, trackShows: number, volume: number, volumeShows: number }} Gauge
- * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number, list?: List | null, tall?: boolean, gauge?: Gauge, focus?: number, seen?: boolean }} Placed `tall`: it opens on its side, and its list is read that way; `focus`: lit as the one the keyboard is on; `seen`: filled in by draw
+ * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number, list?: List | null, tall?: boolean, gauge?: Gauge, focus?: number, fade?: number, seen?: boolean }} Placed `tall`: it opens on its side, and its list is read that way; `focus`: lit as the one the keyboard is on; `fade`: how much of it there is, 1 if nothing is said; `seen`: filled in by draw
  */
 
 const full = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))
@@ -116,7 +118,7 @@ export async function createStage(canvas, { taken, given } = {}) {
       ...(lines ? { defines: { LINES: 1 }, blending: AdditiveBlending, transparent: true, depthWrite: false, forceSinglePass: true } : { blending: NoBlending })
     })
 
-  /** It lets through what is already there instead of bending it, so nothing has to be averaged for it. */
+  /** It lets through what is already there instead of bending it, so nothing has to be averaged for it: for light drawing, and for cases too small for their bends to be seen. */
   const plain = (/** @type {number} */ tint) =>
     new ShaderMaterial({
       ...GLASS, uniforms: { ...shared, uTint: { value: tint } }, defines: { PLAIN: 1 }, side: DoubleSide, forceSinglePass: true,
@@ -232,6 +234,10 @@ export async function createStage(canvas, { taken, given } = {}) {
   }
   const blur = pass(BLUR, { uFrom: { value: null }, uStep: { value: new Vector2() } })
   const finish = pass(FINISH, { uSharp: { value: shown.texture }, uSoft: { value: softA.texture }, uTexel: { value: new Vector2() }, uFade: { value: 1 }, uMist: { value: 1 }, uZoom: { value: new Vector3(1, 0, 0) } })
+
+  // Puts back what was behind a case, as much as the case is gone.
+  const before = new ShaderMaterial({ ...BEFORE, uniforms: { uBefore: { value: shown.texture }, uSize: { value: size }, uGone: { value: 0 } }, depthTest: false, depthWrite: false, transparent: true, blending: NormalBlending })
+  const veil = new Scene().add(Object.assign(new Mesh(full, before), { frustumCulled: false }))
 
   const camera = new PerspectiveCamera(42.7, 1, 1, 400)
 
@@ -415,7 +421,8 @@ export async function createStage(canvas, { taken, given } = {}) {
     // One case close up is cheap, and the whole picture: that one always bends what is behind.
     const clear = unbent && !view.close
     // With nothing to bend, discs and papers can go first, the nearest before: the card skips what they cover.
-    if (clear) for (let i = order.length - 1; i >= 0; i--) {
+    const first = clear && order.every((c) => (c.fade ?? 1) === 1) // what goes away has to show what is behind it
+    if (first) for (let i = order.length - 1; i >= 0; i--) {
       setMatrices(order[i])
       const rect = coverage(BOX)
       if (rect && (!part || touch(rect, part))) printed(order[i])
@@ -424,10 +431,14 @@ export async function createStage(canvas, { taken, given } = {}) {
       setMatrices(c)
       const rect = coverage(c.open > 0.01 ? SWEEP : BOX)
       c.seen = Boolean(rect)
-      if (!rect || (part && !touch(rect, part))) continue
+      const fade = c.fade ?? 1
+      if (!rect || fade < 0.004 || (part && !touch(rect, part))) continue
       drawn++
+      const small = clear || (rect[3] < SMALL * size.y && c.open === 0)
+      // `shown` is free until the end: the picture without this case waits there.
+      if (fade < 1) keepBehind(rect, shown)
       shared.uFocus.value = c.focus ?? 0
-      if (!clear) printed(c)
+      if (!first) printed(c)
       const fromFront = eye.set(0, 0, 0).applyMatrix4(inverse.copy(caseMatrix).invert()).z > 0
       for (const piece of fromFront ? [pieces.body, pieces.lid] : [pieces.lid, pieces.body]) {
         renderer.render(clear && piece === pieces.body ? pieces.body.few : piece.lines, camera)
@@ -437,7 +448,7 @@ export async function createStage(canvas, { taken, given } = {}) {
         if (list) inkList(list, c.open)
         const print = c.tall ? listOnItsSide : listPrint
         if (list && !inside) renderer.render(print, camera)
-        if (clear) {
+        if (small) {
           renderer.render(piece.hollow, camera)
           renderer.render(piece.plain, camera)
         } else {
@@ -450,6 +461,15 @@ export async function createStage(canvas, { taken, given } = {}) {
           uGauge.value.set(c.gauge.track, c.gauge.trackShows, c.gauge.volume, c.gauge.volumeShows)
           renderer.render(gaugePrint, camera)
         }
+      }
+      if (fade < 1) {
+        before.uniforms.uGone.value = 1 - fade
+        target.scissorTest = true
+        target.scissor.set(...rect)
+        renderer.setRenderTarget(target)
+        renderer.render(veil, flat)
+        target.scissorTest = false
+        renderer.setRenderTarget(target)
       }
     }
     keepBehind(changed ?? [0, 0, size.x, size.y], shown)
@@ -471,12 +491,12 @@ export async function createStage(canvas, { taken, given } = {}) {
     renderer.render(finish.scene, flat)
   }
 
-  const groups = [solids, pieces.body.lines, pieces.body.few, pieces.body.surface, pieces.body.plain, pieces.lid.lines, pieces.lid.surface, listPrint, gaugePrint]
+  const groups = [solids, pieces.body.lines, pieces.body.few, pieces.body.surface, pieces.body.plain, pieces.body.hollow, pieces.lid.lines, pieces.lid.surface, listPrint, gaugePrint]
   /** The card's programs, made while the covers load: made when first needed, one stops the picture for a tenth of a second. */
   function compile() {
     renderer.setRenderTarget(target)
     const all = groups.map((scene) => renderer.compileAsync(scene, camera))
-    all.push(renderer.compileAsync(blur.scene, flat))
+    all.push(renderer.compileAsync(blur.scene, flat), renderer.compileAsync(veil, flat))
     renderer.setRenderTarget(null)
     all.push(renderer.compileAsync(finish.scene, flat))
     return Promise.all(all)
@@ -491,6 +511,7 @@ export async function createStage(canvas, { taken, given } = {}) {
       finish.uniforms.uMist.value = 1 - close
       renderer.setRenderTarget(target)
       for (const scene of groups) renderer.render(scene, camera)
+      renderer.render(veil, flat)
       renderer.setRenderTarget(null)
       renderer.render(finish.scene, flat)
     }

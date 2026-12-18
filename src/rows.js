@@ -81,18 +81,20 @@ export function createRows(albums, first) {
     /**
      * The discs in reach in any of the rows, with their offset from the focus in each.
      * @param {number} scroll @param {number} before @param {number} after
+     * @param {{ from: number, to: number } | null} [also] places of the newest row, wherever the focus is
      * @returns {{ album: T, slot: number, at: { layer: number, slot: number, o: number, share: number }[] }[]}
      */
-    inReach(scroll, before, after) {
+    inReach(scroll, before, after, also) {
       /** @type {Map<string, { album: T, round: number }>} */
       const found = new Map()
-      for (const l of layers) {
-        const from = scroll + l.shift
-        for (let slot = Math.ceil(from - before); slot <= from + after; slot++) {
+      const add = (/** @type {Layer<T>} */ l, /** @type {number} */ from, /** @type {number} */ to) => {
+        for (let slot = Math.ceil(from); slot <= to; slot++) {
           const w = which(l, slot)
           found.set(`${w.album.id} ${w.round}`, w)
         }
       }
+      for (const l of layers) add(l, scroll + l.shift - before, scroll + l.shift + after)
+      if (also) add(now(), also.from, also.to)
       return [...found.values()].map((w) => ({
         album: w.album,
         slot: slotOf(now(), w),

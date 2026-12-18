@@ -1,12 +1,13 @@
 // The page: which view, which case is in focus, what the person's hand does, and playing the album.
 import { Euler, Quaternion, Vector3 } from 'three'
 import { seeded } from './art.js'
-import { albumAt, CLOSE_UP, lensAt, only, poseAmong, poseBetween, REST, restIn, share, viewOf } from './layouts.js'
+import { albumAt, ALL, CLOSE_UP, lensAt, only, poseAmong, poseBetween, REST, restIn, share, viewOf } from './layouts.js'
 import { groups, orderFor, ORDERS } from './order.js'
 import { headset } from './players/headset.js'
 import { createPlayer } from './players/player.js'
 import { createQuality, finest, LEVELS, LIGHT, needs } from './quality.js'
 import { createRows } from './rows.js'
+import { createDance, createGesture, MOST, serpent } from './serpent.js'
 import { pull } from './spring.js'
 import { createStage, maskTexture, skinTexture } from './stage.js'
 import { stand, touch } from './standing.js'
@@ -273,13 +274,64 @@ function settleView() {
   trail = []
 }
 
+const dance = createDance()
+const wakes = createGesture()
+const restful = matchMedia('(prefers-reduced-motion: reduce)')
+/**
+ * Serpent. `head`: the place of the disc that sounds when it wakes; `n`: how many dance; `shown`: how many of
+ * them are seen, fewer when the card cannot keep up.
+ * @type {{ on: boolean, head: number, n: number, shown: number, ear: ReturnType<NonNullable<import('./players/player.js').Player['ear']>> }}
+ */
+const snake = { on: false, head: 0, n: 1, shown: MOST, ear: null }
+const FEWER = [1, 1, 0.8, 0.6, 0.45] // by the level of quality
+
+function wakeSnake() {
+  const at = rows.placeOf(now.albumId)
+  if (snake.on || state.chosen || !now.playing || at < 0 || restful.matches) return
+  const ear = mix[serpent.id] > 0 && snake.ear ? snake.ear : player.ear?.()
+  if (!ear) return
+  const n = albums.length
+  const front = Math.round(state.goal)
+  // If it is still on its way back, it is the same snake.
+  if (mix[serpent.id] === 0) Object.assign(snake, { head: front + albumAt(at - front + (n >> 1), n) - (n >> 1), n: Math.min(MOST, n), shown: Math.min(MOST, n) })
+  Object.assign(snake, { on: true, ear })
+  zoomOut()
+  wake()
+}
+function calmSnake() {
+  snake.on = false
+  wake()
+}
+/** Returns whether it is in the picture. */
+function stepSnake(/** @type {number} */ dt) {
+  if (snake.on && !now.playing) snake.on = false
+  if (!snake.on && mix[serpent.id] === 0 && !trail.length) {
+    if (snake.ear) {
+      snake.ear.stop()
+      snake.ear = null
+      dance.forget()
+    }
+    return false
+  }
+  if (!snake.ear) return false
+  dance.step(now.playing ? snake.ear.hear() : { bass: 0, energy: 0 }, dt)
+  snake.shown = toward(snake.shown, Math.ceil(snake.n * FEWER[fixed ? 0 : quality.level()]), 2, dt)
+  return true
+}
+/** Its place in the snake: the ones after the head in the row, and at the tail the ones before. Null for who does not dance. */
+function inSnake(/** @type {number} */ slot) {
+  const from = slot - snake.head
+  return from > Math.ceil((snake.n - 1) / 2) || from < -Math.floor((snake.n - 1) / 2) ? null : albumAt(from, snake.n)
+}
+
 /** Returns whether any case is still on its way to the view. */
 function travel(/** @type {number} */ dt) {
   clock += dt
-  const goal = only(state.view)
+  const going = snake.on ? serpent.id : state.view
+  const goal = only(going)
   let far = 0
   const next = { ...mix }
-  for (const { id: v } of VIEWS) {
+  for (const { id: v } of ALL) {
     ;[next[v], mixSpeed[v]] = pull(mix[v], mixSpeed[v], goal[v], dt)
     far = Math.max(far, Math.abs(next[v] - goal[v]), Math.abs(mixSpeed[v]))
   }
@@ -291,7 +343,7 @@ function travel(/** @type {number} */ dt) {
   if (far < 0.0006 && !sorting && !trail.length) return false
   trail.push({ at: clock, mix, shares: rows.shares() })
   while (trail.length && clock - trail[0].at > 0.5) trail.shift()
-  if (trail.every((s) => s.mix[state.view] === 1 && s.shares[rows.newest()] === 1)) {
+  if (trail.every((s) => s.mix[going] === 1 && s.shares[rows.newest()] === 1)) {
     trail = []
     rows.settle()
   }
@@ -531,6 +583,7 @@ function step(/** @type {number} */ dt) {
   state.scroll = toward(state.scroll, state.goal, 9, dt)
   if (!hand.down) state.side = toward(state.side, 0, 9, dt)
   keepPin()
+  if (stepSnake(dt)) moving = true
   if (travel(dt)) moving = true
   if (stepMarks(dt)) moving = true
   if (stepZoom(dt)) moving = true
@@ -597,7 +650,8 @@ function arrange() {
   if (!trail.length) held.clear()
   const beside = (viewOf(state.view).rows ?? 0) * state.side
   const reach = /** @type {[number, number]} */ ([before - Math.min(0, beside), after + Math.max(0, beside)])
-  const inReach = rows.inReach(state.scroll, ...reach)
+  const dancing = mix[serpent.id] > 0 || trail.some((s) => s.mix[serpent.id] > 0)
+  const inReach = rows.inReach(state.scroll, ...reach, dancing ? { from: snake.head - Math.floor((snake.n - 1) / 2), to: snake.head + Math.ceil((snake.n - 1) / 2) } : null)
   // The ones nearest the focus are made first.
   const nearest = [...inReach].sort((a, b) => Math.abs(a.slot - state.scroll) - Math.abs(b.slot - state.scroll))
   wanted = [...new Set(nearest.map(({ album }) => album))]
@@ -608,10 +662,13 @@ function arrange() {
     if (!skin) continue
     const { mix: parts, shares } = pastFor(at.reduce((sum, { o, share }) => sum + share * Math.min(12, Math.abs(o)), 0))
     const chance = chances.get(id) ?? [0.5, 0.5, 0.5]
+    const k = dancing ? inSnake(slot) : null
+    const danced = dancing ? dance.of(k ?? Math.min(snake.n - 1, Math.abs(slot - snake.head)), snake.n) : undefined
+    const gone = parts[serpent.id] * (k === null ? 1 : Math.min(1, Math.max(0, k + 1 - snake.shown)))
     const pose = poseAmong(
       at.map((l) => ({
         share: shares[l.layer] ?? 0,
-        pose: () => poseBetween(parts, l.o, state.since, fov, { chance, slot: l.slot, side: state.side, row: rowFor(`${l.layer} ${l.slot}`, l.o) })
+        pose: () => poseBetween(parts, l.o, state.since, fov, { chance, slot: l.slot, side: state.side, dance: danced, row: rowFor(`${l.layer} ${l.slot}`, l.o) })
       })),
       chance[0]
     )
@@ -619,7 +676,7 @@ function arrange() {
     if (out) pose.position.add(new Vector3(...[0, 1, 2].map((axis) => out * share(parts, (v) => v.out?.[axis] ?? 0))))
     // In the views the volume shows on the disc that sounds, or else on the one in front.
     const marked = now.albumId ? now.albumId === id : slot === Math.round(state.goal)
-    placed.push({ ...pose, skin, open: 0, spin, album: id, focus: slot === Math.round(state.goal) ? keyboard.glow : 0, ...(marked ? { gauge: { ...gauge, trackShows: 0 } } : {}) })
+    placed.push({ ...pose, skin, open: 0, spin, album: id, focus: slot === Math.round(state.goal) ? keyboard.glow * (1 - parts[serpent.id]) : 0, fade: Math.max(0, 1 - gone), ...(marked ? { gauge: { ...gauge, trackShows: 0 } } : {}) })
     slots.push(slot)
   }
 }
@@ -650,7 +707,7 @@ const spotIn = (v, n) => (v.guide ?? GUIDE)[n] ?? (v.guide ?? GUIDE)[0]
 function placeGuides() {
   /** @type {Set<string>} */
   const used = new Set()
-  if (guides.on && !state.chosen && !state.then) {
+  if (guides.on && !state.chosen && !state.then && mix[serpent.id] === 0) {
     const groupAt = groupsNow()
     const font = parseFloat(getComputedStyle($('guides')).fontSize)
     // On the way between two views it goes from its place in one to its place in the other.
@@ -1272,6 +1329,25 @@ const KEY = {
   ...Object.fromEntries(VIEWS.map(({ id }, i) => [String(i + 1), { act: () => show(id) }]))
 }
 
+// Any touch calms Serpent, and does nothing else; so do Escape and Enter. The other keys do their own too.
+let hushed = false
+for (const what of /** @type {const} */ (['pointerdown', 'pointerup', 'click', 'wheel'])) {
+  addEventListener(what, (e) => {
+    if (what === 'pointerdown' || what === 'wheel') hushed = snake.on
+    if (!hushed) return
+    e.stopPropagation()
+    e.preventDefault()
+    calmSnake()
+    if (what === 'click') hushed = false
+  }, { capture: true, passive: false })
+}
+addEventListener('keydown', (e) => {
+  hushed = false
+  if (!snake.on || ['1', '2', 'Shift', 'Control', 'Alt', 'AltGraph', 'Meta'].includes(e.key)) return
+  calmSnake()
+  if (['Escape', 'Enter'].includes(e.key)) e.stopImmediatePropagation()
+})
+
 addEventListener('keydown', (e) => {
   if (help.open) {
     if (e.key !== '?') return
@@ -1302,6 +1378,7 @@ addEventListener('keydown', (e) => {
   if (['Enter', 'Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key) && !e.shiftKey || tab) keyboard.used = true
   if (tab) nextTrack(e.shiftKey ? -1 : 1)
   else key.act()
+  if (!e.repeat && wakes(e.key, e.timeStamp / 1000)) wakeSnake()
   wake()
 })
 
@@ -1379,7 +1456,7 @@ Object.assign(window, {
       turnDiscs(dt)
       render()
     },
-    placed: () => placed, slots: () => slots, arrange, lens: () => lensAt(mix), rows, nextOrder, guides, mixAt: (/** @type {number} */ slot) => pastFor(slot - state.scroll).mix, gauge, sound, buttons, keyboard, zoom, near, quality, fit, speak, render, step, turn: turnDiscs, discOf, now, player,
+    placed: () => placed, slots: () => slots, arrange, lens: () => lensAt(mix), rows, nextOrder, guides, snake, dance, wakeSnake, calmSnake, mixAt: (/** @type {number} */ slot) => pastFor(slot - state.scroll).mix, gauge, sound, buttons, keyboard, zoom, near, quality, fit, speak, render, step, turn: turnDiscs, discOf, now, player,
     /** Every case in reach has its picture. */
     shown: () => wanted.length > 0 && wanted.every((a) => skins.get(a.id)?.skin),
     /** And so does every other there is room for. */
