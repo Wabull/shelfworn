@@ -9,12 +9,12 @@ import { parseArgs } from 'node:util'
 import { openPage } from './browser.mjs'
 
 const { values } = parseArgs({ options: { gpu: { type: 'boolean' } } })
-const player = { state: 'stopped', albumId: /** @type {string | null} */ (null) }
+const player = { state: 'stopped', albumId: /** @type {string | null} */ (null), trackId: /** @type {string | null} */ (null) }
 /** @type {any[]} */
 const calls = []
 const ask = async (/** @type {any} */ { tool, args }) => {
   if (tool !== 'now_playing') calls.push({ tool, ...args })
-  if (tool === 'play') Object.assign(player, { state: 'playing', albumId: args.albumId })
+  if (tool === 'play') Object.assign(player, { state: 'playing', albumId: args.albumId, trackId: args.trackId ?? null })
   if (tool === 'control') player.state = args.action === 'pause' ? 'paused' : 'playing'
   return { status: 200, body: { data: /** @type {any} */ ({ ...player }) } }
 }
@@ -83,6 +83,28 @@ try {
   assert.equal(await page.$eval('#play span', (e) => e.textContent), 'Pausar')
   await picture('playing')
   step('playing asks B-Side for that album and the disc gathers speed')
+
+  // Where the third line of the list lies on the page, found the way a hand would: by what is under it.
+  const third = await page.evaluate(() => {
+    const { stage, state, placed } = /** @type {any} */ (window).cds
+    const { rows } = state.chosen.list.layout
+    for (let y = 200; y < 700; y += 3) for (let x = 250; x < 640; x += 5) {
+      const at = stage.onList(placed()[0], x, y)
+      if (at && Math.abs(at.x - rows[2].x - 0.9) < 0.15 && Math.abs(at.y - rows[2].y - rows[2].height / 2) < 0.12) return { x, y, id: state.chosen.list.tracks[2].id }
+    }
+    throw new Error('the list is nowhere')
+  })
+  await page.mouse.move(third.x, third.y)
+  await wait(400)
+  assert.equal(await page.evaluate(() => /** @type {any} */ (window).cds.state.chosen.list.over), 2)
+  await page.mouse.click(third.x, third.y)
+  await wait(1600)
+  assert.deepEqual(calls.at(-1), { tool: 'play', albumId: going.id, trackId: third.id })
+  const lit = await page.evaluate(() => /** @type {any} */ (window).cds.state.chosen.list.lit[0])
+  assert.ok(lit.row === 2 && lit.amount > 0.9, 'its line lights up')
+  assert.equal((await look()).chosen.open, 1)
+  await picture('track')
+  step('touching a track plays the album from it, lights its line and leaves the lid open')
 
   player.state = 'paused' // paused from AIMP or B-Side, not from here
   await wait(1500)

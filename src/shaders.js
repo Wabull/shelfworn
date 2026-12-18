@@ -162,6 +162,28 @@ void main() {
   if (!printed) light *= smoothstep(-0.1, 0.75, dot(n, toEye()));
   if (!gl_FrontFacing) light *= 0.3; // the inside of the folded strip
   gl_FragColor = vec4(col * light * mix(1.0, 0.80, uClose), 1.0);
+}`,
+  // The track list: ink on the inside of the lid, drawn after the plastic it lies on.
+  list: COMMON + /* glsl */ `
+uniform sampler2D uList;
+uniform vec4 uRows[3];   // lines of the list: left, top, width, height
+uniform float uLit[3];   // how lit each one is: the one that sounds, the one before it, the one under the hand
+uniform vec3 uVivid;
+uniform float uInk;
+float lit(int i) {
+  vec2 p = (vUv - uRows[i].xy) / uRows[i].zw;
+  return uLit[i] * step(0.0, p.x) * step(p.x, 1.0) * step(0.0, p.y) * step(p.y, 1.0);
+}
+void main() {
+  vec3 mask = texture2D(uList, vUv).rgb;
+  float sounds = max(lit(0), lit(1));
+  vec3 n = normalize(vNormalWorld);
+  if (!gl_FrontFacing) n = -n;
+  float light = 0.62 + 0.42 * max(dot(n, normalize(vec3(-0.25, 0.35, 0.9))), 0.0);
+  vec3 faded = vec3(0.60, 0.575, 0.52) * mix(1.0, 0.6, mask.b) * (1.0 + 0.55 * lit(2));
+  vec3 col = mix(faded, uVivid * mix(1.0, 0.75, mask.b), sounds) * light;
+  if (!gl_FrontFacing) col *= 0.35; // the back of the ink
+  gl_FragColor = vec4(col, pow(mix(mask.g, mask.r, sounds), 1.2) * uInk);
 }`
 }
 

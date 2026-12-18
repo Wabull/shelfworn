@@ -2,14 +2,15 @@
 // the ones behind it through its plastic, and a collection costs textures, not geometry.
 import {
   AdditiveBlending, Box3, BufferGeometry, CanvasTexture, Color, DoubleSide, Float32BufferAttribute, FrontSide, HalfFloatType,
-  LinearFilter, LinearMipmapLinearFilter, LinearSRGBColorSpace, Matrix4, Mesh, NoBlending, NoToneMapping, OrthographicCamera, PerspectiveCamera,
-  Ray, RepeatWrapping, Scene, ShaderMaterial, SRGBColorSpace, Texture, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget
+  LinearFilter, LinearMipmapLinearFilter, LinearSRGBColorSpace, Matrix4, Mesh, NoBlending, NoColorSpace, NormalBlending, NoToneMapping, OrthographicCamera, PerspectiveCamera,
+  Ray, RepeatWrapping, Scene, ShaderMaterial, SRGBColorSpace, Texture, Vector2, Vector3, Vector4, WebGLRenderer, WebGLRenderTarget
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { hairlines } from './art.js'
 import { standBack } from './layouts.js'
 import { BLUR, FINISH, GLASS, SOLID } from './shaders.js'
+import { PRINT } from './tracklist.js'
 
 /** Where the disc lies in the model, in centimetres (blender/case.py). */
 const DISC = new Vector2(0.73, 0)
@@ -20,12 +21,16 @@ const DISC_BOX = new Box3(new Vector3(DISC.x - 5.7, -5.7, -0.1), new Vector3(DIS
 const BOX = new Box3(new Vector3(-7.1, -6.25, -0.63), new Vector3(7.1, 6.25, 0.63))
 const OPEN_LID = new Box3(new Vector3(-19.8, -6.25, -0.63), new Vector3(-7.1, 6.25, 0))
 const SAMPLES = 4
+/** The track list, a hair in front of the lid's inner face. With the lid shut its left is the case's right. */
+const LIST = { left: 6.98, top: PRINT.height / 2, z: 0.49 }
 /** Everything the lid sweeps while it turns. */
 const SWEEP = new Box3(new Vector3(-21.4, -6.3, -0.7), new Vector3(7.2, 6.3, 14.5))
 
 /**
  * @typedef {{ print: Texture, label: Texture }} Skin
- * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number, seen?: boolean }} Placed `seen`: filled in by draw
+ * @typedef {{ x: number, y: number, width: number, height: number }} Rect
+ * @typedef {{ ink: Texture, vivid: [number, number, number], lit: { rect: Rect | null, amount: number }[] }} List its lines that stand out: `lit`, three at most
+ * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number, list?: List | null, seen?: boolean }} Placed `seen`: filled in by draw
  */
 
 const full = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))
@@ -39,6 +44,13 @@ export function skinTexture(image, anisotropy) {
   t.colorSpace = SRGBColorSpace
   t.minFilter = LinearMipmapLinearFilter
   t.anisotropy = anisotropy
+  return t
+}
+
+/** Masks, not colours. @param {ImageBitmap} image @param {number} anisotropy */
+export function maskTexture(image, anisotropy) {
+  const t = skinTexture(image, anisotropy)
+  t.colorSpace = NoColorSpace
   return t
 }
 
@@ -129,6 +141,34 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
   const pieces = {
     body: { lines: group([[body, glass(0, true)]], caseMatrix), surface: group([[body, glass(0.1)]], caseMatrix) },
     lid: { lines: group([[lid, glass(0, true)]], lidMatrix), surface: group([[lid, glass(0.045)]], lidMatrix) }
+  }
+
+  const listInk = {
+    uList: { value: /** @type {Texture | null} */ (null) },
+    uRows: { value: [new Vector4(), new Vector4(), new Vector4()] },
+    uLit: { value: [0, 0, 0] },
+    uVivid: { value: new Color() },
+    uInk: { value: 0 }
+  }
+  const sheet = new BufferGeometry()
+  const [l, r, t, b] = [LIST.left, LIST.left - PRINT.width, LIST.top, LIST.top - PRINT.height]
+  sheet.setAttribute('position', new Float32BufferAttribute([l, t, LIST.z, l, b, LIST.z, r, b, LIST.z, l, t, LIST.z, r, b, LIST.z, r, t, LIST.z], 3))
+  sheet.setAttribute('normal', new Float32BufferAttribute(Array.from({ length: 6 }, () => [0, 0, -1]).flat(), 3))
+  sheet.setAttribute('uv', new Float32BufferAttribute([0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0], 2))
+  const listMaterial = new ShaderMaterial({
+    vertexShader: SOLID.vertexShader, fragmentShader: SOLID.list, uniforms: { ...shared, ...listInk },
+    side: DoubleSide, forceSinglePass: true, blending: NormalBlending, transparent: true, depthWrite: false
+  })
+  const listPrint = group([[sheet, listMaterial]], lidMatrix)
+  /** @param {List} list @param {number} open */
+  function inkList({ ink, vivid, lit }, open) {
+    listInk.uList.value = ink
+    listInk.uVivid.value.setRGB(vivid[0] / 255, vivid[1] / 255, vivid[2] / 255, SRGBColorSpace)
+    listInk.uInk.value = Math.min(1, Math.max(0, (open - 0.55) / 0.45)) ** 2
+    lit.forEach(({ rect, amount }, i) => {
+      listInk.uLit.value[i] = rect ? amount : 0
+      if (rect) listInk.uRows.value[i].set(rect.x / PRINT.width, rect.y / PRINT.height, rect.width / PRINT.width, rect.height / PRINT.height)
+    })
   }
 
   const picture = { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter }
@@ -282,8 +322,14 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
       const fromFront = eye.set(0, 0, 0).applyMatrix4(inverse.copy(caseMatrix).invert()).z > 0
       for (const piece of fromFront ? [pieces.body, pieces.lid] : [pieces.lid, pieces.body]) {
         renderer.render(piece.lines, camera)
+        const list = piece === pieces.lid && c.open > 0.55 ? c.list : null
+        // Seen from inside, the ink lies on the plastic; from outside, the plastic covers it.
+        const inside = eye.set(0, 0, 0).applyMatrix4(inverse.copy(lidMatrix).invert()).z < LIST.z
+        if (list) inkList(list, c.open)
+        if (list && !inside) renderer.render(listPrint, camera)
         keepBehind(rect)
         renderer.render(piece.surface, camera)
+        if (list && inside) renderer.render(listPrint, camera)
       }
     }
     keepBehind(changed ?? [0, 0, size.x, size.y], shown)
@@ -307,15 +353,19 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
 
   const ray = new Ray()
   const hit = new Vector3()
+  /** Points `ray` from the eye through a point of the page, in a piece's own coordinates. @param {number} x @param {number} y @param {Matrix4} matrix */
+  function aim(x, y, matrix) {
+    ray.origin.set(0, 0, 0)
+    ray.direction.set((x / canvas.clientWidth) * 2 - 1, 1 - (y / canvas.clientHeight) * 2, 0.5).unproject(camera).normalize()
+    ray.applyMatrix4(inverse.copy(matrix).invert())
+  }
   /** The nearest case under a point of the page, or -1. @param {Placed[]} cases @param {number} x @param {number} y */
   function pick(cases, x, y) {
     let best = -1
     let near = Infinity
     cases.forEach((c, i) => {
       setMatrices(c)
-      ray.origin.set(0, 0, 0)
-      ray.direction.set((x / canvas.clientWidth) * 2 - 1, 1 - (y / canvas.clientHeight) * 2, 0.5).unproject(camera).normalize()
-      ray.applyMatrix4(inverse.copy(caseMatrix).invert())
+      aim(x, y, caseMatrix)
       for (const box of c.open > 0.5 ? [BOX, OPEN_LID] : [BOX]) {
         if (!ray.intersectBox(box, hit)) continue
         const d = hit.applyMatrix4(caseMatrix).length()
@@ -331,13 +381,24 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
   /** Whether a point of the page is on a case's disc. @param {Placed} c @param {number} x @param {number} y */
   function onDisc(c, x, y) {
     setMatrices(c)
-    ray.origin.set(0, 0, 0)
-    ray.direction.set((x / canvas.clientWidth) * 2 - 1, 1 - (y / canvas.clientHeight) * 2, 0.5).unproject(camera).normalize()
-    ray.applyMatrix4(inverse.copy(caseMatrix).invert())
+    aim(x, y, caseMatrix)
     hit.copy(ray.origin).addScaledVector(ray.direction, (0.16 - ray.origin.z) / ray.direction.z)
     return Math.hypot(hit.x - DISC.x, hit.y - DISC.y) < DISC_RADIUS
   }
 
+  /** The point of the track list under a point of the page, or null: off it, behind the tray or seen from outside. @param {Placed} c @param {number} x @param {number} y */
+  function onList(c, x, y) {
+    setMatrices(c)
+    aim(x, y, caseMatrix)
+    const tray = ray.intersectBox(BOX, hit) ? hit.distanceTo(ray.origin) : Infinity
+    aim(x, y, lidMatrix)
+    const far = (LIST.z - ray.origin.z) / ray.direction.z
+    if (ray.origin.z > LIST.z || far < 0 || far > tray) return null
+    hit.copy(ray.origin).addScaledVector(ray.direction, far)
+    const at = { x: LIST.left - hit.x, y: LIST.top - hit.y }
+    return at.x > 0 && at.x < PRINT.width && at.y > 0 && at.y < PRINT.height ? at : null
+  }
+
   resize()
-  return { draw, pick, onDisc, resize, renderer, anisotropy, size, drawn: () => drawn }
+  return { draw, pick, onDisc, onList, resize, renderer, anisotropy, size, drawn: () => drawn }
 }

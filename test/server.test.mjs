@@ -60,8 +60,9 @@ test('a picture is known by its bytes', () => {
 test('the page can only play, pause and ask', () => {
   assert.deepEqual(djCall('now', {}), { tool: 'now_playing', args: {} })
   assert.deepEqual(djCall('play', { albumId: 'x1', volume: 3 }), { tool: 'play', args: { albumId: 'x1' } })
+  assert.deepEqual(djCall('play', { albumId: 'x1', trackId: 't2' }), { tool: 'play', args: { albumId: 'x1', trackId: 't2' } })
   assert.deepEqual(djCall('control', { action: 'pause' }), { tool: 'control', args: { action: 'pause' } })
-  for (const [name, input] of /** @type {[string, any][]} */ ([['play', {}], ['play', { albumId: '../x' }], ['control', { action: 'stop' }], ['set_volume', { volume: 100 }], ['constructor', {}]])) assert.equal(djCall(name, input), null)
+  for (const [name, input] of /** @type {[string, any][]} */ ([['play', {}], ['play', { albumId: '../x' }], ['play', { albumId: 'x1', trackId: '../x' }], ['control', { action: 'stop' }], ['set_volume', { volume: 100 }], ['constructor', {}]])) assert.equal(djCall(name, input), null)
 })
 
 test('a closed B-Side is an answer, not a crash', async () => {

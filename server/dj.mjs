@@ -11,7 +11,10 @@ const isId = (/** @type {unknown} */ v) => typeof v === 'string' && /^[\w-]{1,64
  */
 export function djCall(name, input) {
   if (name === 'now') return { tool: 'now_playing', args: {} }
-  if (name === 'play' && isId(input?.albumId)) return { tool: 'play', args: { albumId: input.albumId } }
+  if (name === 'play' && isId(input?.albumId)) {
+    if (input.trackId === undefined) return { tool: 'play', args: { albumId: input.albumId } }
+    return isId(input.trackId) ? { tool: 'play', args: { albumId: input.albumId, trackId: input.trackId } } : null
+  }
   if (name === 'control' && ACTIONS.has(input?.action)) return { tool: 'control', args: { action: input.action } }
   return null
 }

@@ -20,6 +20,7 @@ El segundo comando crea `CDs 3D.lnk` en esta carpeta: un clic abre la ventana, y
 | Elegir un disco | clic | `Enter` |
 | Girar la caja | arrastrar | flechas |
 | Abrir y cerrar la tapa | clic en la caja o en la tapa | `Enter` |
+| Elegir un tema | clic en su nombre, dentro de la tapa abierta; sigue de ahí al final | |
 | Reproducir o pausar | clic en el disco, con la tapa abierta | espacio |
 | Ir al disco que suena | | `s` |
 | Tema siguiente o anterior | | `n` y `p`, o las teclas multimedia |

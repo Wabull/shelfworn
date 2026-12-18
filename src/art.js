@@ -1,5 +1,6 @@
 // What a cover does not bring is made from it: the disc's print and the worn paper of the spine.
 // Everything is drawn in memory and sent to the graphics card; nothing is saved.
+import { listLayout, PRINT } from './tracklist.js'
 
 /** @typedef {{ id: string, title: string, artist: string, year: number | null, tracks: number, hasCover: boolean }} Album */
 /** @typedef {[number, number, number]} Rgb */
@@ -59,6 +60,13 @@ function canvas(w, h) {
   return { c, g: /** @type {OffscreenCanvasRenderingContext2D} */ (c.getContext('2d', { willReadFrequently: true })) }
 }
 
+/** @param {CanvasImageSource} cover */
+function coverColours(cover) {
+  const { g } = canvas(48, 48)
+  g.drawImage(cover, 0, 0, 48, 48)
+  return spineColours(g.getImageData(0, 0, 48, 48).data)
+}
+
 const FACES = [
   '700 {s}px "Arial Narrow", Arial, sans-serif',
   '600 {s}px Georgia, "Yu Mincho", serif',
@@ -66,6 +74,34 @@ const FACES = [
   '800 {s}px "Segoe UI", "Yu Gothic UI", sans-serif',
   '600 {s}px "Franklin Gothic Medium", "Arial Narrow", sans-serif'
 ]
+
+/** What chance decides about one album's lettering, always the same. @param {string} id */
+function chances(id) {
+  const random = seeded(id)
+  // Read in this order since the first spine was drawn: another order would reprint every spine.
+  return {
+    random,
+    top: random() < 0.62,
+    block: 0.15 + random() * 0.1,
+    swatch: [random(), random()],
+    face: FACES[Math.floor(random() * FACES.length)],
+    artistFirst: random() < 0.7,
+    upper: random() < 0.45
+  }
+}
+
+/** Soft noise between 0 and 1, at any point. @param {() => number} random */
+function clouds(random) {
+  const coarse = Array.from({ length: 24 * 180 }, random)
+  return (/** @type {number} */ u, /** @type {number} */ v) => {
+    const i = Math.floor(u)
+    const j = Math.floor(v)
+    const at = (/** @type {number} */ a, /** @type {number} */ b) => coarse[(b % 180) * 24 + (a % 24)]
+    const s = (u - i) ** 2 * (3 - 2 * (u - i))
+    const t = (v - j) ** 2 * (3 - 2 * (v - j))
+    return (at(i, j) * (1 - s) + at(i + 1, j) * s) * (1 - t) + (at(i, j + 1) * (1 - s) + at(i + 1, j + 1) * s) * t
+  }
+}
 
 /** A cover for an album that has none: its name on a flat tone. @param {Album} album */
 export function blankCover(album) {
@@ -131,22 +167,19 @@ export function discPrint(cover, album, size, times = 1) {
  * @param {CanvasImageSource & { width: number, height: number }} cover @param {Album} album
  */
 export function spineLabel(cover, album, w = 128, h = 1344) {
-  const random = seeded(album.id)
-  const small = canvas(48, 48)
-  small.g.drawImage(cover, 0, 0, 48, 48)
-  const { paper, ink, second } = spineColours(small.g.getImageData(0, 0, 48, 48).data)
+  const { random, top, block: share, swatch: [acrossCover, downCover], face, artistFirst, upper } = chances(album.id)
+  const { paper, ink, second } = coverColours(cover)
   const { c, g } = canvas(w, h)
   g.fillStyle = css(paper)
   g.fillRect(0, 0, w, h)
 
-  const top = random() < 0.62
-  const block = Math.round(h * (0.15 + random() * 0.1))
+  const block = Math.round(h * share)
   const swatch = () => {
     const sh = Math.min(cover.height, (cover.width * block) / w)
     const sw = (sh * w) / block
     g.save()
     g.globalAlpha = 0.9
-    g.drawImage(cover, random() * (cover.width - sw), random() * (cover.height - sh), sw, sh, 0, top ? 0 : h - block, w, block)
+    g.drawImage(cover, acrossCover * (cover.width - sw), downCover * (cover.height - sh), sw, sh, 0, top ? 0 : h - block, w, block)
     g.restore()
   }
   swatch()
@@ -156,12 +189,9 @@ export function spineLabel(cover, album, w = 128, h = 1344) {
   g.translate(w / 2, 0)
   g.rotate(Math.PI / 2)
   g.textBaseline = 'middle'
-  const face = FACES[Math.floor(random() * FACES.length)]
   const from = (top ? block : 0) + h * 0.035
   const room = h - block - h * 0.07
-  const artistFirst = random() < 0.7
   const words = artistFirst ? [album.artist, album.title] : [album.title, album.artist]
-  const upper = random() < 0.45
   const text = words.map((t) => (upper ? t.toUpperCase() : t))
   let px = w * 0.56
   const width = () => text.reduce((sum, t, i) => ((g.font = face.replace('{s}', String(px * (i ? 0.84 : 1)))), sum + g.measureText(t).width), px * 0.6)
@@ -179,15 +209,7 @@ export function spineLabel(cover, album, w = 128, h = 1344) {
   // Wear, as a change of each pixel: fibres, ink that flaked off, and grey, rubbed edges.
   const img = g.getImageData(0, 0, w, h)
   const px8 = img.data
-  const coarse = Array.from({ length: 24 * 180 }, random)
-  const cloud = (/** @type {number} */ u, /** @type {number} */ v) => {
-    const i = Math.floor(u)
-    const j = Math.floor(v)
-    const at = (/** @type {number} */ a, /** @type {number} */ b) => coarse[(b % 180) * 24 + (a % 24)]
-    const s = (u - i) ** 2 * (3 - 2 * (u - i))
-    const t = (v - j) ** 2 * (3 - 2 * (v - j))
-    return (at(i, j) * (1 - s) + at(i + 1, j) * s) * (1 - t) + (at(i, j + 1) * (1 - s) + at(i + 1, j + 1) * s) * t
-  }
+  const cloud = clouds(random)
   const torn = Array.from({ length: 4 }, () => random() * 20)
   const light = luma(paper) > 0.42
   const worn = /** @type {Rgb} */ (light ? [226, 220, 206] : [138, 130, 117])
@@ -219,6 +241,85 @@ export function spineLabel(cover, album, w = 128, h = 1344) {
     g.stroke()
   }
   return c
+}
+
+/** A title cut to fit. What closes it, «(… remix)», is what tells two versions apart, so it stays. @param {string} title @param {(text: string) => boolean} fits */
+function fitted(title, fits) {
+  if (fits(title)) return title
+  const end = title.lastIndexOf(' (')
+  const tail = end > 0 && fits(`${title.slice(0, 5)}…${title.slice(end)}`) ? title.slice(end) : ''
+  let head = title.slice(0, tail ? end : undefined)
+  while (head && !fits(`${head}…${tail}`)) head = head.slice(0, -1).trimEnd()
+  return `${head}…${tail}`
+}
+
+/**
+ * The track list, as ink on the inside of the lid, in the spine's own lettering. Not a picture but
+ * three masks: the ink as new in red, the ink that is left in green, the numbers in blue.
+ * @param {CanvasImageSource} cover @param {Album} album @param {string[]} titles
+ * @returns {{ list: OffscreenCanvas, lengths: number[], vivid: Rgb }} how far each line reaches, and the ink of the one that sounds
+ */
+export function trackList(cover, album, titles, w = 1408) {
+  const { rows, size } = listLayout(titles.length)
+  const cm = w / PRINT.width
+  const { c, g } = canvas(w, Math.round(PRINT.height * cm))
+  g.fillStyle = '#000'
+  g.fillRect(0, 0, c.width, c.height)
+  g.textBaseline = 'middle'
+  const { random, face } = chances(album.id)
+  const fontAt = (/** @type {number} */ cmHigh) => (g.font = face.replace('{s}', (cmHigh * cm).toFixed(1)))
+  const digits = String(titles.length).length
+  const lengths = rows.map((row, i) => {
+    const y = (row.y + row.height * 0.5) * cm
+    fontAt(size * 0.8)
+    const margin = rows.length > 1 ? g.measureText('0'.repeat(digits)).width + size * 0.62 * cm : 0
+    g.fillStyle = '#f0f'
+    g.textAlign = 'right'
+    if (margin) g.fillText(String(i + 1), row.x * cm + margin - size * 0.62 * cm, y)
+    g.textAlign = 'left'
+    g.fillStyle = '#f00'
+    const room = row.width * cm - margin
+    fontAt(size)
+    const wide = (/** @type {string} */ t) => g.measureText(t).width
+    // Narrower letters before losing any.
+    const squeeze = Math.min(1, Math.max(0.8, room / wide(titles[i])))
+    const text = fitted(titles[i], (t) => wide(t) * squeeze <= room)
+    g.save()
+    g.translate(row.x * cm + margin, y)
+    g.scale(squeeze, 1)
+    g.fillText(text, 0, 0)
+    if (size < 0.42) {
+      // Small letters lose their thin strokes on the way to the screen.
+      g.strokeStyle = '#f00'
+      g.lineWidth = size * cm * 0.035
+      g.strokeText(text, 0, 0)
+    }
+    g.restore()
+    return (margin + wide(text) * squeeze) / cm
+  })
+
+  const cloud = clouds(random)
+  const wear = size < 0.42 ? 0.5 : 1 // small letters have little to lose
+  const img = g.getImageData(0, 0, c.width, c.height)
+  const d = img.data
+  for (let y = 0; y < c.height; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4
+      if (!d[i]) continue
+      const blot = cloud(x / 7, y / 7) * 0.5 + cloud(x / 2.6 + 5, y / 2.6) * 0.5
+      const flake = Math.max(0, blot - 0.62) * 4.2 * wear
+      const thin = 1 - 0.32 * wear * cloud(x / 80 + 3, y / 55 + 9)
+      d[i + 1] = d[i] * Math.max(0.08, thin - flake)
+    }
+  }
+  g.putImageData(img, 0, 0)
+
+  const { ink } = coverColours(cover)
+  const colourful = Math.max(...ink) - Math.min(...ink) > 60
+  // On black plastic, so light enough to read whatever the cover is.
+  let vivid = /** @type {Rgb} */ (colourful ? ink : [255, 226, 178])
+  while (luma(vivid) < 0.76) vivid = mix(vivid, [255, 255, 255], 0.08)
+  return { list: c, lengths, vivid }
 }
 
 /** Fine hairlines for the plastic: direction in red and green, depth in blue. */

@@ -17,7 +17,7 @@ const MOMENTS = {
   close: { open: 0 }, opening: { open: 0.42 }, open: { open: 1 }, turned: { open: 1, yaw: -0.72, pitch: 0.62 }, edge: { open: 1, yaw: 1.5 }, back: { open: 1, yaw: 3.72, pitch: 0.12 }, 'back-flat': { open: 1, yaw: 2.9, pitch: 0.05 }
 }
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { gpu: { type: 'boolean' }, size: { type: 'string', default: '1302x882' }, n: { type: 'string', default: '20' }, sharp: { type: 'string', default: '1.25' }, album: { type: 'string', default: '0' }, scale: { type: 'string', default: '2' }, playing: { type: 'string' } } })
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { gpu: { type: 'boolean' }, size: { type: 'string', default: '1302x882' }, n: { type: 'string', default: '20' }, sharp: { type: 'string', default: '1.25' }, album: { type: 'string', default: '0' }, scale: { type: 'string', default: '2' }, playing: { type: 'string' }, track: { type: 'string', default: '1' }, as: { type: 'string' } } })
 const [width, height] = values.size.split('x').map(Number)
 await mkdir('shots', { recursive: true })
 const { page, close } = await openPage({ width, height, gpu: Boolean(values.gpu), scale: Number(values.scale), query: `n=${values.n}&sharp=${values.sharp}` })
@@ -27,20 +27,25 @@ try {
     if (!m) throw new Error(`Unknown moment ${name}; there are ${Object.keys(MOMENTS).join(', ')}`)
     await page.evaluate((m, album) => {
       const { cds } = /** @type {any} */ (window)
-      const chosen = m.view ? null : { album: cds.albums[album], print: null, yaw: m.yaw ?? 0, pitch: m.pitch ?? 0, dyaw: 0, dpitch: 0, open: m.open, opening: m.open === 1 }
-      cds.still({ view: m.view ?? 'skewed', since: m.t ?? 99, scroll: m.scroll ?? album, goal: m.scroll ?? album, chosen })
+      cds.still({ view: m.view ?? 'skewed', since: m.t ?? 99, scroll: m.scroll ?? album, goal: m.scroll ?? album })
     }, m, Number(values.album))
     await page.waitForFunction(() => /** @type {any} */ (window).cds.ready(), { timeout: 60000 })
-    // `--playing 0`: that album sounds, as far as the picture knows, and its disc is well under way.
-    if (values.playing) await page.evaluate((i) => {
+    if (!m.view) await page.evaluate(async (m, album) => {
       const { cds } = /** @type {any} */ (window)
-      Object.assign(cds.now, { playing: true, albumId: cds.albums[i].id })
-      for (let k = 0; k < 120; k++) cds.turn(0.05)
-    }, Number(values.playing))
+      await cds.bringClose(cds.albums[album], { yaw: m.yaw ?? 0, pitch: m.pitch ?? 0, open: m.open, opening: m.open === 1 })
+    }, m, Number(values.album))
+    // `--playing 0 --track 3`: as far as the picture knows that track sounds, and its disc is well under way.
+    if (values.playing) await page.evaluate(async (i, track) => {
+      const { cds } = /** @type {any} */ (window)
+      const { id } = cds.albums[i]
+      const tracks = await (await fetch(`/api/tracks/${id}`)).json()
+      Object.assign(cds.now, { playing: true, albumId: id, trackId: tracks[track - 1].id })
+      for (let k = 0; k < 120; k++) (cds.turn(0.05), !cds.state.chosen || cds.step(0.05))
+    }, Number(values.playing), Number(values.track))
     await page.evaluate(() => (document.body.classList.remove('quiet'), /** @type {any} */ (window).cds.still({})))
     await new Promise((resolve) => setTimeout(resolve, 280)) // the buttons' own fade
-    await page.screenshot({ path: `shots/${name}.png` })
-    console.log(`shots/${name}.png`)
+    await page.screenshot({ path: `shots/${values.as ?? name}.png` })
+    console.log(`shots/${values.as ?? name}.png`)
   }
 } finally {
   await close()

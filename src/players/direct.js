@@ -3,6 +3,10 @@
 import { frameCutter, streamInfo } from '../flac.js'
 
 /** @typedef {{ id: string, title: string }} Track */
+/**
+ * What the reel has been given: `starts` is where each track begins on it, `sent` and `played` count samples.
+ * @typedef {{ albumId: string, tracks: Track[], first: number, starts: { at: number, index: number }[], sent: number, played: number, sounding: boolean, paused: boolean }} Tape
+ */
 
 const PIECE = 1 << 20 // bytes asked for at a time
 const AHEAD = 12 // seconds kept decoded
@@ -13,7 +17,7 @@ export function directPlayer({ changed, trouble }) {
   /** @type {{ context: AudioContext, node: AudioWorkletNode, gain: GainNode } | null} */
   let out = null
   let session = 0
-  /** @type {{ albumId: string, tracks: Track[], first: number, starts: { at: number, index: number }[], sent: number, played: number, sounding: boolean, paused: boolean } | null} */
+  /** @type {Tape | null} */
   let tape = null
   /** Woken each time the reel reports. @type {Set<() => void>} */
   const waiting = new Set()
@@ -22,7 +26,9 @@ export function directPlayer({ changed, trouble }) {
     for (const w of waiting) w()
     waiting.clear()
   }
-  const tell = () => changed({ playing: Boolean(tape?.sounding && !tape.paused), albumId: tape?.albumId ?? null })
+  /** Where the track that sounds starts on the tape, and which one it is. @param {Tape} t */
+  const current = (t) => t.starts.findLast((s) => s.at <= t.played) ?? { at: 0, index: t.first }
+  const tell = () => changed({ playing: Boolean(tape?.sounding && !tape.paused), albumId: tape?.albumId ?? null, trackId: tape ? tape.tracks[current(tape).index].id : null })
 
   /** An output that runs at the music's own rate, so nothing is resampled here. @param {number} rate */
   async function outputAt(rate) {
@@ -35,10 +41,11 @@ export function directPlayer({ changed, trouble }) {
     node.connect(gain).connect(context.destination)
     node.port.onmessage = ({ data }) => {
       if (data.session !== session || !tape) return
+      const before = current(tape).index
       tape.played = data.played
       const sounding = data.played > 0 && !data.done && !data.starved
       if (data.done) tape = null
-      if (!tape || sounding !== tape.sounding) {
+      if (!tape || sounding !== tape.sounding || current(tape).index !== before) {
         if (tape) tape.sounding = sounding
         tell()
       }
@@ -149,10 +156,12 @@ export function directPlayer({ changed, trouble }) {
   }
 
   return {
-    async play(albumId) {
+    async play(albumId, trackId) {
       const res = await fetch(`/api/tracks/${albumId}`)
       if (!res.ok) return trouble('No encuentro los temas de este disco')
-      void run(albumId, await res.json(), 0)
+      /** @type {Track[]} */
+      const tracks = await res.json()
+      void run(albumId, tracks, Math.max(0, tracks.findIndex((t) => t.id === trackId)))
     },
     async pause() {
       if (!tape || tape.paused) return
@@ -170,8 +179,8 @@ export function directPlayer({ changed, trouble }) {
     },
     async skip(by) {
       if (!tape || !out) return
-      const { albumId, tracks, first, starts, played } = tape
-      const now = starts.findLast((s) => s.at <= played) ?? { at: 0, index: first }
+      const { albumId, tracks, played } = tape
+      const now = current(tape)
       // Back goes to the start of this track first, as on any player.
       const restart = by < 0 && played - now.at > 3 * out.context.sampleRate
       const next = Math.max(0, restart ? now.index : now.index + by)

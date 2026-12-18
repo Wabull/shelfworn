@@ -2,7 +2,8 @@
 import { Euler, Quaternion, Vector3 } from 'three'
 import { albumAt, ENTER, FOV, lensAt, only, poseBetween, REACH, REST, VIEWS } from './layouts.js'
 import { createPlayer } from './players/player.js'
-import { createStage, skinTexture } from './stage.js'
+import { createStage, maskTexture, skinTexture } from './stage.js'
+import { listLayout, rowAt } from './tracklist.js'
 
 /** @typedef {import('./art.js').Album} Album */
 /** @typedef {import('./layouts.js').View} View */
@@ -28,19 +29,22 @@ let wanted = []
 let making = 0
 
 const painter = new Worker('/src/painter.js', { type: 'module' })
-/** @type {Map<number, (done: { print: ImageBitmap, spine: ImageBitmap | null }) => void>} */
+/** @type {Map<number, (done: any) => void>} */
 const jobs = new Map()
 let lastJob = 0
 painter.addEventListener('message', ({ data }) => {
   jobs.get(data.job)?.(data)
   jobs.delete(data.job)
 })
-/** @returns {Promise<{ print: ImageBitmap, spine: ImageBitmap | null }>} */
-const paint = (/** @type {Album} */ album, /** @type {{ least: number, most: number, label: boolean }} */ how) =>
+const order = (/** @type {Album} */ album, /** @type {object} */ how) =>
   new Promise((resolve) => {
     jobs.set(++lastJob, resolve)
     painter.postMessage({ job: lastJob, album, ...how })
   })
+/** @type {(album: Album, how: { least: number, most: number, label: boolean }) => Promise<{ print: ImageBitmap, spine: ImageBitmap | null }>} */
+const paint = order
+/** @type {(album: Album, titles: string[]) => Promise<{ ink: ImageBitmap, lengths: number[], vivid: [number, number, number] }>} */
+const paintList = (album, titles) => order(album, { least: 48, most: 48, label: false, titles })
 
 /** The next album to paint: one on screen, or else one that soon could be, while there is room. */
 function nextToPaint() {
@@ -88,13 +92,20 @@ const skinOf = (/** @type {Album} */ album) => {
 // --- What is on screen ------------------------------------------------------------------------------
 
 const asked = /** @type {View} */ (query.get('view'))
+/**
+ * The track list inside the lid. `lit`: the line that sounds, the one that did, the one under the hand.
+ * @typedef {{ tracks: { id: string, title: string }[], layout: import('./tracklist.js').Layout, lengths: number[], ink: import('three').Texture,
+ *   vivid: [number, number, number], lit: { row: number, rect: import('./tracklist.js').Row | null, amount: number }[], over: number }} List
+ * @typedef {{ album: Album, print: import('three').Texture | null, list: List | null, yaw: number, pitch: number, dyaw: number, dpitch: number,
+ *   open: number, opening: boolean }} Chosen
+ */
 const state = {
   view: VIEWS.includes(asked) ? asked : /** @type {View} */ ('skewed'),
   /** Seconds since the view, or the chosen case, started coming in. */
   since: 0,
   scroll: 0,
   goal: 0,
-  /** @type {{ album: Album, print: import('three').Texture | null, yaw: number, pitch: number, dyaw: number, dpitch: number, open: number, opening: boolean } | null} */
+  /** @type {Chosen | null} */
   chosen: null,
   fade: 1,
   /** What to do once the picture has gone dark. @type {(() => void) | null} */
@@ -104,7 +115,7 @@ const state = {
 let placed = []
 /** The place on the shelf of each one in `placed`. @type {number[]} */
 let slots = []
-const now = { playing: false, albumId: /** @type {string | null} */ (null) }
+const now = { playing: false, albumId: /** @type {string | null} */ (null), trackId: /** @type {string | null} */ (null) }
 const hand = { down: false, x: 0, y: 0, far: 0, at: 0 }
 
 const EXIT = 0.16 // seconds to go dark between one thing and the next
@@ -166,6 +177,22 @@ function mixFor(/** @type {number} */ o) {
   return /** @type {import('./layouts.js').Mix} */ (Object.fromEntries(VIEWS.map((v) => [v, a.mix[v] + (b.mix[v] - a.mix[v]) * k])))
 }
 
+/** Lights the line that sounds and the one under the hand, and lets go of the others. @param {List} list @param {string} albumId @param {number} dt */
+function lightList(list, albumId, dt) {
+  const sounds = now.albumId === albumId ? list.tracks.findIndex((t) => t.id === now.trackId) : -1
+  const { lit } = list
+  const line = (/** @type {number} */ row) => ({ row, rect: list.layout.rows[row] ?? null, amount: 0 })
+  if (lit[0].row !== sounds) [lit[1], lit[0]] = [lit[0], lit[1].row === sounds ? lit[1] : line(sounds)]
+  if (lit[2].row !== list.over && list.over >= 0) lit[2] = line(list.over)
+  const goals = [sounds >= 0 ? 1 : 0, 0, list.over >= 0 ? 1 : 0]
+  let moving = false
+  lit.forEach((l, i) => {
+    moving ||= l.amount !== goals[i]
+    l.amount = toward(l.amount, goals[i], i === 2 ? 14 : 5, dt)
+  })
+  return moving
+}
+
 const WHIRL = 1.25 // radians a second: a turn every five, slow enough to read the art
 const PEEK = 0.9 // centimetres the case that sounds stands out of the shelf, where its disc is seen edge on
 /** The discs that turn or have turned: an album's disc keeps its place from one view to the next. @type {Map<string, { spin: number, whirl: number }>} */
@@ -222,6 +249,7 @@ function step(/** @type {number} */ dt) {
     moving = true
   }
   c.pitch = Math.max(-1.35, Math.min(1.35, c.pitch))
+  if (c.list && lightList(c.list, c.album.id, dt)) moving = true
   return moving
 }
 
@@ -241,6 +269,7 @@ function arrange() {
       open: o,
       spin: discOf(c.album.id).spin,
       album: c.album.id,
+      list: c.list,
       pivot: REST.open.x * o
     })
     slots.push(0)
@@ -334,18 +363,45 @@ function show(/** @type {View} */ view) {
   wake()
 }
 
+/** Brings one album's case close. @param {Album} album @param {Partial<Chosen>} [pose] */
+function bringClose(album, pose) {
+  putBack()
+  /** @type {Chosen} */
+  const c = { album, print: null, list: null, yaw: 0, pitch: 0, dyaw: 0, dpitch: 0, open: 0, opening: false, ...pose }
+  state.chosen = c
+  controls()
+  // Close up, the print deserves every pixel the cover has.
+  const print = paint(album, { least: LIST_PRINT, most: 1400, label: false }).then(({ print }) => {
+    if (state.chosen !== c) return print.close()
+    c.print = skinTexture(print, stage.anisotropy)
+    wake()
+  })
+  return Promise.all([print, printList(c)])
+}
+
+async function printList(/** @type {Chosen} */ c) {
+  const res = await fetch(`/api/tracks/${c.album.id}`)
+  /** @type {List['tracks']} */
+  const tracks = res.ok ? await res.json() : []
+  if (!tracks.length) return
+  const { ink, lengths, vivid } = await paintList(c.album, tracks.map((t) => t.title))
+  if (state.chosen !== c) return ink.close()
+  const none = () => ({ row: -1, rect: null, amount: 0 })
+  c.list = { tracks, layout: listLayout(tracks.length), lengths, ink: maskTexture(ink, stage.anisotropy), vivid, lit: [none(), none(), none()], over: -1 }
+  stage.renderer.initTexture(c.list.ink)
+  wake()
+}
+
+function putBack() {
+  state.chosen?.print?.dispose()
+  state.chosen?.list?.ink.dispose()
+  state.chosen = null
+}
+
 function choose(/** @type {number} */ slot) {
-  const album = albums[albumAt(slot, albums.length)]
   cut(() => {
     state.goal = state.scroll = slot
-    state.chosen = { album, print: null, yaw: 0, pitch: 0, dyaw: 0, dpitch: 0, open: 0, opening: false }
-    controls()
-    // Close up, the print deserves every pixel the cover has.
-    void paint(album, { least: LIST_PRINT, most: 1400, label: false }).then(({ print }) => {
-      if (state.chosen?.album !== album) return print.close()
-      state.chosen.print = skinTexture(print, stage.anisotropy)
-      wake()
-    })
+    void bringClose(albums[albumAt(slot, albums.length)])
   })
 }
 
@@ -363,8 +419,7 @@ function goToSounding() {
 function leave() {
   if (!state.chosen) return
   cut(() => {
-    state.chosen?.print?.dispose()
-    state.chosen = null
+    putBack()
     controls()
   })
 }
@@ -390,9 +445,9 @@ function say(/** @type {string} */ text) {
 const { output } = await (await fetch('/api/config')).json()
 const player = createPlayer(output, {
   trouble: say,
-  changed({ playing, albumId }) {
-    if (now.playing === playing && now.albumId === albumId) return
-    Object.assign(now, { playing, albumId })
+  changed({ playing, albumId, trackId }) {
+    if (now.playing === playing && now.albumId === albumId && now.trackId === trackId) return
+    Object.assign(now, { playing, albumId, trackId })
     controls()
     wake()
   }
@@ -414,7 +469,9 @@ function stir() {
   document.body.classList.remove('quiet')
   clearTimeout(quiet)
   quiet = window.setTimeout(() => {
-    if (!document.querySelector('nav:hover, #close-up:hover, button:focus-visible')) document.body.classList.add('quiet')
+    if (document.querySelector('nav:hover, #close-up:hover, button:focus-visible')) return
+    document.body.classList.add('quiet')
+    reachFor(-1)
   }, 2200)
 }
 addEventListener('pointermove', stir)
@@ -438,6 +495,18 @@ function scrollBy(/** @type {number} */ amount) {
   wake()
 }
 
+/** The track under a point of the page, or -1. @param {number} x @param {number} y */
+function trackUnder(x, y) {
+  const c = state.chosen
+  return c?.list && c.opening && c.open > 0.9 && !state.then ? rowAt(c.list.layout, c.list.lengths, stage.onList(placed[0], x, y)) : -1
+}
+function reachFor(/** @type {number} */ row) {
+  const list = state.chosen?.list
+  if (!list || list.over === row) return
+  list.over = row
+  wake()
+}
+
 canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId)
   Object.assign(hand, { down: true, x: e.clientX, y: e.clientY, far: 0, at: performance.now() })
@@ -446,6 +515,7 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   if (!hand.down) {
     canvas.classList.toggle('over', !state.then && stage.pick(placed, e.clientX, e.clientY) >= 0)
+    reachFor(trackUnder(e.clientX, e.clientY))
     return
   }
   const dx = e.clientX - hand.x
@@ -454,6 +524,7 @@ canvas.addEventListener('pointermove', (e) => {
   Object.assign(hand, { x: e.clientX, y: e.clientY, at: performance.now(), far: hand.far + Math.hypot(dx, dy) })
   if (hand.far < 5) return
   canvas.classList.add('dragging')
+  reachFor(-1)
   const c = state.chosen
   if (c) {
     const k = 3.4 / canvas.clientHeight
@@ -475,7 +546,9 @@ canvas.addEventListener('pointerup', (e) => {
   const i = stage.pick(placed, e.clientX, e.clientY)
   if (i < 0) return
   const c = state.chosen
-  if (c?.opening && stage.onDisc(placed[0], e.clientX, e.clientY)) playOrPause()
+  const track = c?.list?.tracks[trackUnder(e.clientX, e.clientY)]
+  if (c && track) void player.play(c.album.id, track.id)
+  else if (c?.opening && stage.onDisc(placed[0], e.clientX, e.clientY)) playOrPause()
   else if (c) toggleLid()
   else choose(slots[i])
 })
@@ -544,12 +617,13 @@ new EventSource('/api/alive') // the server stops by itself when the last window
 // For tools/: put the page in a state, stop the clock, draw one picture.
 Object.assign(window, {
   cds: {
-    state, albums, frames, stage, skins, show, choose, leave, toggleLid, wake,
+    state, albums, frames, stage, skins, show, choose, leave, toggleLid, wake, bringClose,
     freeze(/** @type {boolean} */ on) {
       frozen = on
       if (!on) wake()
     },
     still(/** @type {Partial<typeof state>} */ change) {
+      if (change.view) putBack()
       Object.assign(state, change)
       if (change.view) settleView()
       controls()
@@ -561,7 +635,7 @@ Object.assign(window, {
       turnDiscs(dt)
       render()
     },
-    render, turn: turnDiscs, discOf, now, player,
+    placed: () => placed, render, step, turn: turnDiscs, discOf, now, player,
     ready: () => making === 0 && wanted.length > 0 && wanted.every((a) => skins.get(a.id)?.skin)
   }
 })

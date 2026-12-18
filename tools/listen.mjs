@@ -97,6 +97,17 @@ try {
   assert.ok(rest < 2.6, `the last track takes 1.8 s, not ${rest}`)
   step('next goes to the next track, and the state turns off when the album ends')
 
+  await page.evaluate(() => void /** @type {any} */ (window).cds.player.play('a', '1'))
+  await until(true)
+  const seen = [(await now()).trackId]
+  while ((await now()).playing) {
+    const { trackId } = await now()
+    if (trackId && trackId !== seen.at(-1)) seen.push(trackId)
+    await wait(30)
+  }
+  assert.deepEqual(seen, ['1', '2'])
+  step('from a chosen track it goes on to the end of the album, naming each one as it sounds')
+
   await page.evaluate(() => void /** @type {any} */ (window).cds.player.play('gap'))
   await until(true)
   await until(false)

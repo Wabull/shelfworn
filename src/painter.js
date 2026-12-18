@@ -1,6 +1,6 @@
 // A worker: turns a cover into the disc's print and the spine's label away from the page's own
 // thread, so a case coming into view never holds a frame back.
-import { blankCover, discPrint, spineLabel } from './art.js'
+import { blankCover, discPrint, spineLabel, trackList } from './art.js'
 
 /** @typedef {import('./art.js').Album} Album */
 
@@ -19,9 +19,14 @@ async function cover(album, size) {
 // Alpha apart from colour: the label's torn edge would darken otherwise.
 const still = (/** @type {OffscreenCanvas} */ c) => createImageBitmap(c, { premultiplyAlpha: 'none' })
 
-addEventListener('message', async (/** @type {MessageEvent<{ job: number, album: Album, least: number, most: number, label: boolean }>} */ { data }) => {
-  const { job, album, least, most, label } = data
+addEventListener('message', async (/** @type {MessageEvent<{ job: number, album: Album, least: number, most: number, label: boolean, titles?: string[] }>} */ { data }) => {
+  const { job, album, least, most, label, titles } = data
   const image = await cover(album, most).catch(() => blankCover(album))
+  if (titles) {
+    const { list, lengths, vivid } = trackList(image, album, titles)
+    const ink = await still(list)
+    return postMessage({ job, ink, lengths, vivid }, { transfer: [ink] })
+  }
   const print = await still(discPrint(image, album, Math.max(least, Math.min(most, image.width, image.height))))
   const spine = label ? await still(spineLabel(image, album)) : null
   postMessage({ job, print, spine }, { transfer: spine ? [print, spine] : [print] })
