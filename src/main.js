@@ -185,7 +185,7 @@ const state = {
   since: 0,
   scroll: 0,
   goal: 0,
-  /** On a surface, how far the hand has pulled it up or down, in rows. */
+  /** Where they lie in rows, how far the picture is below the row in focus, in rows. */
   side: 0,
   /** @type {Chosen | null} */
   chosen: null,
@@ -485,8 +485,9 @@ function arrange() {
   const before = Math.max(...seen.map((v) => v.reach[0]))
   const after = Math.max(...seen.map((v) => v.reach[1]))
   const fov = lensAt(mix)
-  const first = Math.ceil(state.scroll - before)
-  const last = Math.floor(state.scroll + after)
+  const rows = viewOf(state.view).rows ?? 0
+  const first = Math.ceil(state.scroll - before + Math.min(0, rows * state.side))
+  const last = Math.floor(state.scroll + after + Math.max(0, rows * state.side))
   // The ones nearest the focus are made first.
   const inReach = Array.from({ length: last - first + 1 }, (_, i) => first + i)
   const nearest = [...inReach].sort((a, b) => Math.abs(a - state.scroll) - Math.abs(b - state.scroll))
@@ -511,7 +512,7 @@ function arrange() {
 /** @param {boolean} [onlyDiscs] when nothing else moved since the last picture */
 function render(onlyDiscs = false) {
   arrange()
-  stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), fade: state.fade, close: state.chosen ? 1 : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), zoom }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
+  stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), fade: state.fade, close: state.chosen ? 1 : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
 }
 
 let before = 0
@@ -671,7 +672,11 @@ function goTo(at) {
   const ahead = albumAt(at - from, albums.length)
   const slot = from + (ahead > albums.length / 2 ? ahead - albums.length : ahead)
   if (state.chosen) choose(slot)
-  else state.goal = slot
+  else {
+    const { rows } = viewOf(state.view)
+    if (rows) changeRow(Math.round((slot - from) / rows)) // straight there, not along every row
+    state.goal = slot
+  }
 }
 
 function leave() {
@@ -783,6 +788,14 @@ stir()
 
 let settle = 0
 
+/** Where they lie in rows: the focus goes some rows down, and nothing moves in the picture. @param {number} by */
+function changeRow(by) {
+  const { rows = 0 } = viewOf(state.view)
+  state.side -= by
+  state.scroll += rows * by
+  state.goal += rows * by
+}
+
 function scrollBy(/** @type {number} */ amount) {
   state.goal += amount
   clearTimeout(settle)
@@ -840,8 +853,12 @@ canvas.addEventListener('pointermove', (e) => {
     zoom.y = zoom.toY
     nearSoon()
   } else {
-    const { pull } = viewOf(state.view)
-    scrollBy(dx * pull[0] + dy * pull[1])
+    const { pull, rows } = viewOf(state.view)
+    scrollBy(dx * pull[0] + (rows ? 0 : dy * pull[1]))
+    if (rows) {
+      state.side += dy * pull[1]
+      if (Math.abs(state.side) > 0.5) changeRow(Math.sign(state.side))
+    }
   }
   wake()
 })

@@ -343,7 +343,7 @@ export async function createStage(canvas, { taken, given } = {}) {
 
   /**
    * @param {Placed[]} cases
-   * @param {{ fov: number, fade: number, close: number, dim: number, zoom: Zoom }} view
+   * @param {{ fov: number, fade: number, close: number, dim: number, flat: number, zoom: Zoom }} view `flat`: how much the cases lie at their own depths on one plane, instead of around the viewer
    * @param {Placed[]} [turned] when nothing but these discs moved since the last picture, only they are drawn again
    */
   function draw(cases, view, turned) {
@@ -373,7 +373,8 @@ export async function createStage(canvas, { taken, given } = {}) {
     renderer.setClearColor(new Color(0, 0, 0), 1)
     renderer.clear()
     drawn = 0
-    const order = [...cases].sort((a, b) => b.position.lengthSq() - a.position.lengthSq())
+    const depth = (/** @type {Vector3} */ p) => (p.x * p.x + p.y * p.y) * (1 - view.flat) + p.z * p.z
+    const order = [...cases].sort((a, b) => depth(b.position) - depth(a.position))
     for (const c of order) {
       setMatrices(c)
       const rect = coverage(c.open > 0.01 ? SWEEP : BOX)

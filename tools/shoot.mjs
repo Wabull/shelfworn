@@ -12,6 +12,7 @@ import { openPage } from './browser.mjs'
 /** @type {Record<string, { view?: string, t?: number, scroll?: number, open?: number, yaw?: number, pitch?: number }>} */
 const MOMENTS = {
   skewed: { view: 'skewed' }, wave: { view: 'wave' }, shelf: { view: 'shelf' }, arc: { view: 'arc' }, crate: { view: 'crate' }, 'crate-moved': { view: 'crate', scroll: 0.5 }, 'crate-in': { view: 'crate', t: 0.3 },
+  floor: { view: 'floor' }, 'floor-moved': { view: 'floor', scroll: 0.5 }, 'floor-in': { view: 'floor', t: 0.2 },
   'skewed-in': { view: 'skewed', t: 0.28 }, 'wave-in': { view: 'wave', t: 0.36 }, 'shelf-in': { view: 'shelf', t: 0.28 }, 'arc-in': { view: 'arc', t: 0.28 },
   'wave-moved': { view: 'wave', scroll: -2.5 },
   close: { open: 0 }, opening: { open: 0.42 }, open: { open: 1 }, turned: { open: 1, yaw: -0.72, pitch: 0.62 }, edge: { open: 1, yaw: 1.5 }, back: { open: 1, yaw: 3.72, pitch: 0.12 }, 'back-flat': { open: 1, yaw: 2.9, pitch: 0.05 }

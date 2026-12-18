@@ -34,14 +34,14 @@ try {
   await page.waitForFunction(() => /** @type {any} */ (window).cds.ready(), { timeout: 30000 })
   await wait(1500)
 
-  for (const view of ['wave', 'shelf', 'arc', 'skewed']) {
+  for (const view of ['wave', 'shelf', 'arc', 'crate', 'floor', 'skewed']) {
     await page.click(`[data-view=${view}]`)
     await wait(260)
     await picture(`to-${view}`)
     await wait(1100)
     assert.equal((await look()).view, view)
   }
-  step('the four buttons change the view')
+  step('the buttons change the view')
   await page.keyboard.press('3')
   await wait(200)
   await page.keyboard.press('2')
@@ -217,6 +217,20 @@ try {
   const after = await disc()
   assert.ok((after.spin - before.spin + 2 * Math.PI) % (2 * Math.PI) < 1.4 && after.whirl > 1, 'coming close does not start the disc again')
   step('the disc goes on turning as the case comes close')
+
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('6')
+  await wait(1800)
+  const { goal } = await look()
+  await page.mouse.move(width / 2, height * 0.3)
+  await page.mouse.down()
+  await page.mouse.move(width / 2 + 360, height * 0.3 + 300, { steps: 12 })
+  await page.mouse.up()
+  await wait(1600)
+  s = await look()
+  assert.deepEqual([s.goal - goal, s.scroll - goal, await page.evaluate(() => /** @type {any} */ (window).cds.state.side)], [-8, -8, 0], 'the row above, and one to the left')
+  await picture('floor')
+  step('in Floor a drag goes both ways, and settles on a case')
 } finally {
   await close()
 }

@@ -27,7 +27,27 @@ test('a curve passes through its points and goes on past them', () => {
 test('every view settles in its place, and scrolling never jumps', () => {
   for (const view of VIEWS) {
     samePlace(poseAt(view, 0, 99), poseAt(view, 0), 1e-3, view)
-    for (let o = -5; o < 5; o += 0.01) samePlace(poseAt(view, o), poseAt(view, o + 0.01), 0.4, `${view} at ${o.toFixed(2)}`)
+    // Where they lie in rows, the end of one goes on at the other side: outside of the widest screen.
+    const outside = ({ position: p } = poseAt(view, 0)) => Math.abs(p.x) - 9 > -p.z * Math.tan((viewOf(view).fov * Math.PI) / 360) * (21 / 9)
+    for (let o = -5; o < 5; o += 0.01) {
+      const [a, b] = [poseAt(view, o), poseAt(view, o + 0.01)]
+      if (!outside(a) || !outside(b)) samePlace(a, b, 0.4, `${view} at ${o.toFixed(2)}`)
+    }
+  }
+})
+
+test('where cases lie in rows, the focus changes row without anything moving, and none goes through a neighbour', () => {
+  for (const view of ALL) {
+    if (!view.rows) continue
+    const at = (/** @type {number} */ o, /** @type {number} */ side, /** @type {number} */ slot = 12, chance = which.chance) => view.place(o, { chance, slot, side })
+    for (let o = -16.3; o < 17; o += 0.7) samePlace(at(o, 0.5), at(o - view.rows, -0.5), 1e-9, `${view.id} at ${o}`)
+    // Far from the focus, whatever their chances: either apart, or one above the other.
+    for (const o of [1, view.rows - 1, view.rows, view.rows + 1]) {
+      for (let slot = 0; slot < 10; slot++) {
+        const [a, b] = [at(2, 2, slot).position, at(2 + o, 2, slot + o).position]
+        assert.ok(Math.abs(a.z - b.z) > 1.25, `${view.id}: ${slot} and ${slot + o} at the same height`)
+      }
+    }
   }
 })
 
