@@ -497,6 +497,24 @@ export async function createStage(canvas, { taken, given } = {}) {
     return { x: ((corner.x + 1) / 2) * canvas.clientWidth, y: ((1 - corner.y) / 2) * canvas.clientHeight }
   }
 
+  /** The point of a case's own plane in the middle of the page: what is being looked at. Null when it is edge on. @param {Placed} c @returns {[number, number, number] | null} */
+  function lookedAt(c) {
+    setMatrices(c)
+    aim(canvas.clientWidth / 2, canvas.clientHeight / 2, caseMatrix)
+    if (Math.abs(ray.direction.z) < 0.05) return null
+    hit.copy(ray.origin).addScaledVector(ray.direction, (0.16 - ray.origin.z) / ray.direction.z)
+    const left = c.open > 0.5 ? OPEN_LID.min.x : BOX.min.x
+    return [Math.max(left, Math.min(BOX.max.x, hit.x)), Math.max(BOX.min.y, Math.min(BOX.max.y, hit.y)), 0.16]
+  }
+
+  /** Where a point of a case is in the picture without the zoom, from -1 to 1. @param {Placed} c @param {[number, number, number]} point */
+  function inPicture(c, point) {
+    setMatrices(c)
+    corner.set(...point).applyMatrix4(caseMatrix).project(camera)
+    const [z, x, y] = finish.uniforms.uZoom.value.toArray()
+    return { x: (corner.x - x) / z, y: (corner.y - y) / z }
+  }
+
   /**
    * The part of the picture some cases take, as it is without the zoom: left, bottom, right and top, from -1 to 1.
    * @param {Placed[]} cases @returns {[number, number, number, number]}
@@ -519,5 +537,5 @@ export async function createStage(canvas, { taken, given } = {}) {
     return [Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1)]
   }
 
-  return { draw, reshape, extent, onPage, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn }
+  return { draw, reshape, extent, onPage, lookedAt, inPicture, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn }
 }

@@ -344,6 +344,25 @@ function moveZoom(x, y, softly = false) {
 
 /** Of the view that has them, also while going to another. */
 const ROWS = Math.max(0, ...VIEWS.map((v) => v.rows ?? 0))
+/** Turned while it is close, a case turns about what is being looked at: that point of it stays in the middle. @type {[number, number, number] | null} */
+let pin = null
+function keepPin() {
+  const c = state.chosen
+  const turning = c && ((hand.down && !hand.moves) || c.dyaw !== 0 || c.dpitch !== 0)
+  if (!turning || zoom.toZ === 1 || zoom.z !== zoom.toZ || !placed[0]) pin = null
+}
+/** Before the case turns. */
+function pinHere() {
+  if (zoom.toZ > 1 && zoom.z === zoom.toZ && placed[0]) pin ??= stage.lookedAt(placed[0])
+}
+function followPin() {
+  if (!pin) return
+  const at = stage.inPicture(placed[0], pin)
+  const most = zoom.z - 1
+  zoom.x = zoom.toX = Math.max(-most, Math.min(most, -at.x * zoom.z))
+  zoom.y = zoom.toY = Math.max(-most, Math.min(most, -at.y * zoom.z))
+}
+
 const CLOSEST = 4.5
 const COARSE = 2.2 // screen pixels for each of the cover's
 /** How close some cases can come before the cover of any looks coarse. @param {Placed[]} cases */
@@ -466,6 +485,7 @@ function step(/** @type {number} */ dt) {
   }
   state.scroll = toward(state.scroll, state.goal, 9, dt)
   if (!hand.down) state.side = toward(state.side, 0, 9, dt)
+  keepPin()
   if (travel(dt)) moving = true
   if (stepMarks(dt)) moving = true
   if (stepZoom(dt)) moving = true
@@ -480,7 +500,7 @@ function step(/** @type {number} */ dt) {
     c.dyaw *= Math.exp(-3.2 * dt)
     c.dpitch *= Math.exp(-3.2 * dt)
     moving = true
-  }
+  } else if (!hand.down) c.dyaw = c.dpitch = 0
   c.pitch = Math.max(-1.35, Math.min(1.35, c.pitch))
   if (c.list && lightList(c.list, c.album.id, dt)) moving = true
   return moving
@@ -520,6 +540,7 @@ function arrange() {
       pivot: REST.open.x * o
     })
     slots.push(0)
+    followPin()
     return
   }
   const seen = VIEWS.filter(({ id: v }) => v === state.view || mix[v] !== 0 || trail.some((s) => s.mix[v] !== 0))
@@ -998,6 +1019,7 @@ canvas.addEventListener('pointermove', (e) => {
   reachFor(-1)
   if (c) {
     const k = 3.4 / canvas.clientHeight
+    pinHere()
     c.yaw += dx * k
     c.pitch += dy * k
     c.dyaw = c.dyaw * 0.6 + ((dx * k) / dt) * 0.4
@@ -1107,6 +1129,7 @@ const browse = (/** @type {1 | -1} */ by) => {
   else state.goal = Math.round(state.goal) + by
 }
 const turn = (/** @type {number} */ yaw, /** @type {number} */ pitch) => {
+  pinHere()
   if (state.chosen) Object.assign(state.chosen, yaw ? { dyaw: yaw } : { dpitch: pitch })
 }
 
