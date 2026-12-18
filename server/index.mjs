@@ -33,7 +33,7 @@ const app = await openCollection().then(
     console.error(error)
     return createServer((req, res) => {
       res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' })
-      res.end(`${WORDS[languageFor(req.headers['accept-language'])].no_library}\n\n${error.message}`, () => process.exit(1))
+      res.end(`${WORDS[languageFor(/\blanguage=(\w+)/.exec(req.headers.cookie ?? '')?.[1] ?? req.headers['accept-language'])].no_library}\n\n${error.message}`, () => process.exit(1))
     })
   }
 )

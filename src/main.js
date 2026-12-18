@@ -722,7 +722,11 @@ function speak(to) {
     return [dt, dd]
   }))
   for (const b of $('languages').children) b.setAttribute('aria-pressed', String(/** @type {HTMLElement} */ (b).lang === to))
+  $('note').textContent = said()
+  // For the server, which has a page of its own when the library cannot be read.
+  document.cookie = `language=${to}; max-age=31536000; samesite=strict`
   controls()
+  wake()
 }
 
 const help = /** @type {HTMLDialogElement} */ ($('help'))
@@ -769,7 +773,7 @@ function nextOrder() {
   state.scroll += moved
   state.goal += moved
   remember('order', by)
-  say(words[by], 1000)
+  say(() => words[by], 1000)
   wake()
 }
 
@@ -851,7 +855,7 @@ function goToGroup(by) {
   do slot += by
   while (!firstOf(slot))
   const says1 = says[albumAt(slot, albums.length)]
-  if (says1) say(groupName(says1), 1000)
+  if (says1) say(() => groupName(says1), 1000)
   goToSlot(slot)
 }
 
@@ -875,10 +879,13 @@ function toggleLid() {
 // --- Playing --------------------------------------------------------------------------
 
 let noteTimer = 0
-/** @param {string} text @param {number} [ms] shorter for what is no trouble */
+/** What was said last, in the language of now. */
+let said = () => ''
+/** @param {() => string} text @param {number} [ms] shorter for what is no trouble */
 function say(text, ms = 4200) {
+  said = text
   $('note').classList.toggle('word', ms < 4200)
-  $('note').textContent = text
+  $('note').textContent = said()
   $('note').classList.add('on')
   clearTimeout(noteTimer)
   noteTimer = window.setTimeout(() => $('note').classList.remove('on'), ms)
@@ -887,8 +894,8 @@ function say(text, ms = 4200) {
 const { output } = await (await fetch('/api/config')).json()
 const player = createPlayer(output, {
   trouble(what, about) {
-    const text = words[/** @type {keyof typeof words} */ (what)] ?? words.failed
-    say(about ? `${about}: ${text}` : text)
+    const text = () => words[/** @type {keyof typeof words} */ (what)] ?? words.failed
+    say(() => (about ? `${about}: ${text()}` : text()))
   },
   heard(level) {
     if (level) sound.level = level
