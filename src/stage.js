@@ -488,5 +488,27 @@ export async function createStage(canvas, { taken, given } = {}) {
     return { x, y, size: size / scale }
   }
 
-  return { draw, reshape, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn }
+  /**
+   * The part of the picture some cases take, as it is without the zoom: left, bottom, right and top, from -1 to 1.
+   * @param {Placed[]} cases @returns {[number, number, number, number]}
+   */
+  function extent(cases) {
+    let [x0, y0, x1, y1] = [1, 1, -1, -1]
+    const [z, x, y] = finish.uniforms.uZoom.value.toArray()
+    for (const c of cases) {
+      setMatrices(c)
+      for (const box of c.open > 0.5 ? [BOX, OPEN_LID] : [BOX]) {
+        for (let i = 0; i < 8; i++) {
+          corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(caseMatrix)
+          if (corner.z > -camera.near) continue
+          corner.project(camera)
+          const [px, py] = [(corner.x - x) / z, (corner.y - y) / z]
+          ;[x0, y0, x1, y1] = [Math.min(x0, px), Math.min(y0, py), Math.max(x1, px), Math.max(y1, py)]
+        }
+      }
+    }
+    return [Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1)]
+  }
+
+  return { draw, reshape, extent, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn }
 }

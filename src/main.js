@@ -198,7 +198,8 @@ let placed = []
 /** The place on the shelf of each one in `placed`. @type {number[]} */
 let slots = []
 const now = { playing: false, albumId: /** @type {string | null} */ (null), trackId: /** @type {string | null} */ (null) }
-const hand = { down: false, x: 0, y: 0, far: 0, at: 0, missed: 0 }
+/** `moves`: it carries the picture, and not what is in it, until it lets go. */
+const hand = { down: false, moves: false, x: 0, y: 0, far: 0, at: 0, missed: 0 }
 /** Whether the last thing used was the keyboard, and how much what it is on stands out. */
 const keyboard = { used: false, glow: 0 }
 /** The marks round the disc: each shows until a moment, and then goes by itself. */
@@ -309,11 +310,29 @@ function stepZoom(dt) {
   return true
 }
 
-/** The picture never shows what is outside of it. */
+/** The picture never shows what is outside of it, and there is always some case in its middle. */
 function holdZoom() {
   const most = zoom.toZ - 1
-  zoom.toX = Math.max(-most, Math.min(most, zoom.toX))
-  zoom.toY = Math.max(-most, Math.min(most, zoom.toY))
+  const [x0, y0, x1, y1] = stage.extent(placed)
+  const within = (/** @type {number} */ v, /** @type {number} */ from, /** @type {number} */ to) =>
+    Math.max(-most, -Math.max(0, to) * zoom.toZ, Math.min(most, -Math.min(0, from) * zoom.toZ, v))
+  zoom.toX = within(zoom.toX, x0, x1)
+  zoom.toY = within(zoom.toY, y0, y1)
+}
+
+/** Moves the closer picture, in half pictures. @param {number} x @param {number} y @param {boolean} [softly] instead of with the hand */
+function moveZoom(x, y, softly = false) {
+  if (zoom.toZ === 1) return
+  const { toX, toY } = zoom
+  zoom.toX += x
+  zoom.toY += y
+  holdZoom()
+  if (!softly) {
+    zoom.x += zoom.toX - toX
+    zoom.y += zoom.toY - toY
+  }
+  nearSoon()
+  wake()
 }
 
 const CLOSEST = 4.5
@@ -819,13 +838,14 @@ function reachFor(/** @type {number} */ row) {
 }
 
 canvas.addEventListener('pointerdown', (e) => {
+  if (e.button > 1) return
   canvas.setPointerCapture(e.pointerId)
-  Object.assign(hand, { down: true, x: e.clientX, y: e.clientY, far: 0, at: performance.now() })
+  Object.assign(hand, { down: true, moves: e.ctrlKey || e.button === 1, x: e.clientX, y: e.clientY, far: 0, at: performance.now() })
   if (state.chosen) state.chosen.dyaw = state.chosen.dpitch = 0
 })
 canvas.addEventListener('pointermove', (e) => {
   if (!hand.down) {
-    canvas.classList.toggle('over', !state.then && stage.pick(placed, e.clientX, e.clientY) >= 0)
+    canvas.classList.toggle('over', !state.then && !e.ctrlKey && stage.pick(placed, e.clientX, e.clientY) >= 0)
     reachFor(trackUnder(e.clientX, e.clientY))
     return
   }
@@ -833,25 +853,20 @@ canvas.addEventListener('pointermove', (e) => {
   const dy = e.clientY - hand.y
   const dt = Math.max(0.004, (performance.now() - hand.at) / 1000)
   Object.assign(hand, { x: e.clientX, y: e.clientY, at: performance.now(), far: hand.far + Math.hypot(dx, dy) })
+  const c = state.chosen
+  if (hand.moves || (!c && zoom.toZ > 1)) {
+    canvas.classList.toggle('dragging', zoom.toZ > 1)
+    return moveZoom((2 * dx) / canvas.clientWidth, (-2 * dy) / canvas.clientHeight)
+  }
   if (hand.far < 5) return
   canvas.classList.add('dragging')
   reachFor(-1)
-  const c = state.chosen
   if (c) {
     const k = 3.4 / canvas.clientHeight
     c.yaw += dx * k
     c.pitch += dy * k
     c.dyaw = c.dyaw * 0.6 + ((dx * k) / dt) * 0.4
     c.dpitch = c.dpitch * 0.6 + ((dy * k) / dt) * 0.4
-  } else if (zoom.toZ > 1) {
-    // The picture goes with the hand, not after it.
-    const [mx, my] = [(2 * dx) / canvas.clientWidth, (-2 * dy) / canvas.clientHeight]
-    zoom.toX += mx
-    zoom.toY += my
-    holdZoom()
-    zoom.x = zoom.toX
-    zoom.y = zoom.toY
-    nearSoon()
   } else {
     const { pull, rows } = viewOf(state.view)
     scrollBy(dx * pull[0] + (rows ? 0 : dy * pull[1]))
@@ -863,7 +878,7 @@ canvas.addEventListener('pointermove', (e) => {
   wake()
 })
 canvas.addEventListener('pointerup', (e) => {
-  const clicked = hand.down && hand.far < 5
+  const clicked = hand.down && !hand.moves && hand.far < 5
   hand.down = false
   canvas.classList.remove('dragging')
   // A hand that stopped before letting go does not throw the case.
@@ -896,9 +911,28 @@ addEventListener('wheel', (e) => {
   // Fingers send many small steps; a wheel, few and large.
   zoomBy(Math.exp(-d * (Math.abs(d) < 40 ? 0.01 : 0.0024)), (e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2)
 }, { passive: false })
+// With Ctrl the hand is for the picture, also before it moves.
+for (const what of /** @type {const} */ (['keydown', 'keyup'])) {
+  addEventListener(what, (e) => {
+    if (e.key === 'Control') canvas.classList.remove('over')
+  })
+}
+canvas.addEventListener('mousedown', (e) => {
+  if (e.button === 1) e.preventDefault() // the browser would start scrolling by itself
+})
+
+/** Two fingers or a wheel? A wheel turns by whole notches, of 120; fingers start with less. What a movement began as, it stays. */
+const roll = { at: -Infinity, fingers: false }
+function byFingers(/** @type {WheelEvent} */ e) {
+  if (e.timeStamp - roll.at > 250) roll.fingers = false
+  roll.at = e.timeStamp
+  const notches = /** @type {WheelEvent & { wheelDeltaY: number }} */ (e).wheelDeltaY / 120
+  return (roll.fingers ||= e.deltaMode === 0 && (e.deltaX !== 0 || !Number.isInteger(notches)))
+}
 canvas.addEventListener('wheel', (e) => {
   if (e.ctrlKey) return
   e.preventDefault()
+  if (byFingers(e) && zoom.toZ > 1) return moveZoom((-2 * e.deltaX) / canvas.clientWidth, (2 * e.deltaY) / canvas.clientHeight)
   const d = (Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * (e.deltaMode ? 30 : 1)
   if (!state.chosen) return scrollBy(Math.max(-3, Math.min(3, d * 0.0085)))
   if (state.chosen.opening) return setVolume(sound.level - d * 0.0004)
@@ -955,6 +989,10 @@ const KEY = {
   'Shift ArrowRight': { act: () => turn(2.2, 0), held: true },
   'Shift ArrowUp': { act: () => turn(0, -1.6), held: true },
   'Shift ArrowDown': { act: () => turn(0, 1.6), held: true },
+  'Ctrl ArrowLeft': { act: () => moveZoom(0.3, 0, true), held: true },
+  'Ctrl ArrowRight': { act: () => moveZoom(-0.3, 0, true), held: true },
+  'Ctrl ArrowUp': { act: () => moveZoom(0, -0.3, true), held: true },
+  'Ctrl ArrowDown': { act: () => moveZoom(0, 0.3, true), held: true },
   Enter: { act: enter },
   Escape: { act: () => (zoom.toZ > 1 ? zoomOut() : leave()) },
   '+': { act: () => zoomKey(1.25), held: true },
@@ -986,6 +1024,11 @@ addEventListener('keydown', (e) => {
   if (e.ctrlKey && !e.altKey && ['+', '=', '-', '0'].includes(e.key)) {
     e.preventDefault()
     KEY[e.key].act()
+    return
+  }
+  if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.startsWith('Arrow')) {
+    e.preventDefault()
+    KEY[`Ctrl ${e.key}`].act()
     return
   }
   // AltGr says Ctrl and Alt too, and some keyboards need it to write these signs.
