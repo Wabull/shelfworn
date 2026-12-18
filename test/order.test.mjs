@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { groups, ordered, ORDERS, sought } from '../src/order.js'
+import { createRows } from '../src/rows.js'
+
+const disc = (/** @type {string} */ id, artist = 'x', title = 'x', /** @type {number | null} */ year = 2000) => ({ id, artist, title, year })
+const ids = (/** @type {{ id: string }[]} */ list) => list.map((a) => a.id).join('')
+
+test('articles, accents and signs do not change where a name is', () => {
+  assert.deepEqual(['The Árbol', 'Los Nombres', 'Élan', '¿Qué?', 'A', 'L’Été', '...', 'Another', 'Lasting'].map(sought), ['Arbol', 'Nombres', 'Elan', 'Que?', 'A', 'Ete', '...', 'Another', 'Lasting'])
+  assert.equal(ids(ordered([disc('c', 'The Cedar'), disc('b', 'Ébano'), disc('a', 'Álamo'), disc('d', 'El Duraznero')], 'artist')), 'acdb')
+})
+
+test('each order has its ties settled, whatever the order they come in', () => {
+  const all = [disc('a', 'B', 'Two', 1990), disc('b', 'B', 'One', 1990), disc('c', 'A', 'Two', 1990), disc('d', 'A', 'Two', null), disc('e', 'A', 'Two', 1990), disc('f', 'A', 'Disc 10', 1980), disc('g', 'A', 'Disc 2', 1980)]
+  const right = { artist: 'gfcedba', album: 'gfbceda', year: 'gfcebad' }
+  for (const by of ORDERS) for (const list of [all, [...all].reverse()]) assert.equal(ids(ordered(list, by)), right[by], by)
+})
+
+test('the first disc of each group says its letter, its year or its decade', () => {
+  const row = ordered([disc('1', '10 Trees'), disc('a', 'Ánima'), disc('b', 'The Ant'), disc('c', 'Cork'), disc('z', '森')], 'artist')
+  assert.deepEqual(groups(row, 'artist'), [null, { letter: 'A' }, null, { letter: 'C' }, { letter: '#' }])
+  const years = (/** @type {(number | null)[]} */ list) => groups(list.map((y, i) => disc(String(i), 'x', 'x', y)), 'year').map((g) => g && 'year' in g && g.year)
+  assert.deepEqual(years([1990, 1990, 1994, null]), [1990, null, 1994, null])
+  assert.deepEqual(years(Array.from({ length: 14 }, (_, i) => 1985 + i)).filter(Boolean), [1980, 1990])
+  assert.deepEqual(groups([disc('a', 'A'), disc('b', 'A')], 'artist'), [{ letter: 'A' }, null])
+})
+
+test('changing the order moves no disc at once, also half way and after scrolling', () => {
+  const albums = Array.from({ length: 23 }, (_, i) => disc(String.fromCharCode(97 + i), `Artist ${(i * 7) % 11}`, `Title ${(i * 5) % 23}`, 1960 + ((i * 13) % 40)))
+  const rows = createRows(albums, 'artist')
+  let scroll = 0
+  const offsets = () => rows.inReach(scroll, 60, 60).map(({ at }) => at.reduce((sum, l) => sum + l.o * l.share, 0)).filter((o) => Math.abs(o) < 20).sort((a, b) => a - b)
+  let k = 0
+  for (const slot of [0, 3, -5, 40, 2, 7]) {
+    const held = rows.album(slot)
+    const was = offsets()
+    const moved = rows.change(ORDERS[++k % 3], slot)
+    scroll += moved
+    assert.equal(rows.album(slot + moved), held, 'the disc that stays')
+    const now = offsets()
+    assert.equal(now.length, was.length)
+    now.forEach((o, i) => assert.ok(Math.abs(o - was[i]) < 1e-9, `${o} and ${was[i]}`))
+    for (let f = 0; f < 1 + ((k * 5) % 9); f++) {
+      rows.step(1 / 60)
+      scroll += 0.05
+      assert.ok(Math.abs(Object.values(rows.shares()).reduce((a, b) => a + b, 0) - 1) < 1e-9)
+    }
+  }
+  while (rows.step(1 / 60));
+  rows.settle()
+  const rest = rows.inReach(scroll, 5, 5)
+  assert.ok(rest.every(({ album, slot, at }) => at.length === 1 && Math.abs(at[0].o - (slot - scroll)) < 1e-9 && rows.album(slot) === album))
+})

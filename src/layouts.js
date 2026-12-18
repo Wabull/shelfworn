@@ -53,7 +53,8 @@ export function poseBetween(mix, o, t, fov, which) {
   for (const view of VIEWS) {
     const part = mix[view.id]
     if (part === 0) continue
-    const pose = poseAt(view, o, t, which)
+    // Out of the picture it waits just outside, so it comes back from near.
+    const pose = poseAt(view, Math.max(-view.reach[0] - 1.5, Math.min(view.reach[1] + 1.5, o)), t, which)
     pose.position.z += standBack(view.fov)
     position.addScaledVector(pose.position, part)
     // No view turns a case past its back, so w > 0 always names the same one of the two quaternions.
@@ -66,6 +67,31 @@ export function poseBetween(mix, o, t, fov, which) {
     shared -= part * part
   }
   position.z -= 12 * Math.max(0, shared) // they give each other room on the way
+  return { position, quaternion: new Quaternion(sum.x, sum.y, sum.z, sum.w).normalize() }
+}
+
+/**
+ * The pose of a case on its way between places of the row. They cross each other at different depths.
+ * @param {{ share: number, pose: () => Pose }[]} places @param {number} chance from 0 to 1, its own
+ * @returns {Pose}
+ */
+export function poseAmong(places, chance) {
+  const real = places.filter((p) => p.share !== 0)
+  if (real.length === 1) return real[0].pose()
+  const position = new Vector3()
+  const sum = { x: 0, y: 0, z: 0, w: 0 }
+  let shared = 1
+  for (const { share, pose } of real) {
+    const { position: p, quaternion: q } = pose()
+    position.addScaledVector(p, share)
+    const k = q.w < 0 ? -share : share
+    sum.x += q.x * k
+    sum.y += q.y * k
+    sum.z += q.z * k
+    sum.w += q.w * k
+    shared -= share * share
+  }
+  position.z -= Math.max(0, shared) * (6 + 26 * chance)
   return { position, quaternion: new Quaternion(sum.x, sum.y, sum.z, sum.w).normalize() }
 }
 

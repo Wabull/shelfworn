@@ -152,6 +152,45 @@ try {
   await until((s) => front(s.goal) === 0, 'the first one')
   step('Home and End go to the first disc and the last')
 
+  const order = () => page.evaluate(() => {
+    const { rows, state, now } = /** @type {any} */ (window).cds
+    const note = /** @type {HTMLElement} */ (document.getElementById('note'))
+    return { by: rows.by(), sounding: rows.placeOf(now.albumId) - rows.placeOf(rows.album(Math.round(state.goal)).id), kept: localStorage.getItem('order'), word: note.classList.contains('on') ? note.textContent : '', guides: document.querySelectorAll('#guides .on').length }
+  })
+  const first = await order()
+  assert.equal(first.guides, 0, 'no letters until they are asked for')
+  for (const [by, word] of [['album', 'Álbum'], ['year', 'Año'], ['artist', 'Artista']]) {
+    await press('s')
+    assert.deepEqual(await order(), { ...first, by, kept: by, word })
+    await wait(250)
+  }
+  await wait(1100)
+  assert.equal((await order()).word, '', 'the word goes by itself')
+  step('S goes through the orders, says which and keeps the disc that sounds where it is')
+  await press('3')
+  await press('h')
+  await wait(values.sharp ? 4000 : 1600)
+  assert.ok((await order()).guides > 0, 'letters')
+  await picture('guides')
+  const groupAt = () => page.evaluate(() => {
+    const { rows, state, guides, albums } = /** @type {any} */ (window).cds
+    const n = albums.length
+    return { slot: state.goal, first: Boolean(guides.says[((state.goal % n) + n) % n]), word: document.getElementById('note')?.textContent, artist: rows.album(state.goal).artist }
+  })
+  const here = (await groupAt()).slot
+  await press('PageDown')
+  const [one] = [await groupAt()]
+  await press('PageDown')
+  const two = await groupAt()
+  await press('PageUp')
+  assert.ok(one.first && two.first && one.slot > here && two.slot > one.slot && one.word !== two.word, JSON.stringify([here, one, two]))
+  assert.deepEqual(await groupAt(), one)
+  step('Page Down goes to the next letter, and Page Up to the one before')
+  await press('h')
+  await wait(400)
+  assert.equal((await order()).guides, 0)
+  step('H shows the letters, and hides them')
+
   const views = await page.$$eval('#views button', (all) => all.map((b) => /** @type {HTMLElement} */ (b).dataset.view ?? ''))
   for (const [i, view] of views.entries()) {
     await press(String(i + 1))

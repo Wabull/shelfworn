@@ -488,6 +488,15 @@ export async function createStage(canvas, { taken, given } = {}) {
     return { x, y, size: size / scale }
   }
 
+  /** Where a point of a case is on the page, or null behind the eye. @param {Placed} c @param {[number, number, number]} point */
+  function onPage(c, point) {
+    setMatrices(c)
+    corner.set(...point).applyMatrix4(caseMatrix)
+    if (corner.z > -camera.near) return null
+    corner.project(camera)
+    return { x: ((corner.x + 1) / 2) * canvas.clientWidth, y: ((1 - corner.y) / 2) * canvas.clientHeight }
+  }
+
   /**
    * The part of the picture some cases take, as it is without the zoom: left, bottom, right and top, from -1 to 1.
    * @param {Placed[]} cases @returns {[number, number, number, number]}
@@ -510,5 +519,5 @@ export async function createStage(canvas, { taken, given } = {}) {
     return [Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1)]
   }
 
-  return { draw, reshape, extent, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn }
+  return { draw, reshape, extent, onPage, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn }
 }

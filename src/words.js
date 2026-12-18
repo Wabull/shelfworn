@@ -14,6 +14,10 @@ const en = {
   arc: 'Arc',
   crate: 'Crate',
   floor: 'Floor',
+  artist: 'Artist',
+  album: 'Album',
+  year: 'Year',
+  no_year: 'No year',
   back: 'Back',
   play: 'Play',
   pause: 'Pause',
@@ -31,6 +35,9 @@ const en = {
   help_tracks: 'Lid open: choose a track, Enter plays it',
   help_turn: 'Turn the case',
   help_views: 'Views',
+  help_order: 'Order: artist, album or year',
+  help_groups: 'Previous or next letter, or years',
+  help_guides: 'Show or hide letters and years; a click goes there',
   help_zoom: 'Zoom in or out',
   help_move: 'Zoomed in: move the picture, as with Ctrl and drag',
   help_reset: 'Normal size',
@@ -62,6 +69,10 @@ const es = {
   arc: 'Arco',
   crate: 'Batea',
   floor: 'Piso',
+  artist: 'Artista',
+  album: 'Álbum',
+  year: 'Año',
+  no_year: 'Sin año',
   back: 'Volver',
   play: 'Reproducir',
   pause: 'Pausar',
@@ -79,6 +90,9 @@ const es = {
   help_tracks: 'Con la tapa abierta: elegir un tema, Enter lo pone',
   help_turn: 'Girar la caja',
   help_views: 'Vistas',
+  help_order: 'Orden: artista, álbum o año',
+  help_groups: 'Letra o años anteriores, o siguientes',
+  help_guides: 'Mostrar u ocultar letras y años; un clic lleva ahí',
   help_zoom: 'Acercar o alejar la imagen',
   help_move: 'Con zoom: mover la imagen, como con Ctrl y arrastrar',
   help_reset: 'Tamaño normal',
@@ -107,6 +121,9 @@ export const LANGUAGES = { en: 'English', es: 'Español' }
 /** The language for someone whose browser asks for `wanted`. @param {string | null | undefined} wanted @returns {Language} */
 export const languageFor = (wanted) => (/^es\b/i.test(wanted ?? '') ? 'es' : 'en')
 
+/** A decade's name, from its first year. @param {Language} language @param {number} year */
+export const decadeIn = (language, year) => (language === 'en' ? `${year}s` : `Años ${year < 2000 ? year % 100 || year : year}`)
+
 /** The keys, as the help shows them. The same in every language. @type {[string[], keyof typeof en][]} */
 export const KEYS = [
   [['←', '→'], 'help_browse'],
@@ -121,6 +138,9 @@ export const KEYS = [
   [['Tab'], 'help_tracks'],
   [['Shift ← → ↑ ↓'], 'help_turn'],
   [VIEWS.map((_, i) => String(i + 1)), 'help_views'],
+  [['S'], 'help_order'],
+  [['PgUp', 'PgDn'], 'help_groups'],
+  [['H'], 'help_guides'],
   [['+', '−'], 'help_zoom'],
   [['Ctrl ← → ↑ ↓'], 'help_move'],
   [['0'], 'help_reset'],

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { Vector3 } from 'three'
 import { albumAt, lensAt, only, poseAt as poseOf, poseBetween as between, viewOf } from '../src/layouts.js'
 import { VIEWS as ALL } from '../src/views/index.js'
 import { along } from '../src/views/pose.js'
@@ -47,6 +48,20 @@ test('where cases lie in rows, the focus changes row without anything moving, an
         const [a, b] = [at(2, 2, slot).position, at(2 + o, 2, slot + o).position]
         assert.ok(Math.abs(a.z - b.z) > 1.25, `${view.id}: ${slot} and ${slot + o} at the same height`)
       }
+    }
+  }
+})
+
+test('past the reach of each view nothing can be seen, so nothing appears or goes at once', () => {
+  for (const view of ALL) {
+    const top = Math.tan((view.fov * Math.PI) / 360)
+    for (let o = -19; o <= 19; o++) {
+      if (o >= -view.reach[0] - 0.5 && o <= view.reach[1] + 0.5) continue
+      const { position, quaternion } = view.place(o, { chance: [0.5, 0.5, 0.5], slot: 0, side: 0 })
+      const corners = [-7.1, 7.1].flatMap((x) => [-6.25, 6.25].flatMap((y) => [-0.63, 0.63].map((z) => new Vector3(x, y, z).applyQuaternion(quaternion).add(position))))
+      assert.ok(corners.every((c) => c.z < -4), `${view.id} at ${o} is behind the eye`)
+      const [x, y] = [corners.map((c) => c.x / -c.z / top / (16 / 9)), corners.map((c) => c.y / -c.z / top)]
+      assert.ok(Math.min(...x) > 0.98 || Math.max(...x) < -0.98 || Math.min(...y) > 0.98 || Math.max(...y) < -0.98, `${view.id} at ${o} can be seen`)
     }
   }
 })

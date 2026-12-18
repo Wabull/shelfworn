@@ -22,7 +22,9 @@ const place = (o, { chance }) => {
   // Upright they lean back a little on the next one; flipped, each lies on top of the one before it.
   const under = Math.max(0, past - 1)
   const lean = -8 + 71 * fallen
-  const foot = new Vector3((chance[0] - 0.5) * 0.9 * loose, -TALL - 0.7 * fallen - 0.95 * under, 1.3 * fallen + 0.5 * under - APART * behind)
+  // Past the last one drawn there is nothing to see: they come down from over the picture.
+  const high = 24 * Math.max(0, behind - 10)
+  const foot = new Vector3((chance[0] - 0.5) * 0.9 * loose, high - TALL - 0.7 * fallen - 0.95 * under, 1.3 * fallen + 0.5 * under - APART * behind)
   const position = foot.add(new Vector3(0, TALL * Math.cos(lean * DEG), TALL * Math.sin(lean * DEG)))
   position.applyQuaternion(LOOK).add(new Vector3(0, -0.1, -32.5))
   return { position, quaternion: turn(lean, (chance[1] - 0.5) * 3 * loose, (chance[2] - 0.5) * 1.6 * loose).premultiply(LOOK) }
@@ -32,10 +34,11 @@ const place = (o, { chance }) => {
 export const crate = {
   id: 'crate',
   fov: 42.7,
-  reach: [4, 10],
+  reach: [7, 10],
   pull: [-0.003, 0.0052],
   out: [0, 2.4, 0],
   dim: 0.8,
+  guide: { at: [-7.7, 6, 0], left: 1, over: 0.5 },
   place,
   arrive(o, late, _t, which) {
     // They are lowered into the crate, the nearest first.

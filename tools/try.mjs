@@ -311,6 +311,26 @@ try {
   assert.deepEqual([s.goal - goal, s.scroll - goal, await page.evaluate(() => /** @type {any} */ (window).cds.state.side)], [-8, -8, 0], 'the row above, and one to the left')
   await picture('floor')
   step('in Floor a drag goes both ways, and settles on a case')
+  await page.click('[data-view=floor]')
+  await wait(200)
+  await picture('order')
+  assert.deepEqual([await page.evaluate(() => /** @type {any} */ (window).cds.rows.by()), (await look()).view], ['album', 'floor'])
+  step('a click on the view that is on changes the order')
+  await wait(1500)
+  await page.keyboard.press('h')
+  await page.click('[data-view=shelf]')
+  await wait(1800)
+  const guide = await page.evaluate(() => {
+    const { guides, state, rows } = /** @type {any} */ (window).cds
+    const g = [...guides.shown.values()].filter((g) => g.e.classList.contains('on') && g.slot !== state.goal)[0]
+    const { x, y, width, height } = g.e.getBoundingClientRect()
+    return { slot: g.slot, says: g.e.textContent, title: rows.album(g.slot).title, at: [x + width / 2, y + height / 2] }
+  })
+  await page.mouse.click(guide.at[0], guide.at[1])
+  await wait(1300)
+  assert.deepEqual([(await look()).scroll, (await look()).chosen], [guide.slot, null])
+  await picture('guides')
+  step('a click on a letter goes to its first disc')
 } finally {
   await close()
 }

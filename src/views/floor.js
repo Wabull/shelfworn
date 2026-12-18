@@ -12,8 +12,7 @@ const LEVELS = 5
 const FLAT = new Quaternion()
 
 /** @param {number} o @param {import('./pose.js').Which} which */
-const place = (o, { chance, slot, side }) => {
-  const row = Math.round(o / ROW)
+const place = (o, { chance, slot, side, row = Math.round(o / ROW) }) => {
   const x = o - ROW * row
   const y = row - side
   const held = focus(Math.hypot(x, y))
@@ -36,6 +35,7 @@ export const floor = {
   reach: [17, 17],
   pull: [-0.0027, -0.003],
   dim: 0.5,
+  guide: { at: [-6.9, 6.45, 0.6], left: 0, over: 1, or: [[-3, 6.45, 0.6], [1, 6.45, 0.6], [4.5, 6.45, 0.6], [-6.9, -7.6, 0.6], [-2, -7.6, 0.6], [3, -7.6, 0.6]] },
   rows: ROW,
   place,
   arrive(o, late, _t, which) {

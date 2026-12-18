@@ -1,14 +1,17 @@
 // The page: which view, which case is in focus, what the person's hand does, and playing the album.
 import { Euler, Quaternion, Vector3 } from 'three'
 import { seeded } from './art.js'
-import { albumAt, CLOSE_UP, lensAt, only, poseBetween, REST, share, viewOf } from './layouts.js'
+import { albumAt, CLOSE_UP, lensAt, only, poseAmong, poseBetween, REST, share, viewOf } from './layouts.js'
+import { groups, orderFor, ORDERS } from './order.js'
 import { createPlayer } from './players/player.js'
 import { createQuality, LEVELS } from './quality.js'
+import { createRows } from './rows.js'
+import { pull } from './spring.js'
 import { createStage, maskTexture, skinTexture } from './stage.js'
 import { listLayout, rowAt } from './tracklist.js'
 import { VIEWS } from './views/index.js'
-import { easeOut, ENTER } from './views/pose.js'
-import { KEYS, languageFor, LANGUAGES, WORDS } from './words.js'
+import { easeOut, ENTER, GUIDE } from './views/pose.js'
+import { decadeIn, KEYS, languageFor, LANGUAGES, WORDS } from './words.js'
 
 /** @typedef {import('./art.js').Album} Album */
 /** @typedef {import('./stage.js').Placed} Placed */
@@ -33,6 +36,7 @@ const KEEP = 72 // skins kept on the graphics card; the ones not seen for longes
 
 /** @type {Album[]} */
 const albums = await (await fetch(`/api/albums?n=${query.get('n') ?? 'all'}`)).json()
+const rows = createRows(albums, orderFor(remember('order')))
 /** Pictures since anything but a steady disc moved. */
 let calm = 0
 const quality = createQuality()
@@ -84,7 +88,7 @@ function nextToPaint() {
   const centre = Math.round(state.goal)
   for (let k = 0; k <= albums.length; k++) {
     for (const slot of [centre + k, centre - k]) {
-      const album = albums[albumAt(slot, albums.length)]
+      const album = rows.album(slot)
       if (!skins.has(album.id)) return album
     }
   }
@@ -216,15 +220,15 @@ const toward = (/** @type {number} */ a, /** @type {number} */ b, /** @type {num
 
 // Changing views: each view's share is a spring, so a change of mind half way bends the path
 // instead of starting it again. Cases further from the focus live a little in the past.
-const PULL_RATE = 6.2
 const LAG = 0.03 // seconds per place
 let mix = only(state.view)
 let mixSpeed = only()
 let clock = 0
-/** @type {{ at: number, mix: import('./layouts.js').Mix }[]} */
+/** @type {{ at: number, mix: import('./layouts.js').Mix, shares: import('./rows.js').Shares }[]} */
 let trail = []
 
 function settleView() {
+  rows.settle()
   mix = only(state.view)
   mixSpeed = only()
   trail = []
@@ -237,35 +241,38 @@ function travel(/** @type {number} */ dt) {
   let far = 0
   const next = { ...mix }
   for (const { id: v } of VIEWS) {
-    // A critically damped spring, solved exactly, so it does not depend on the frame rate.
-    const d = mix[v] - goal[v]
-    const b = mixSpeed[v] + PULL_RATE * d
-    const decay = Math.exp(-PULL_RATE * dt)
-    next[v] = goal[v] + (d + b * dt) * decay
-    mixSpeed[v] = (mixSpeed[v] - PULL_RATE * b * dt) * decay
+    ;[next[v], mixSpeed[v]] = pull(mix[v], mixSpeed[v], goal[v], dt)
     far = Math.max(far, Math.abs(next[v] - goal[v]), Math.abs(mixSpeed[v]))
   }
   if (far < 0.0006) {
     mix = goal
     mixSpeed = only()
   } else mix = next
-  if (far < 0.0006 && !trail.length) return false
-  trail.push({ at: clock, mix })
+  const sorting = rows.step(dt)
+  if (far < 0.0006 && !sorting && !trail.length) return false
+  trail.push({ at: clock, mix, shares: rows.shares() })
   while (trail.length && clock - trail[0].at > 0.5) trail.shift()
-  if (trail.every((s) => s.mix[state.view] === 1)) trail = []
+  if (trail.every((s) => s.mix[state.view] === 1 && s.shares[rows.newest()] === 1)) {
+    trail = []
+    rows.settle()
+  }
   return true
 }
 
-function mixFor(/** @type {number} */ o) {
+/** How it all was a moment ago, for a case that far from the focus. @param {number} o */
+function pastFor(o) {
   const at = clock - LAG * Math.min(12, Math.abs(o))
   let i = trail.length - 1
   while (i > 0 && trail[i].at > at) i--
   const a = trail[i]
   const b = trail[i + 1]
-  if (!a) return mix
-  if (!b || a.at >= at) return a.mix
+  if (!a) return { mix, shares: rows.shares() }
+  if (!b || a.at >= at) return a
   const k = (at - a.at) / (b.at - a.at)
-  return Object.fromEntries(VIEWS.map(({ id: v }) => [v, a.mix[v] + (b.mix[v] - a.mix[v]) * k]))
+  // What was not there yet had no share.
+  const between = (/** @type {Record<string, number>} */ p, /** @type {Record<string, number>} */ q) =>
+    Object.fromEntries(Object.keys(q).map((key) => [key, (p[key] ?? 0) + (q[key] - (p[key] ?? 0)) * k]))
+  return { mix: between(a.mix, b.mix), shares: between(a.shares, b.shares) }
 }
 
 /** Lights the line that sounds and the one under the hand, and lets go of the others. @param {List} list @param {string} albumId @param {number} dt */
@@ -335,6 +342,8 @@ function moveZoom(x, y, softly = false) {
   wake()
 }
 
+/** Of the view that has them, also while going to another. */
+const ROWS = Math.max(0, ...VIEWS.map((v) => v.rows ?? 0))
 const CLOSEST = 4.5
 const COARSE = 2.2 // screen pixels for each of the cover's
 /** How close some cases can come before the cover of any looks coarse. @param {Placed[]} cases */
@@ -477,6 +486,19 @@ function step(/** @type {number} */ dt) {
   return moving
 }
 
+/**
+ * The row each case is in, where they lie in rows, for as long as anything is on its way: at the end
+ * of a row it would go on at the other side of the next, in sight of everyone. By layer and place.
+ * @type {Map<string, number>}
+ */
+const held = new Map()
+function rowFor(/** @type {string} */ key, /** @type {number} */ o) {
+  if (!trail.length || !ROWS) return undefined
+  const row = held.get(key) ?? Math.round(Math.max(-18, Math.min(18, o)) / ROWS)
+  held.set(key, row)
+  return row
+}
+
 function arrange() {
   placed = []
   slots = []
@@ -501,24 +523,30 @@ function arrange() {
     return
   }
   const seen = VIEWS.filter(({ id: v }) => v === state.view || mix[v] !== 0 || trail.some((s) => s.mix[v] !== 0))
-  const before = Math.max(...seen.map((v) => v.reach[0]))
-  const after = Math.max(...seen.map((v) => v.reach[1]))
+  // While the order changes the reach is always the same, so no disc on its way is left out, or let in, half way.
+  const [before, after] = [0, 1].map((side) => Math.max(...(rows.changing() ? VIEWS : seen).map((v) => v.reach[side])))
   const fov = lensAt(mix)
-  const rows = viewOf(state.view).rows ?? 0
-  const first = Math.ceil(state.scroll - before + Math.min(0, rows * state.side))
-  const last = Math.floor(state.scroll + after + Math.max(0, rows * state.side))
+  if (!trail.length) held.clear()
+  const beside = (viewOf(state.view).rows ?? 0) * state.side
+  const reach = /** @type {[number, number]} */ ([before - Math.min(0, beside), after + Math.max(0, beside)])
+  const inReach = rows.inReach(state.scroll, ...reach)
   // The ones nearest the focus are made first.
-  const inReach = Array.from({ length: last - first + 1 }, (_, i) => first + i)
-  const nearest = [...inReach].sort((a, b) => Math.abs(a - state.scroll) - Math.abs(b - state.scroll))
-  wanted = [...new Set(nearest.map((slot) => albums[albumAt(slot, albums.length)]))]
+  const nearest = [...inReach].sort((a, b) => Math.abs(a.slot - state.scroll) - Math.abs(b.slot - state.scroll))
+  wanted = [...new Set(nearest.map(({ album }) => album))]
   void makeNext()
-  for (const slot of inReach) {
-    const { id } = albums[albumAt(slot, albums.length)]
-    const skin = skinOf(albums[albumAt(slot, albums.length)])
+  for (const { album, slot, at } of inReach) {
+    const { id } = album
+    const skin = skinOf(album)
     if (!skin) continue
-    const parts = mixFor(slot - state.scroll)
-    const which = { chance: chances.get(id) ?? [0.5, 0.5, 0.5], slot, side: state.side }
-    const pose = poseBetween(parts, slot - state.scroll, state.since, fov, which)
+    const { mix: parts, shares } = pastFor(at.reduce((sum, { o, share }) => sum + share * Math.min(12, Math.abs(o)), 0))
+    const chance = chances.get(id) ?? [0.5, 0.5, 0.5]
+    const pose = poseAmong(
+      at.map((l) => ({
+        share: shares[l.layer] ?? 0,
+        pose: () => poseBetween(parts, l.o, state.since, fov, { chance, slot: l.slot, side: state.side, row: rowFor(`${l.layer} ${l.slot}`, l.o) })
+      })),
+      chance[0]
+    )
     const { spin, out } = discOf(id)
     if (out) pose.position.add(new Vector3(...[0, 1, 2].map((axis) => out * share(parts, (v) => v.out?.[axis] ?? 0))))
     // In the views the volume shows on the disc that sounds, or else on the one in front.
@@ -532,6 +560,75 @@ function arrange() {
 function render(onlyDiscs = false) {
   arrange()
   stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), fade: state.fade, close: state.chosen ? 1 : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
+  if (!onlyDiscs) placeGuides()
+}
+
+const guides = { on: remember('guides') === 'on', by: /** @type {object | null} */ (null), says: /** @type {ReturnType<typeof groups>} */ ([]), /** By disc; `spot`: which of the view's points it is at; `slot`: the disc's place. @type {Map<string, { e: HTMLElement, spot: number, slot: number }>} */ shown: new Map() }
+
+function groupsNow() {
+  if (guides.by !== rows.row()) Object.assign(guides, { by: rows.row(), says: groups(rows.row(), rows.by()) })
+  return guides.says
+}
+/** @param {NonNullable<ReturnType<typeof groups>[number]>} says */
+const groupName = (says) => ('letter' in says ? says.letter : says.year === null ? words.no_year : says.decade ? decadeIn(language, says.year) : String(says.year))
+
+/** The letter or the year of each group, next to its first disc: only where it covers no disc, nor another text. */
+function placeGuides() {
+  /** @type {Set<string>} */
+  const used = new Set()
+  if (guides.on && !state.chosen && !state.then) {
+    const groupAt = groupsNow()
+    const at = /** @type {[number, number, number]} */ ([0, 1, 2].map((axis) => share(mix, (v) => (v.guide ?? GUIDE).at[axis])))
+    const [left, over] = [share(mix, (v) => (v.guide ?? GUIDE).left), share(mix, (v) => (v.guide ?? GUIDE).over)]
+    const others = mix[state.view] > 0.98 ? (viewOf(state.view).guide?.or ?? []) : []
+    /** @type {{ x: number, y: number, w: number, h: number }[]} */
+    const taken = []
+    const nearest = placed.map((p, i) => ({ p, i, slot: slots[i] })).filter(({ p }) => p.seen).sort((a, b) => Math.abs(a.slot - state.scroll) - Math.abs(b.slot - state.scroll))
+    for (const { p, i, slot } of nearest) {
+      const says = groupAt[albumAt(slot, albums.length)]
+      if (!says) continue
+      const key = `${p.album} ${Math.floor(slot / albums.length)}`
+      const guide = guides.shown.get(key) ?? { e: document.createElement('span'), spot: 0, slot }
+      const { e } = guide
+      if (!guides.shown.has(key)) {
+        guides.shown.set(key, guide)
+        $('guides').append(e)
+      }
+      const text = groupName(says)
+      guide.slot = slot
+      if (e.textContent !== text) e.textContent = text
+      const [w, h] = [e.offsetWidth, e.offsetHeight]
+      const spots = [at, ...others]
+      /** Where it would be at one of the points, and whether nothing else is there. @param {number} n */
+      const look = (n) => {
+        const spot = spots[n] && stage.onPage(p, spots[n])
+        if (!spot) return null
+        const box = { x: spot.x - w * left, y: spot.y - h * over, w, h }
+        const outside = box.x < 4 || box.y < 4 || box.x + w > canvas.clientWidth - 4 || box.y + h > canvas.clientHeight - 4
+        const covers = () => [[0, 0.25], [0.5, 0.25], [1, 0.25], [0, 0.75], [0.5, 0.75], [1, 0.75]].some(([right, down]) => {
+          const [x, y] = [box.x + w * right, box.y + h * down]
+          const under = stage.pick(placed, x, y)
+          return under >= 0 && under !== i && (others.length > 0 || stage.onDisc(placed[under], x, y))
+        })
+        return { box, free: !outside && taken.every((t) => t.x > box.x + w + 6 || box.x > t.x + t.w + 6 || t.y > box.y + h || box.y > t.y + t.h) && !covers() }
+      }
+      // It stays at the point it had for as long as there is room.
+      let there = look(guide.spot)
+      for (let n = 0; n < spots.length && !there?.free; n++) {
+        const other = look(n)
+        if (other?.free) [there, guide.spot] = [other, n]
+      }
+      if (there) e.style.transform = `translate(${there.box.x.toFixed(1)}px, ${there.box.y.toFixed(1)}px)`
+      if (there?.free) taken.push(there.box)
+      e.classList.toggle('on', Boolean(there?.free))
+      used.add(key)
+    }
+  }
+  for (const [key, { e }] of guides.shown) {
+    if (used.has(key)) continue
+    e.remove()
+    guides.shown.delete(key)
+  }
 }
 
 let before = 0
@@ -637,6 +734,20 @@ function show(/** @type {string} */ view) {
   wake()
 }
 
+/** The next order. The disc that sounds, if it is in sight, stays where it is; or else the one in front. */
+function nextOrder() {
+  if (state.then) return
+  const by = ORDERS[(ORDERS.indexOf(rows.by()) + 1) % ORDERS.length]
+  const sounding = state.chosen ? -1 : placed.findIndex((p) => p.seen && p.album === now.albumId)
+  const moved = rows.change(by, slots[sounding] ?? Math.round(state.goal))
+  if (state.chosen) rows.settle()
+  state.scroll += moved
+  state.goal += moved
+  remember('order', by)
+  say(words[by], 1000)
+  wake()
+}
+
 /** Brings one album's case close. @param {Album} album @param {Partial<Chosen>} [pose] */
 function bringClose(album, pose) {
   putBack()
@@ -677,25 +788,46 @@ function choose(/** @type {number} */ slot) {
   if (state.chosen) state.goal = slot // so the next arrow counts from there
   cut(() => {
     state.goal = state.scroll = slot
-    void bringClose(albums[albumAt(slot, albums.length)])
+    void bringClose(rows.album(slot))
   })
 }
 
 /** Goes to the album that sounds, wherever it is. */
-const goToSounding = () => goTo(albums.findIndex((a) => a.id === now.albumId))
+const goToSounding = () => goTo(rows.placeOf(now.albumId))
 
-/** Goes to one album, the short way round. @param {number} at its place in the collection */
+/** Goes to one album, the short way round. @param {number} at its place in the row */
 function goTo(at) {
-  if (at < 0 || state.then || state.chosen?.album === albums[at]) return
+  if (at < 0 || state.then || state.chosen?.album === rows.album(at)) return
   const from = Math.round(state.goal)
   const ahead = albumAt(at - from, albums.length)
   const slot = from + (ahead > albums.length / 2 ? ahead - albums.length : ahead)
-  if (state.chosen) choose(slot)
-  else {
-    const { rows } = viewOf(state.view)
-    if (rows) changeRow(Math.round((slot - from) / rows)) // straight there, not along every row
-    state.goal = slot
-  }
+  goToSlot(slot)
+}
+
+/** @param {number} slot */
+function goToSlot(slot) {
+  if (state.chosen) return choose(slot)
+  const { rows } = viewOf(state.view)
+  if (rows) changeRow(Math.round((slot - Math.round(state.goal)) / rows)) // straight there, not along every row
+  // A change of row moves the goal too, and the place asked for is still the same one.
+  state.goal = slot
+  wake()
+}
+
+/** To the first disc of the next group, or of the one before. @param {1 | -1} by */
+function goToGroup(by) {
+  if (state.then) return
+  const says = groupsNow()
+  const front = Math.round(state.goal)
+  const firstOf = (/** @type {number} */ slot) => Boolean(says[albumAt(slot, albums.length)])
+  let slot = front
+  // Back: first to where this group starts, and from there to the one before it.
+  if (by < 0) while (!firstOf(slot)) slot--
+  do slot += by
+  while (!firstOf(slot))
+  const says1 = says[albumAt(slot, albums.length)]
+  if (says1) say(groupName(says1), 1000)
+  goToSlot(slot)
 }
 
 function leave() {
@@ -718,11 +850,13 @@ function toggleLid() {
 // --- Playing --------------------------------------------------------------------------
 
 let noteTimer = 0
-function say(/** @type {string} */ text) {
+/** @param {string} text @param {number} [ms] shorter for what is no trouble */
+function say(text, ms = 4200) {
+  $('note').classList.toggle('word', ms < 4200)
   $('note').textContent = text
   $('note').classList.add('on')
   clearTimeout(noteTimer)
-  noteTimer = window.setTimeout(() => $('note').classList.remove('on'), 4200)
+  noteTimer = window.setTimeout(() => $('note').classList.remove('on'), ms)
 }
 
 const { output } = await (await fetch('/api/config')).json()
@@ -747,7 +881,7 @@ if (output !== 'aimp') player.volume(sound.level) // AIMP has its own
 
 /** With a case close up, its album; anywhere else whatever was sounding, or else the album in front. */
 function playOrPause() {
-  const albumId = state.chosen?.album.id ?? now.albumId ?? albums[albumAt(Math.round(state.goal), albums.length)].id
+  const albumId = state.chosen?.album.id ?? now.albumId ?? rows.album(Math.round(state.goal)).id
   if (albumId !== now.albumId) void player.play(albumId)
   else void (now.playing ? player.pause() : player.resume())
 }
@@ -811,6 +945,7 @@ let settle = 0
 function changeRow(by) {
   const { rows = 0 } = viewOf(state.view)
   state.side -= by
+  for (const [key, row] of held) held.set(key, row - by)
   state.scroll += rows * by
   state.goal += rows * by
 }
@@ -1008,7 +1143,16 @@ const KEY = {
   m: { act: () => setVolume(sound.level, !sound.muted) },
   Home: { act: () => goTo(0) },
   End: { act: () => goTo(albums.length - 1) },
+  PageUp: { act: () => goToGroup(-1), held: true },
+  PageDown: { act: () => goToGroup(1), held: true },
   l: { act: goToSounding },
+  s: { act: nextOrder },
+  h: {
+    act() {
+      guides.on = !guides.on
+      remember('guides', guides.on ? 'on' : 'off')
+    }
+  },
   f: { act: () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()) },
   '?': { act: () => help.showModal() },
   ...Object.fromEntries(VIEWS.map(({ id }, i) => [String(i + 1), { act: () => show(id) }]))
@@ -1041,7 +1185,7 @@ addEventListener('keydown', (e) => {
   if (!key && !tab) return
   e.preventDefault()
   if (e.repeat && !key?.held && !tab) return
-  if (['Enter', 'Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) && !e.shiftKey || tab) keyboard.used = true
+  if (['Enter', 'Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key) && !e.shiftKey || tab) keyboard.used = true
   if (tab) nextTrack(e.shiftKey ? -1 : 1)
   else key.act()
   wake()
@@ -1054,7 +1198,11 @@ addEventListener('click', (e) => {
 
 $('views').addEventListener('click', (e) => {
   const view = e.target instanceof HTMLElement ? e.target.dataset.view : undefined
-  if (view) show(view)
+  if (view === state.view) nextOrder()
+  else if (view) show(view)
+})
+$('guides').addEventListener('click', (e) => {
+  for (const guide of guides.shown.values()) if (guide.e === e.target) goToSlot(guide.slot)
 })
 $('back').addEventListener('click', leave)
 $('play').addEventListener('click', playOrPause)
@@ -1114,7 +1262,7 @@ Object.assign(window, {
       turnDiscs(dt)
       render()
     },
-    placed: () => placed, slots: () => slots, arrange, lens: () => lensAt(mix), mixAt: (/** @type {number} */ slot) => mixFor(slot - state.scroll), gauge, sound, keyboard, zoom, near, quality, fit, speak, render, step, turn: turnDiscs, discOf, now, player,
+    placed: () => placed, slots: () => slots, arrange, lens: () => lensAt(mix), rows, nextOrder, guides, mixAt: (/** @type {number} */ slot) => pastFor(slot - state.scroll).mix, gauge, sound, keyboard, zoom, near, quality, fit, speak, render, step, turn: turnDiscs, discOf, now, player,
     /** Every case in reach has its picture. */
     shown: () => wanted.length > 0 && wanted.every((a) => skins.get(a.id)?.skin),
     /** And so does every other there is room for. */

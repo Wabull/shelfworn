@@ -16,6 +16,7 @@ export const shelf = {
   pull: [-0.0048, 0],
   out: [0, 0.9, 0],
   spines: true,
+  guide: { at: [-7.1, 6.9, 0], left: 0.5, over: 1 },
   place,
   arrive(o, late) {
     const pose = place(o)

@@ -12,7 +12,8 @@ const WAVE = {
   spin: [-44, -28, -11, 5, 26, 46, 62, 76, 90]
 }
 const place = (/** @type {number} */ o) => ({
-  position: new Vector3(along(WAVE.x, -4, o), along(WAVE.y, -4, o), along(WAVE.z, -4, o)),
+  // Past the last one drawn the tail leaves the picture.
+  position: new Vector3(along(WAVE.x, -4, o), along(WAVE.y, -4, o) - 8 * Math.max(0, o - 9), along(WAVE.z, -4, o)),
   quaternion: turn(along(WAVE.pitch, -4, o), along(WAVE.yaw, -4, o), along(WAVE.spin, -4, o), 'YXZ')
 })
 

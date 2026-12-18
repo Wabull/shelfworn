@@ -18,11 +18,17 @@ const MOMENTS = {
   close: { open: 0 }, opening: { open: 0.42 }, open: { open: 1 }, turned: { open: 1, yaw: -0.72, pitch: 0.62 }, edge: { open: 1, yaw: 1.5 }, back: { open: 1, yaw: 3.72, pitch: 0.12 }, 'back-flat': { open: 1, yaw: 2.9, pitch: 0.05 }
 }
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { gpu: { type: 'boolean' }, size: { type: 'string', default: '1302x882' }, n: { type: 'string', default: '20' }, sharp: { type: 'string', default: '1.25' }, album: { type: 'string', default: '0' }, scale: { type: 'string', default: '2' }, playing: { type: 'string' }, track: { type: 'string', default: '1' }, as: { type: 'string' } } })
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { gpu: { type: 'boolean' }, size: { type: 'string', default: '1302x882' }, n: { type: 'string', default: '20' }, order: { type: 'string', default: 'artist' }, guides: { type: 'boolean' }, sharp: { type: 'string', default: '1.25' }, album: { type: 'string', default: '0' }, scale: { type: 'string', default: '2' }, playing: { type: 'string' }, track: { type: 'string', default: '1' }, as: { type: 'string' } } })
 const [width, height] = values.size.split('x').map(Number)
 await mkdir('shots', { recursive: true })
 const { page, close } = await openPage({ width, height, gpu: Boolean(values.gpu), scale: Number(values.scale), query: `n=${values.n}&sharp=${values.sharp}` })
 try {
+  await page.evaluate((order, guides) => {
+    const { cds } = /** @type {any} */ (window)
+    for (let i = 0; i < 3 && cds.rows.by() !== order; i++) cds.nextOrder()
+    document.getElementById('note')?.classList.remove('on')
+    cds.guides.on = guides
+  }, values.order, Boolean(values.guides))
   for (const name of positionals.length ? positionals : Object.keys(MOMENTS)) {
     const m = MOMENTS[name]
     if (!m) throw new Error(`Unknown moment ${name}; there are ${Object.keys(MOMENTS).join(', ')}`)
@@ -44,7 +50,7 @@ try {
       for (let k = 0; k < 120; k++) (cds.turn(0.05), !cds.state.chosen || cds.step(0.05))
     }, Number(values.playing), Number(values.track))
     await page.evaluate(() => (document.body.classList.remove('quiet'), /** @type {any} */ (window).cds.still({})))
-    await new Promise((resolve) => setTimeout(resolve, 280)) // the buttons' own fade
+    await new Promise((resolve) => setTimeout(resolve, values.guides ? 700 : 280)) // the fade of the buttons and the texts
     await page.screenshot({ path: `shots/${values.as ?? name}.png` })
     console.log(`shots/${values.as ?? name}.png`)
   }

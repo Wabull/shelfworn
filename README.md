@@ -30,6 +30,9 @@ El segundo comando crea `CDs 3D.lnk` en esta carpeta: un clic abre la ventana, y
 | Volumen, silenciar | rueda, con la tapa abierta | `↑` `↓`, `M` |
 | Acercar la imagen, volver a su tamaño | `Ctrl` y rueda, o pellizco | `+` `-`, `0` o `Esc` |
 | Mover la imagen acercada | `Ctrl` y arrastrar, el botón del medio o dos dedos; en las vistas, también arrastrar | `Ctrl` y las flechas |
+| Cambiar el orden: artista, álbum o año | clic en la vista que ya está activa | `S` |
+| Mostrar u ocultar letras y años | | `H` |
+| Ir a otra letra u otros años | clic en la letra o en el año | `Re Pág` `Av Pág` |
 | Ir al disco que suena | doble clic en el fondo | `L` |
 | Volver | botón | `Esc` |
 | Pantalla completa | | `F` |
