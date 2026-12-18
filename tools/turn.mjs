@@ -1,5 +1,6 @@
 // Which way the disc turns, read from the pictures: to the right seen from its label, as in a
-// real player, and so to the left seen from its back.
+// real player, and so to the left seen from its back. And how it ends: straight, when it is no
+// longer the one that plays; where it is, when it is only paused.
 //
 //   node tools/turn.mjs [--gpu]
 import assert from 'node:assert/strict'
@@ -48,6 +49,49 @@ try {
     console.log(`${side}: ${Math.abs(turned).toFixed(1)} degrees to the ${turned > 0 ? 'right' : 'left'}`)
     assert.ok(Math.abs(turned - (side === 'back' ? -11.5 : 11.5)) < 1.5, `${side}: turns the wrong way`)
   }
+
+  // Time is moved by hand here, so a minute of turning takes no time.
+  /** @param {string} where @param {'end' | 'change' | 'pause'} how @param {number} after seconds it plays first */
+  const stop = (where, how, after) => page.evaluate(async (where, how, after) => {
+    const { cds } = /** @type {any} */ (window)
+    const [album, other] = cds.albums
+    cds.still({ view: where === 'open' ? 'arc' : where, since: 99, scroll: 0, goal: 0 })
+    if (where === 'open') {
+      await cds.bringClose(album, { open: 1, opening: true })
+      cds.state.since = 99
+    }
+    cds.render()
+    Object.assign(cds.now, { playing: true, albumId: album.id })
+    for (let t = 0; t < after; t += 0.01) cds.turn(0.01)
+    /** @type {number[]} */
+    const path = []
+    let spin = cds.discOf(album.id).spin
+    if (how === 'pause') cds.now.playing = false
+    else Object.assign(cds.now, how === 'end' ? { playing: false, albumId: null } : { albumId: other.id })
+    for (let t = 0; t < 20; t += 0.01) {
+      cds.turn(0.01)
+      const next = cds.discOf(album.id).spin
+      path.push((((next - spin + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) - Math.PI)
+      spin = next
+    }
+    const off = Math.abs(((spin + Math.PI) % (2 * Math.PI)) - Math.PI)
+    Object.assign(cds.now, { playing: false, albumId: null })
+    for (let t = 0; t < 20; t += 0.01) cds.turn(0.01)
+    return { off: (off * 180) / Math.PI, back: Math.min(...path) * 100, jolt: Math.max(...path.slice(1).map((v, i) => Math.abs(v - path[i]))) * 100, turned: path.reduce((a, b) => a + b, 0), moves: path.findLastIndex((v) => v !== 0) / 100 }
+  }, where, how, after)
+  let wrong = 0
+  for (const where of ['skewed', 'wave', 'shelf', 'arc', 'open']) {
+    await page.evaluate((view) => /** @type {any} */ (window).cds.still({ view, since: 99, scroll: 0, goal: 0 }), where === 'open' ? 'arc' : where)
+    await page.waitForFunction(() => /** @type {any} */ (window).cds.ready(), { timeout: 60000 })
+    for (const how of /** @type {const} */ (['end', 'change', 'pause'])) {
+      const runs = []
+      for (const after of [2.3, 5.9, 7.1]) runs.push(await stop(where, how, after))
+      const good = runs.every((r) => r.back >= -1e-9 && r.jolt < 0.06 && (how === 'pause' ? r.turned < 1.3 && r.off > 5 : r.off < 0.01))
+      if (!good) wrong++
+      console.log(`${good ? 'ok ' : 'BAD'} ${where}, ${how}: ${runs.map((r) => `${r.off.toFixed(1)} degrees off after ${r.moves.toFixed(1)} s`).join('; ')}`)
+    }
+  }
+  assert.equal(wrong, 0, 'a disc that stopped playing is not straight')
 } finally {
   await close()
 }

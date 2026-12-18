@@ -6,7 +6,7 @@ import { findFrame, frameCutter, streamInfo } from '../flac.js'
 /**
  * What the reel has been given: `starts` is where each track begins on it, and from which of its samples; `sent`
  * and `played` count samples; `at` is the second of the first track that was asked for.
- * @typedef {{ albumId: string, tracks: Track[], first: number, at: number, starts: { at: number, index: number, from: number }[], sent: number, played: number, sounding: boolean, paused: boolean }} Tape
+ * @typedef {{ albumId: string, tracks: Track[], first: number, at: number, starts: { at: number, index: number, from: number, seconds: number }[], sent: number, played: number, sounding: boolean, paused: boolean }} Tape
  */
 
 const PIECE = 1 << 20 // bytes asked for at a time
@@ -31,7 +31,7 @@ export function directPlayer({ changed, trouble }) {
     waiting.clear()
   }
   /** Where the track that sounds starts on the tape, and which one it is. @param {Tape} t */
-  const current = (t) => t.starts.findLast((s) => s.at <= t.played) ?? { at: 0, index: t.first, from: 0 }
+  const current = (t) => t.starts.findLast((s) => s.at <= t.played) ?? { at: 0, index: t.first, from: 0, seconds: t.tracks[t.first].seconds }
   const tell = () => changed({ playing: Boolean(tape?.sounding && !tape.paused), albumId: tape?.albumId ?? null, trackId: tape ? tape.tracks[current(tape).index].id : null })
 
   /** An output that runs at the music's own rate, so nothing is resampled here. @param {number} rate */
@@ -123,7 +123,7 @@ export function directPlayer({ changed, trouble }) {
     const { node } = await outputAt(info.rate)
     await begin()
     if (mine !== session || !tape) return
-    tape.starts.push({ at: tape.sent, index, from: first })
+    tape.starts.push({ at: tape.sent, index, from: first, seconds: info.samples / info.rate })
     /** @type {unknown} */
     let broken = null
     const decoder = new AudioDecoder({
@@ -236,7 +236,7 @@ export function directPlayer({ changed, trouble }) {
       if (!tape) return null
       const now = current(tape)
       const began = tape.starts.length > 0 && out
-      return { at: began ? (now.from + tape.played - now.at) / began.context.sampleRate : tape.at, of: tape.tracks[now.index].seconds }
+      return { at: began ? (now.from + tape.played - now.at) / began.context.sampleRate : tape.at, of: now.seconds }
     },
     async seek(at) {
       if (tape) void run(tape.albumId, tape.tracks, current(tape).index, at, tape.paused)

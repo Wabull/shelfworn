@@ -228,28 +228,53 @@ function stepMarks(dt) {
 
 const WHIRL = 1.25 // radians a second: a turn every five, slow enough to read the art
 const PEEK = 0.9 // centimetres the case that sounds stands out of the shelf, where its disc is seen edge on
-/** The discs that turn or have turned: an album's disc keeps its place from one view to the next. @type {Map<string, { spin: number, whirl: number }>} */
+/**
+ * The discs that are not at rest. `left`: how far one that no longer plays has to go to be straight;
+ * `out`: how far its case stands out of the shelf, from 0 to 1.
+ * @type {Map<string, { spin: number, whirl: number, left: number | null, out: number }>}
+ */
 const discs = new Map()
-const discOf = (/** @type {string} */ id) => discs.get(id) ?? { spin: 0, whirl: 0 }
+const AT_REST = { spin: 0, whirl: 0, left: /** @type {number | null} */ (null), out: 0 }
+const discOf = (/** @type {string} */ id) => discs.get(id) ?? AT_REST
+const TURN = Math.PI * 2
+/** The speed at which a disc coming home slows down to nothing just as it gets there: the last third of a turn, in four seconds. */
+const homing = (/** @type {number} */ left) => WHIRL * (left / 1.8) ** (2 / 3)
 
 /**
- * The disc that sounds turns, and takes its time to start and to stop.
+ * The disc that plays turns, and takes its time to start and to stop. Paused it stays where it is;
+ * once another plays, or nothing does, it goes on the same way until its print is straight.
  * @param {number} dt @returns {'still' | 'steady' | 'changing'}
  */
 function turnDiscs(dt) {
-  if (now.playing && now.albumId && !discs.has(now.albumId)) discs.set(now.albumId, { spin: 0, whirl: 0 })
+  if (now.playing && now.albumId && !discs.has(now.albumId)) discs.set(now.albumId, { ...AT_REST })
   /** @type {'still' | 'steady' | 'changing'} */
   let how = 'still'
   for (const [id, disc] of discs) {
-    const goal = now.playing && now.albumId === id ? WHIRL : 0
-    if (!placed.some((p) => p.seen && p.album === id)) {
-      disc.whirl = goal // nobody sees it
+    const mine = now.albumId === id
+    const plays = mine && now.playing
+    const seen = placed.some((p) => p.seen && p.album === id)
+    const { whirl, out } = disc
+    if (!seen && !mine) {
+      discs.delete(id) // nobody sees it
       continue
     }
-    if (disc.whirl !== goal) how = 'changing'
-    disc.whirl = toward(disc.whirl, goal, goal ? 1.5 : 1.1, dt)
-    disc.spin = (disc.spin + disc.whirl * dt) % (Math.PI * 2)
-    if (disc.whirl && how === 'still') how = 'steady'
+    disc.out = seen ? toward(out, plays ? 1 : 0, plays ? 1.5 : 1.1, dt) : plays ? 1 : 0
+    if (mine) {
+      disc.left = null
+      disc.whirl = seen ? toward(whirl, plays ? WHIRL : 0, plays ? 1.5 : 1.1, dt) : plays ? WHIRL : 0
+      if (seen) disc.spin = (disc.spin + disc.whirl * dt) % TURN
+    } else {
+      disc.left ??= (TURN - disc.spin) % TURN
+      // Too near to stop in time: once more round.
+      if (homing(disc.left) < whirl - 0.02) disc.left += TURN
+      disc.whirl = Math.min(toward(whirl, WHIRL, 1.5, dt), homing(disc.left))
+      disc.left = Math.max(0, disc.left - disc.whirl * dt)
+      if (disc.left < 0.0005) Object.assign(disc, { left: 0, whirl: 0 })
+      disc.spin = (TURN - (disc.left % TURN)) % TURN
+      if (!disc.left && !disc.out) discs.delete(id)
+    }
+    if (disc.whirl !== whirl || disc.out !== out) how = 'changing'
+    else if (disc.whirl && how === 'still') how = 'steady'
   }
   return how
 }
@@ -327,8 +352,8 @@ function arrange() {
     if (!skin) continue
     const share = mixFor(slot - state.scroll)
     const pose = poseBetween(share, slot - state.scroll, state.since, fov)
-    const { spin, whirl } = discOf(id)
-    pose.position.y += PEEK * share.shelf * (whirl / WHIRL)
+    const { spin, out } = discOf(id)
+    pose.position.y += PEEK * share.shelf * out
     // In the views the volume shows on the disc that sounds, or else on the one in front.
     const marked = now.albumId ? now.albumId === id : slot === Math.round(state.goal)
     placed.push({ ...pose, skin, open: 0, spin, album: id, focus: slot === Math.round(state.goal) ? keyboard.glow : 0, ...(marked ? { gauge: { ...gauge, trackShows: 0 } } : {}) })
