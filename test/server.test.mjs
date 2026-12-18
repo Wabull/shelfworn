@@ -15,9 +15,9 @@ const asked = []
 const counts = []
 const server = createApp(
   {
-    tracks: (id) => (id === 'a1' ? [{ id: 't1', title: 'One' }] : []),
+    tracks: (id) => (id === 'a1' ? [{ id: 't1', title: 'One', seconds: 1 }] : []),
     audio: async (id) => {
-      if (id === 'cloud') return { path: '', size: 0, missing: 'solo en la nube' }
+      if (id === 'cloud') return { path: '', size: 0, missing: 'cloud_only' }
       return id === 't1' ? { path: TONE, size: statSync(TONE).size, missing: null } : null
     },
     albums, cover: async (id) => (id === 'a1' ? { bytes: Buffer.from([0xff, 0xd8, 1]), type: 'image/jpeg' } : null)
@@ -61,8 +61,9 @@ test('the page can only play, pause and ask', () => {
   assert.deepEqual(djCall('now', {}), { tool: 'now_playing', args: {} })
   assert.deepEqual(djCall('play', { albumId: 'x1', volume: 3 }), { tool: 'play', args: { albumId: 'x1' } })
   assert.deepEqual(djCall('play', { albumId: 'x1', trackId: 't2' }), { tool: 'play', args: { albumId: 'x1', trackId: 't2' } })
+  assert.deepEqual(djCall('volume', { level: 40 }), { tool: 'set_volume', args: { level: 40 } })
   assert.deepEqual(djCall('control', { action: 'pause' }), { tool: 'control', args: { action: 'pause' } })
-  for (const [name, input] of /** @type {[string, any][]} */ ([['play', {}], ['play', { albumId: '../x' }], ['play', { albumId: 'x1', trackId: '../x' }], ['control', { action: 'stop' }], ['set_volume', { volume: 100 }], ['constructor', {}]])) assert.equal(djCall(name, input), null)
+  for (const [name, input] of /** @type {[string, any][]} */ ([['play', {}], ['play', { albumId: '../x' }], ['play', { albumId: 'x1', trackId: '../x' }], ['control', { action: 'stop' }], ['set_volume', { level: 100 }], ['volume', { level: 101 }], ['volume', { level: '5' }], ['constructor', {}]])) assert.equal(djCall(name, input), null)
 })
 
 test('a closed B-Side is an answer, not a crash', async () => {
@@ -102,7 +103,7 @@ test('a track is served by parts, and only a track of the collection', async () 
   for (const id of ['nope', '..%2F..%2Fpackage.json', 'C:%5Cx.flac']) assert.equal((await get(`/api/audio/${id}`)).status, 404, id)
   const cloud = await get('/api/audio/cloud')
   assert.equal(cloud.status, 409)
-  assert.match(JSON.parse(cloud.bytes).error, /nube/)
+  assert.match(JSON.parse(cloud.bytes).error, /cloud_only/)
   assert.equal((await get('/api/audio/t1', { method: 'DELETE' })).status, 405)
 })
 

@@ -16,7 +16,7 @@ const CRC16 = Uint16Array.from({ length: 256 }, (_, i) => {
  * The file's description, or null while `bytes` does not reach it yet. Covers sit before the
  * sound, so `start` can be megabytes away.
  * @param {Uint8Array} bytes
- * @returns {{ rate: number, channels: number, samples: number, start: number, description: Uint8Array<ArrayBuffer> } | null}
+ * @returns {{ rate: number, channels: number, samples: number, block: number, start: number, description: Uint8Array<ArrayBuffer> } | null}
  */
 export function streamInfo(bytes) {
   if (bytes.length < 42) return null
@@ -33,6 +33,7 @@ export function streamInfo(bytes) {
     rate: (bytes[18] << 12) | (bytes[19] << 4) | (bytes[20] >> 4),
     channels: ((bytes[20] >> 1) & 7) + 1,
     samples: (bytes[21] & 15) * 2 ** 32 + (((bytes[22] << 24) | (bytes[23] << 16) | (bytes[24] << 8) | bytes[25]) >>> 0),
+    block: (bytes[8] << 8) | bytes[9],
     start,
     description: /** @type {Uint8Array<ArrayBuffer>} */ (description)
   }
@@ -63,6 +64,24 @@ function header(b, i) {
   let crc = 0
   for (let k = i; k < at; k++) crc = CRC8[crc ^ b[k]]
   return crc === b[at] ? { number, count, bySample: (b[i + 1] & 1) === 1 } : null
+}
+
+/**
+ * The first frame that starts in a piece taken from anywhere in the sound, or null. Its header must
+ * be followed, further on, by the header of the next one: a look-alike is not.
+ * @param {Uint8Array} bytes @param {number} block samples in a frame, as the file says
+ * @returns {{ at: number, sample: number } | null}
+ */
+export function findFrame(bytes, block) {
+  for (let i = 0; i < bytes.length - HEADER; i++) {
+    const h = bytes[i] === 0xff ? header(bytes, i) : null
+    if (!h) continue
+    const next = h.bySample ? h.number + h.count : h.number + 1
+    for (let j = i + 8; j < bytes.length - HEADER; j++) {
+      if (bytes[j] === 0xff && header(bytes, j)?.number === next) return { at: i, sample: h.bySample ? h.number : h.number * block }
+    }
+  }
+  return null
 }
 
 /**

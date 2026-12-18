@@ -4,6 +4,7 @@ import { albumAt, ENTER, FOV, lensAt, only, poseBetween, REACH, REST, VIEWS } fr
 import { createPlayer } from './players/player.js'
 import { createStage, maskTexture, skinTexture } from './stage.js'
 import { listLayout, rowAt } from './tracklist.js'
+import { KEYS, languageFor, LANGUAGES, WORDS } from './words.js'
 
 /** @typedef {import('./art.js').Album} Album */
 /** @typedef {import('./layouts.js').View} View */
@@ -14,6 +15,15 @@ const query = new URLSearchParams(location.search)
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
 const canvas = /** @type {HTMLCanvasElement} */ ($('stage'))
 const LIST_PRINT = 768
+/** What is remembered from one day to the next: the volume and the language. @param {string} key @param {string} [value] */
+function remember(key, value) {
+  try {
+    if (value !== undefined) localStorage.setItem(key, value)
+    return localStorage.getItem(key)
+  } catch {
+    return null // a browser that keeps nothing
+  }
+}
 const KEEP = 72 // skins kept on the graphics card; the ones not seen for longest go first
 
 /** @type {Album[]} */
@@ -95,7 +105,7 @@ const asked = /** @type {View} */ (query.get('view'))
 /**
  * The track list inside the lid. `lit`: the line that sounds, the one that did, the one under the hand.
  * @typedef {{ tracks: { id: string, title: string }[], layout: import('./tracklist.js').Layout, lengths: number[], ink: import('three').Texture,
- *   vivid: [number, number, number], lit: { row: number, rect: import('./tracklist.js').Row | null, amount: number }[], over: number }} List
+ *   vivid: [number, number, number], mark: number, lit: { row: number, rect: import('./tracklist.js').Row | null, amount: number }[], over: number }} List `over`: the line under the hand, or the keyboard
  * @typedef {{ album: Album, print: import('three').Texture | null, list: List | null, yaw: number, pitch: number, dyaw: number, dpitch: number,
  *   open: number, opening: boolean }} Chosen
  */
@@ -116,7 +126,14 @@ let placed = []
 /** The place on the shelf of each one in `placed`. @type {number[]} */
 let slots = []
 const now = { playing: false, albumId: /** @type {string | null} */ (null), trackId: /** @type {string | null} */ (null) }
-const hand = { down: false, x: 0, y: 0, far: 0, at: 0 }
+const hand = { down: false, x: 0, y: 0, far: 0, at: 0, missed: 0 }
+/** Whether the last thing used was the keyboard, and how much what it is on stands out. */
+const keyboard = { used: false, glow: 0 }
+/** The marks round the disc: each shows until a moment, and then goes by itself. */
+const gauge = { track: 0, trackShows: 0, trackUntil: 0, volume: 0, volumeShows: 0, volumeUntil: 0 }
+const sound = { level: Math.min(1, Math.max(0, Number(remember('volume') ?? 0.8) || 0)), muted: false }
+/** Where in the track the arrows are taking the disc, before it gets there. @type {number | null} */
+let seeking = null
 
 const EXIT = 0.16 // seconds to go dark between one thing and the next
 const toward = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ rate, /** @type {number} */ dt) =>
@@ -185,11 +202,27 @@ function lightList(list, albumId, dt) {
   if (lit[0].row !== sounds) [lit[1], lit[0]] = [lit[0], lit[1].row === sounds ? lit[1] : line(sounds)]
   if (lit[2].row !== list.over && list.over >= 0) lit[2] = line(list.over)
   const goals = [sounds >= 0 ? 1 : 0, 0, list.over >= 0 ? 1 : 0]
-  let moving = false
+  const mark = keyboard.used && list.over >= 0 ? 1 : 0
+  let moving = list.mark !== mark
+  list.mark = toward(list.mark, mark, 14, dt)
   lit.forEach((l, i) => {
     moving ||= l.amount !== goals[i]
     l.amount = toward(l.amount, goals[i], i === 2 ? 14 : 5, dt)
   })
+  return moving
+}
+
+/** Returns whether the marks, or the light on what the keyboard is on, are still changing. @param {number} dt */
+function stepMarks(dt) {
+  const t = performance.now()
+  const glow = keyboard.used && !state.chosen ? 1 : 0
+  const moving = gauge.trackShows + gauge.volumeShows > 0 || t < gauge.trackUntil || t < gauge.volumeUntil || keyboard.glow !== glow
+  keyboard.glow = toward(keyboard.glow, glow, 9, dt)
+  const place = player.position()
+  gauge.trackShows = toward(gauge.trackShows, t < gauge.trackUntil && place ? 1 : 0, t < gauge.trackUntil ? 14 : 4, dt)
+  if (place) gauge.track = (seeking ?? place.at) / place.of
+  gauge.volumeShows = toward(gauge.volumeShows, t < gauge.volumeUntil ? 1 : 0, t < gauge.volumeUntil ? 14 : 4, dt)
+  gauge.volume = toward(gauge.volume, sound.muted ? 0 : sound.level, 22, dt)
   return moving
 }
 
@@ -236,6 +269,7 @@ function step(/** @type {number} */ dt) {
   }
   state.scroll = toward(state.scroll, state.goal, 9, dt)
   if (travel(dt)) moving = true
+  if (stepMarks(dt)) moving = true
   const c = state.chosen
   if (!c) return moving
   const goal = c.opening ? 1 : 0
@@ -270,6 +304,7 @@ function arrange() {
       spin: discOf(c.album.id).spin,
       album: c.album.id,
       list: c.list,
+      gauge,
       pivot: REST.open.x * o
     })
     slots.push(0)
@@ -294,7 +329,9 @@ function arrange() {
     const pose = poseBetween(share, slot - state.scroll, state.since, fov)
     const { spin, whirl } = discOf(id)
     pose.position.y += PEEK * share.shelf * (whirl / WHIRL)
-    placed.push({ ...pose, skin, open: 0, spin, album: id })
+    // In the views the volume shows on the disc that sounds, or else on the one in front.
+    const marked = now.albumId ? now.albumId === id : slot === Math.round(state.goal)
+    placed.push({ ...pose, skin, open: 0, spin, album: id, focus: slot === Math.round(state.goal) ? keyboard.glow : 0, ...(marked ? { gauge: { ...gauge, trackShows: 0 } } : {}) })
     slots.push(slot)
   }
 }
@@ -343,6 +380,40 @@ function cut(/** @type {() => void} */ then) {
   wake()
 }
 
+let language = languageFor(remember('language') ?? navigator.language)
+let words = WORDS[language]
+
+/** Puts every text of the page in a language. @param {import('./words.js').Language} to */
+function speak(to) {
+  language = to
+  words = WORDS[to]
+  document.documentElement.lang = to
+  const text = (/** @type {string | undefined} */ key) => words[/** @type {keyof typeof words} */ (key)]
+  for (const e of document.querySelectorAll('[data-word]')) e.textContent = text(/** @type {HTMLElement} */ (e).dataset.word)
+  for (const e of document.querySelectorAll('[data-label]')) e.setAttribute('aria-label', text(/** @type {HTMLElement} */ (e).dataset.label))
+  $('keys').replaceChildren(...KEYS.flatMap(([keys, what]) => {
+    const [dt, dd] = [document.createElement('dt'), document.createElement('dd')]
+    dt.append(...keys.map((key) => Object.assign(document.createElement('kbd'), { textContent: key })))
+    dd.textContent = words[what]
+    return [dt, dd]
+  }))
+  for (const b of $('languages').children) b.setAttribute('aria-pressed', String(/** @type {HTMLElement} */ (b).lang === to))
+  controls()
+}
+
+const help = /** @type {HTMLDialogElement} */ ($('help'))
+$('languages').append(...Object.entries(LANGUAGES).map(([lang, name]) => Object.assign(document.createElement('button'), { lang, textContent: name })))
+$('languages').addEventListener('click', (e) => {
+  const lang = e.target instanceof HTMLButtonElement ? e.target.lang : ''
+  if (lang in LANGUAGES) speak(languageFor(remember('language', lang) ?? lang))
+})
+// Outside the panel is its backdrop, which is the dialog itself.
+help.addEventListener('click', (e) => {
+  const box = help.getBoundingClientRect()
+  if (e.target === help && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom)) help.close()
+})
+help.addEventListener('close', () => stir())
+
 function controls() {
   const c = state.chosen
   $('views').hidden = Boolean(c)
@@ -350,7 +421,7 @@ function controls() {
   $('play').hidden = !c?.opening
   for (const b of $('views').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.view === state.view))
   const mine = now.playing && now.albumId === c?.album.id
-  $('play').querySelector('span')?.replaceChildren(mine ? 'Pausar' : 'Reproducir')
+  $('play').querySelector('span')?.replaceChildren(words[mine ? 'pause' : 'play'])
   $('play').querySelector('path')?.setAttribute('d', mine ? 'M2 1h3v10H2zM7 1h3v10H7z' : 'M2.5 1.2v9.6L10.5 6z')
   document.title = c ? `${c.album.title} · ${c.album.artist}` : 'CDs'
 }
@@ -387,7 +458,7 @@ async function printList(/** @type {Chosen} */ c) {
   const { ink, lengths, vivid } = await paintList(c.album, tracks.map((t) => t.title))
   if (state.chosen !== c) return ink.close()
   const none = () => ({ row: -1, rect: null, amount: 0 })
-  c.list = { tracks, layout: listLayout(tracks.length), lengths, ink: maskTexture(ink, stage.anisotropy), vivid, lit: [none(), none(), none()], over: -1 }
+  c.list = { tracks, layout: listLayout(tracks.length), lengths, ink: maskTexture(ink, stage.anisotropy), vivid, mark: 0, lit: [none(), none(), none()], over: -1 }
   stage.renderer.initTexture(c.list.ink)
   wake()
 }
@@ -399,6 +470,7 @@ function putBack() {
 }
 
 function choose(/** @type {number} */ slot) {
+  if (state.chosen) state.goal = slot // so the next arrow counts from there
   cut(() => {
     state.goal = state.scroll = slot
     void bringClose(albums[albumAt(slot, albums.length)])
@@ -444,7 +516,14 @@ function say(/** @type {string} */ text) {
 
 const { output } = await (await fetch('/api/config')).json()
 const player = createPlayer(output, {
-  trouble: say,
+  trouble(what, about) {
+    const text = words[/** @type {keyof typeof words} */ (what)] ?? words.failed
+    say(about ? `${about}: ${text}` : text)
+  },
+  heard(level) {
+    if (level) sound.level = level
+    sound.muted = level === 0
+  },
   changed({ playing, albumId, trackId }) {
     if (now.playing === playing && now.albumId === albumId && now.trackId === trackId) return
     Object.assign(now, { playing, albumId, trackId })
@@ -453,12 +532,39 @@ const player = createPlayer(output, {
   }
 })
 
-/** With a case close up, its album; anywhere else, whatever was sounding. */
+if (output !== 'aimp') player.volume(sound.level) // AIMP has its own
+
+/** With a case close up, its album; anywhere else whatever was sounding, or else the album in front. */
 function playOrPause() {
-  const albumId = state.chosen?.album.id ?? now.albumId
-  if (!albumId) return
+  const albumId = state.chosen?.album.id ?? now.albumId ?? albums[albumAt(Math.round(state.goal), albums.length)].id
   if (albumId !== now.albumId) void player.play(albumId)
   else void (now.playing ? player.pause() : player.resume())
+}
+
+/** @param {number} level */
+function setVolume(level, muted = false) {
+  if (!muted) sound.level = Math.min(1, Math.max(0, level))
+  sound.muted = muted
+  player.volume(muted ? 0 : sound.level)
+  remember('volume', sound.level.toFixed(3))
+  gauge.volumeUntil = performance.now() + 1100
+  wake()
+}
+
+let landing = 0
+/** Moves inside the track that sounds. Several in a row are one jump. @param {number} seconds */
+function moveBy(seconds) {
+  const place = player.position()
+  if (!place || now.albumId !== state.chosen?.album.id) return
+  seeking = Math.max(0, (seeking ?? place.at) + seconds)
+  gauge.trackUntil = performance.now() + 1500
+  clearTimeout(landing)
+  landing = window.setTimeout(() => {
+    const to = seeking ?? 0
+    seeking = null
+    void (to < place.of ? player.seek(to) : player.skip(1))
+  }, 160)
+  wake()
 }
 
 // --- Nothing on screen but the discs ------------------------------------------------------------------
@@ -471,11 +577,18 @@ function stir() {
   quiet = window.setTimeout(() => {
     if (document.querySelector('nav:hover, #close-up:hover, button:focus-visible')) return
     document.body.classList.add('quiet')
-    reachFor(-1)
+    if (!keyboard.used) reachFor(-1)
   }, 2200)
 }
-addEventListener('pointermove', stir)
-addEventListener('pointerdown', stir)
+for (const what of /** @type {const} */ (['pointermove', 'pointerdown'])) {
+  addEventListener(what, () => {
+    stir()
+    if (!keyboard.used) return
+    keyboard.used = false
+    reachFor(-1)
+    wake()
+  })
+}
 addEventListener('focusin', stir)
 stir()
 
@@ -544,7 +657,12 @@ canvas.addEventListener('pointerup', (e) => {
   wake()
   if (!clicked || state.then) return
   const i = stage.pick(placed, e.clientX, e.clientY)
-  if (i < 0) return
+  if (i < 0) {
+    // Twice on nothing: to the disc that sounds.
+    if (e.timeStamp - hand.missed < 450) goToSounding()
+    hand.missed = e.timeStamp
+    return
+  }
   const c = state.chosen
   const track = c?.list?.tracks[trackUnder(e.clientX, e.clientY)]
   if (c && track) void player.play(c.album.id, track.id)
@@ -559,46 +677,93 @@ canvas.addEventListener('wheel', (e) => {
   e.preventDefault()
   const d = (Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * (e.deltaMode ? 30 : 1)
   if (!state.chosen) return scrollBy(Math.max(-3, Math.min(3, d * 0.0085)))
+  if (state.chosen.opening) return setVolume(sound.level - d * 0.0004)
   state.chosen.yaw += d * 0.002
   wake()
 }, { passive: false })
 
-/** What a key does, or undefined when it is not ours. @param {string} key @returns {(() => void) | undefined} */
-function keyAction(key) {
-  const c = state.chosen
-  if (key === 'MediaPlayPause' || (key === ' ' && (!c || c.opening))) return playOrPause
-  if (key === 'MediaTrackNext' || key === 'n') return () => void player.skip(1)
-  if (key === 'MediaTrackPrevious' || key === 'p') return () => void player.skip(-1)
-  if (key === 's') return goToSounding
-  if (key === 'f') {
-    return () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())
-  }
-  if (c) {
-    /** @type {Record<string, () => void>} */
-    const keys = {
-      Escape: leave,
-      Enter: toggleLid,
-      ArrowLeft: () => (c.dyaw = -2.2),
-      ArrowRight: () => (c.dyaw = 2.2),
-      ArrowUp: () => (c.dpitch = -1.6),
-      ArrowDown: () => (c.dpitch = 1.6)
-    }
-    return keys[key]
-  }
-  if (key === 'Enter') return () => choose(Math.round(state.goal))
-  if (key === 'ArrowRight' || key === 'ArrowUp') return () => (state.goal = Math.round(state.goal) + 1)
-  if (key === 'ArrowLeft' || key === 'ArrowDown') return () => (state.goal = Math.round(state.goal) - 1)
-  const view = VIEWS[Number(key) - 1]
-  return view && (() => show(view))
+/** The next line of the open case's list, or the one before. @param {1 | -1} by */
+function nextTrack(by) {
+  const list = state.chosen?.list
+  if (!list) return
+  const n = list.tracks.length
+  const from = list.over >= 0 ? list.over : by > 0 ? list.lit[0].row - 1 : list.lit[0].row + 1
+  reachFor(list.over < 0 && list.lit[0].row < 0 ? (by > 0 ? 0 : n - 1) : (from + by + n) % n)
 }
+
+/** Enter: closer, then open, then the track the keyboard is on. */
+function enter() {
+  const c = state.chosen
+  if (!c) return choose(Math.round(state.goal))
+  const track = c.opening && keyboard.used ? c.list?.tracks[c.list.over] : undefined
+  if (track) void player.play(c.album.id, track.id)
+  else toggleLid()
+}
+
+const browse = (/** @type {1 | -1} */ by) => {
+  const c = state.chosen
+  if (c?.opening) moveBy(by * 5)
+  else if (c) choose(state.goal + by)
+  else state.goal = Math.round(state.goal) + by
+}
+const turn = (/** @type {number} */ yaw, /** @type {number} */ pitch) => {
+  if (state.chosen) Object.assign(state.chosen, yaw ? { dyaw: yaw } : { dpitch: pitch })
+}
+
+/**
+ * The keys, by what they write and not by where they are, so they work on any keyboard.
+ * `held`: goes on while the key is held down.
+ * @type {Record<string, { act: () => void, held?: boolean }>}
+ */
+const KEY = {
+  ArrowLeft: { act: () => browse(-1), held: true },
+  ArrowRight: { act: () => browse(1), held: true },
+  ArrowUp: { act: () => setVolume(sound.level + 0.05), held: true },
+  ArrowDown: { act: () => setVolume(sound.level - 0.05), held: true },
+  'Shift ArrowLeft': { act: () => turn(-2.2, 0), held: true },
+  'Shift ArrowRight': { act: () => turn(2.2, 0), held: true },
+  'Shift ArrowUp': { act: () => turn(0, -1.6), held: true },
+  'Shift ArrowDown': { act: () => turn(0, 1.6), held: true },
+  Enter: { act: enter },
+  Escape: { act: leave },
+  ' ': { act: playOrPause },
+  MediaPlayPause: { act: playOrPause },
+  n: { act: () => void player.skip(1) },
+  MediaTrackNext: { act: () => void player.skip(1) },
+  p: { act: () => void player.skip(-1) },
+  MediaTrackPrevious: { act: () => void player.skip(-1) },
+  m: { act: () => setVolume(sound.level, !sound.muted) },
+  l: { act: goToSounding },
+  f: { act: () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()) },
+  '?': { act: () => help.showModal() },
+  ...Object.fromEntries(VIEWS.map((view, i) => [String(i + 1), { act: () => show(view) }]))
+}
+
 addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.altKey || e.metaKey) return
-  if (e.target instanceof HTMLButtonElement && (e.key === 'Enter' || e.key === ' ')) return
-  const act = keyAction(e.key)
-  if (!act) return
+  if (help.open) {
+    if (e.key !== '?') return
+    e.preventDefault()
+    return help.close()
+  }
+  // AltGr says Ctrl and Alt too, and some keyboards need it to write these signs.
+  if ((e.ctrlKey || e.altKey || e.metaKey) && !e.getModifierState('AltGraph')) return
+  const onButton = e.target instanceof HTMLButtonElement
+  if (onButton && (e.key === 'Enter' || e.key === ' ')) return
+  const arrow = e.key.startsWith('Arrow')
+  const key = KEY[e.shiftKey && arrow ? `Shift ${e.key}` : e.key.length === 1 ? e.key.toLowerCase() : e.key]
+  const tab = e.key === 'Tab' && state.chosen?.opening
+  if (!key && !tab) return
   e.preventDefault()
-  act()
+  if (e.repeat && !key?.held && !tab) return
+  if (['Enter', 'Tab', 'ArrowLeft', 'ArrowRight'].includes(e.key) && !e.shiftKey || tab) keyboard.used = true
+  if (tab) nextTrack(e.shiftKey ? -1 : 1)
+  else key.act()
   wake()
+})
+
+// A button that was clicked does not keep the keyboard: the next Space is for the disc.
+addEventListener('click', (e) => {
+  if (e.detail && e.target instanceof Element) /** @type {HTMLElement | null} */ (e.target.closest('body > :not(dialog) button'))?.blur()
 })
 
 $('views').addEventListener('click', (e) => {
@@ -635,10 +800,10 @@ Object.assign(window, {
       turnDiscs(dt)
       render()
     },
-    placed: () => placed, render, step, turn: turnDiscs, discOf, now, player,
+    placed: () => placed, gauge, sound, keyboard, speak, render, step, turn: turnDiscs, discOf, now, player,
     ready: () => making === 0 && wanted.length > 0 && wanted.every((a) => skins.get(a.id)?.skin)
   }
 })
 
-controls()
+speak(language)
 wake()

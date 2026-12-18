@@ -170,6 +170,7 @@ uniform vec4 uRows[3];   // lines of the list: left, top, width, height
 uniform float uLit[3];   // how lit each one is: the one that sounds, the one before it, the one under the hand
 uniform vec3 uVivid;
 uniform float uInk;
+uniform float uMark;     // a fine rule under the third line, for a hand on the keyboard
 float lit(int i) {
   vec2 p = (vUv - uRows[i].xy) / uRows[i].zw;
   return uLit[i] * step(0.0, p.x) * step(p.x, 1.0) * step(0.0, p.y) * step(p.y, 1.0);
@@ -183,7 +184,27 @@ void main() {
   vec3 faded = vec3(0.60, 0.575, 0.52) * mix(1.0, 0.6, mask.b) * (1.0 + 0.55 * lit(2));
   vec3 col = mix(faded, uVivid * mix(1.0, 0.75, mask.b), sounds) * light;
   if (!gl_FrontFacing) col *= 0.35; // the back of the ink
-  gl_FragColor = vec4(col, pow(mix(mask.g, mask.r, sounds), 1.2) * uInk);
+  float cover = pow(mix(mask.g, mask.r, sounds), 1.2);
+  vec2 p = (vUv - uRows[2].xy) / uRows[2].zw;
+  float rule = uMark * step(0.0, p.x) * step(p.x, 1.0) * (1.0 - smoothstep(0.5, 1.5, abs(p.y - 0.93) / fwidth(p.y)));
+  gl_FragColor = vec4(mix(col, vec3(0.60, 0.575, 0.52), rule * (1.0 - cover)), max(cover, rule * 0.45) * uInk);
+}`,
+  // Two marks round the disc that come and go: how far the track is, and the volume.
+  gauge: COMMON + /* glsl */ `
+uniform vec2 uDisc;
+uniform vec4 uGauge;     // the track's share gone by, how much that shows, the volume, how much that shows
+float line(float r, float at, float width) {
+  float px = fwidth(r);
+  return 1.0 - smoothstep(max(width, 0.55 * px), max(width, 0.55 * px) + px, abs(r - at));
+}
+void main() {
+  vec2 p = vLocal.xy - uDisc;
+  float r = length(p);
+  float gone = atan(-p.x, -p.y) / 6.2831853 + 0.5; // from the top, to the right
+  float track = line(r, 5.745, 0.014) * (gone < uGauge.x ? 0.85 : 0.13) * uGauge.y;
+  float a = atan(p.y, p.x) / 0.96 + 0.5; // a short arc on the right, full at its top
+  float volume = line(r, 6.03, 0.026) * step(0.0, a) * step(a, 1.0) * (a < uGauge.z ? 0.9 : 0.2) * uGauge.w;
+  gl_FragColor = vec4(vec3(0.80, 0.78, 0.72), max(track, volume));
 }`
 }
 
@@ -201,6 +222,7 @@ uniform vec2 uSize;
 uniform vec2 uDisc;
 uniform float uBend;    // how far the picture behind shifts, in picture heights
 uniform float uTint;
+uniform float uFocus;   // the case a hand on the keyboard is on
 void main() {
   vec3 n = normalize(vNormalWorld);
   vec3 local = normalize(vNormalLocal);
@@ -228,6 +250,7 @@ void main() {
   // A bevel too thin to see as a shape still draws a line.
   l = l * (curve * mix(2.8, 6.5, thin) + wall * 0.04) + thin * 0.05 + curve * 0.5 * pow(1.0 - facing, 4.0);
   l += lamps(refl, wide) * fresnel * wall * smoothstep(0.9, 0.99, abs(local.y));
+  l = l * (1.0 + 0.9 * uFocus) + uFocus * (0.16 * curve + 0.10 * thin) * (1.0 - hub);
   gl_FragColor = vec4(vec3(0.95, 0.98, 1.0) * l * mix(1.0, 0.45, uClose), 1.0);
 #else
   vec2 at = gl_FragCoord.xy / uSize;

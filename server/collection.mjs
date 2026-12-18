@@ -55,8 +55,8 @@ export function imageType(/** @type {Buffer} */ b) {
 /** A file OneDrive keeps only in the cloud has no blocks here, and opening it would download it. @param {string} path */
 async function onThisPc(path) {
   const info = await stat(path).catch(() => null)
-  if (!info) return { size: 0, missing: 'el archivo ya no está' }
-  if (info.size > 0 && info.blocks === 0) return { size: 0, missing: 'está solo en la nube; marcalo en OneDrive como «Mantener siempre en este dispositivo»' }
+  if (!info) return { size: 0, missing: 'file_gone' }
+  if (info.size > 0 && info.blocks === 0) return { size: 0, missing: 'cloud_only' }
   return { size: info.size, missing: null }
 }
 
@@ -81,13 +81,16 @@ export async function openCollection(where = places()) {
       return type ? { bytes, type } : null
     },
     /** An album's tracks, in the disc's order. @param {string} albumId */
-    tracks: (albumId) => /** @type {string[]} */ (model.albumTracks.get(albumId) ?? []).map((id) => ({ id, title: /** @type {string} */ (model.trackById.get(id).title) })),
+    tracks: (albumId) => /** @type {string[]} */ (model.albumTracks.get(albumId) ?? []).map((id) => {
+      const { title, durationMs } = model.trackById.get(id)
+      return { id, title, seconds: durationMs / 1000 }
+    }),
     /** Where a track is and its size, or why it cannot sound. Only ids the index knows have a place. @param {string} id */
     async audio(id) {
       const path = /** @type {string | undefined} */ (model.paths.get(id))
       if (!path) return null
       const { size, missing } = await onThisPc(path)
-      return { path, size, missing: missing ?? (/\.flac$/i.test(path) ? null : 'no es FLAC') }
+      return { path, size, missing: missing ?? (/\.flac$/i.test(path) ? null : 'not_flac') }
     }
   }
 }

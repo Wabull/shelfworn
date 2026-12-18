@@ -13,7 +13,7 @@ export function openWindow(address, more = []) {
   const program = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA]
     .flatMap((base) => (base ? [join(base, 'Google/Chrome/Application/chrome.exe'), join(base, 'Microsoft/Edge/Application/msedge.exe')] : []))
     .find(existsSync)
-  if (!program) return console.log(`Abrí ${address}`)
+  if (!program) return console.log(`Open ${address}`)
   // Only a browser process of its own can ask for the fast card: on a laptop with two, pages are
   // drawn by the slow one, which takes a second a frame here.
   const child = spawn(program, [`--app=${address}`, `--user-data-dir=${PROFILE}`, '--force_high_performance_gpu', '--no-first-run', '--no-default-browser-check', '--hide-crash-restore-bubble', ...more], { detached: true, stdio: 'ignore' })

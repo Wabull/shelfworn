@@ -25,8 +25,8 @@ const album = { id: 'a', title: 'Test', artist: 'Nobody', year: null, tracks: 3,
 const collection = {
   albums: [album, { ...album, id: 'gap', title: 'One missing' }],
   cover: async () => null,
-  tracks: (/** @type {string} */ id) => (id === 'gap' ? ['0', 'cloud', '2'] : ['0', '1', '2']).map((t) => ({ id: t, title: `Track ${t}` })),
-  audio: async (/** @type {string} */ id) => (id === 'cloud' ? { path: '', size: 0, missing: 'está solo en la nube' } : { path: join(dir, `${id}.flac`), size: (await stat(join(dir, `${id}.flac`))).size, missing: null })
+  tracks: (/** @type {string} */ id) => (id === 'gap' ? ['0', 'cloud', '2'] : ['0', '1', '2']).map((t) => ({ id: t, title: `Track ${t}`, seconds: t === 'cloud' ? 1 : (CUTS[Number(t) + 1] - CUTS[Number(t)]) / RATE })),
+  audio: async (/** @type {string} */ id) => (id === 'cloud' ? { path: '', size: 0, missing: 'cloud_only' } : { path: join(dir, `${id}.flac`), size: (await stat(join(dir, `${id}.flac`))).size, missing: null })
 }
 const { page, close } = await openPage({ width: 500, height: 400, gpu: false, collection })
 const step = (/** @type {string} */ text) => console.log(`ok  ${text}`)
@@ -108,10 +108,31 @@ try {
   assert.deepEqual(seen, ['1', '2'])
   step('from a chosen track it goes on to the end of the album, naming each one as it sounds')
 
+  // A jump lands on the very sample: what is recorded from there is the original from there on.
+  for (const [track, at] of [['1', 0.9], ['2', 1.2], ['0', 0.02]]) {
+    await page.evaluate(async (track, at) => {
+      const { player, now } = /** @type {any} */ (window).cds
+      const pause = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
+      await player.play('a', track)
+      while (!now.playing || now.trackId !== track) await pause(5)
+      await player.seek(at)
+      ;/** @type {any} */ (window).heard.length = 0
+      await pause(900)
+      await player.pause()
+    }, track, at)
+    const left = await page.evaluate(() => /** @type {any} */ (window).heard.flatMap((/** @type {Float32Array[]} */ b) => [...b[0]]))
+    const from = CUTS[Number(track)] + Math.round(Number(at) * RATE)
+    const begins = left.findIndex((/** @type {number} */ _, /** @type {number} */ s) => [...Array(300).keys()].every((k) => close16(left[s + k], original[2 * (from + k)])))
+    assert.ok(begins >= 0, `track ${track} at ${at} s is in the recording`)
+    const n = Math.min(12000, left.length - begins, original.length / 2 - from)
+    for (let k = 0; k < n; k++) assert.ok(close16(left[begins + k], original[2 * (from + k)]), `sample ${k} after the jump`)
+  }
+  step('a jump inside a track lands on the sample asked for, and goes on without a fault')
+
   await page.evaluate(() => void /** @type {any} */ (window).cds.player.play('gap'))
   await until(true)
   await until(false)
-  assert.match((await now()).note ?? '', /Track cloud: está solo en la nube/)
+  assert.match((await now()).note ?? '', /Track cloud: it is only in the cloud/)
   step('a track that is not on this PC is named, and the next one sounds')
 } finally {
   await close()

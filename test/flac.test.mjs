@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { frameCutter, streamInfo } from '../src/flac.js'
+import { findFrame, frameCutter, streamInfo } from '../src/flac.js'
 
 const file = new Uint8Array(readFileSync(new URL('tone.flac', import.meta.url))) // 0.7 s made for this test
 const info = /** @type {NonNullable<ReturnType<typeof streamInfo>>} */ (streamInfo(file))
@@ -27,6 +27,17 @@ test('frames are whole and lose no byte, however the file arrives', () => {
   assert.equal(whole.length, Math.ceil(30870 / 1024))
   assert.deepEqual(Buffer.concat(whole), Buffer.from(sound))
   for (const piece of [1, 7, 100, 4096]) assert.deepEqual(cutBy(sound, piece), whole, `pieces of ${piece}`)
+})
+
+test('finds a frame from any point of the sound, and knows its first sample', () => {
+  const whole = cutBy(sound, sound.length)
+  const starts = whole.reduce((/** @type {number[]} */ all, f) => [...all, all[all.length - 1] + f.length], [0])
+  for (let from = 0; from < starts[whole.length - 2]; from += 97) {
+    const found = findFrame(sound.slice(from), info.block)
+    const next = starts.findIndex((s) => s >= from)
+    assert.deepEqual(found && { at: found.at + from, sample: found.sample }, { at: starts[next], sample: next * 1024 }, `from ${from}`)
+  }
+  assert.equal(findFrame(sound.slice(5, 60), info.block), null)
 })
 
 test('a tag after the sound is left out', () => {

@@ -4,13 +4,18 @@ import { directPlayer } from './direct.js'
 
 /**
  * @typedef {{ playing: boolean, albumId: string | null, trackId: string | null }} Now the truth, not the wish: `playing` is sound coming out
- * @typedef {{ changed: (now: Now) => void, trouble: (text: string) => void }} Listener
+ * @typedef {{ changed: (now: Now) => void, heard?: (level: number) => void, trouble: (what: string, about?: string) => void }} Listener
+ *   `heard`: the volume was changed elsewhere; `trouble`: a key of words.js, and the track it is about
  * @typedef {{
  *   play: (albumId: string, trackId?: string) => Promise<void>,
  *   pause: () => Promise<void>,
  *   resume: () => Promise<void>,
  *   skip: (by: 1 | -1) => Promise<void>,
- * }} Player `play` goes through the album in order, from the track named to the end
+ *   volume: (level: number) => void,
+ *   position: () => { at: number, of: number } | null,
+ *   seek: (at: number) => Promise<void>,
+ * }} Player `play` goes through the album in order, from the track named to the end.
+ *   `level` goes from 0 to 1 as the ear hears it; `position` and `seek` are seconds of the track that sounds
  */
 
 /** @type {Record<string, (listener: Listener) => Player>} */

@@ -33,7 +33,7 @@ export function rangeOf(range, size) {
 
 /**
  * @param {{ albums: import('./collection.mjs').Album[], cover: (id: string) => Promise<{ bytes: Buffer, type: string } | null>,
- *   tracks: (albumId: string) => { id: string, title: string }[], audio: (id: string) => Promise<{ path: string, size: number, missing: string | null } | null> }} collection
+ *   tracks: (albumId: string) => { id: string, title: string, seconds: number }[], audio: (id: string) => Promise<{ path: string, size: number, missing: string | null } | null> }} collection
  */
 export function createApp(collection, { ask = askDj, output = 'direct', onWindows = /** @type {(open: number) => void} */ (() => {}) } = {}) {
   let windows = 0
@@ -55,7 +55,7 @@ export function createApp(collection, { ask = askDj, output = 'direct', onWindow
         let text = ''
         for await (const chunk of req) if ((text += chunk).length > 4096) return send(413, { error: 'too large' })
         const call = djCall(path.slice('/api/dj/'.length), text ? JSON.parse(text) : {})
-        if (!call) return send(400, { error: { code: 'invalid', message: 'Pedido no permitido' } })
+        if (!call) return send(400, { error: { code: 'not_allowed' } })
         const out = await ask(call)
         return send(out.status, out.body)
       }
@@ -80,7 +80,7 @@ export function createApp(collection, { ask = askDj, output = 'direct', onWindow
       if (path.startsWith('/api/tracks/')) return send(200, collection.tracks(path.slice('/api/tracks/'.length)))
       if (path.startsWith('/api/audio/')) {
         const track = await collection.audio(path.slice('/api/audio/'.length))
-        if (!track) return send(404, { error: 'no está en la colección' })
+        if (!track) return send(404, { error: 'file_gone' })
         if (track.missing) return send(409, { error: track.missing })
         const range = rangeOf(req.headers.range, track.size)
         if (!range) {

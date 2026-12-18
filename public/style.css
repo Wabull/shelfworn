@@ -21,3 +21,16 @@ button:focus-visible { outline: 2px solid rgb(150 180 255 / 0.9); outline-offset
 #close-up svg { width: 0.8em; height: 0.8em; fill: currentColor; }
 #note { position: fixed; left: 50%; bottom: 10vh; translate: -50% 0; margin: 0; padding: 0.6em 1.1em; border-radius: 99px; font: 400 var(--ui) / 1.3 "Segoe UI", system-ui, sans-serif; color: #fff; background: rgb(70 22 22 / 0.92); opacity: 0; transition: opacity 0.25s; pointer-events: none; }
 #note.on { opacity: 1; }
+#help { width: min(30rem, 92vw); max-height: 92vh; padding: 2.1em 2.4em 1.6em; border: 0; border-radius: 10px; font: 400 var(--ui) / 1.35 Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: rgb(255 255 255 / 0.72); background: rgb(10 11 15 / 0.93); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); outline: none; }
+#help::backdrop { background: rgb(0 0 0 / 0.45); }
+#help[open] { animation: come 0.25s; }
+@keyframes come { from { opacity: 0; } }
+#keys { display: grid; grid-template-columns: max-content 1fr; gap: 0.62em 1.6em; margin: 0; }
+#keys dt { text-align: right; white-space: nowrap; }
+#keys dd { margin: 0; }
+kbd { display: inline-block; min-width: 1.75em; margin-left: 0.25em; padding: 0.08em 0.45em; border-radius: 4px; font: inherit; text-align: center; color: rgb(255 255 255 / 0.92); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.2); }
+#languages { display: flex; justify-content: center; align-items: center; margin: 1.5em 0 0; }
+#languages button + button::before { content: "·"; position: absolute; left: -0.75em; color: rgb(255 255 255 / 0.4); pointer-events: none; }
+#languages { gap: 1.2em; }
+#languages button { position: relative; padding: 0.4em 0.9em; }
+#languages button[aria-pressed="true"] { color: #fff; }

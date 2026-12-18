@@ -16,6 +16,7 @@ export function djCall(name, input) {
     return isId(input.trackId) ? { tool: 'play', args: { albumId: input.albumId, trackId: input.trackId } } : null
   }
   if (name === 'control' && ACTIONS.has(input?.action)) return { tool: 'control', args: { action: input.action } }
+  if (name === 'volume' && Number.isInteger(input?.level) && input.level >= 0 && input.level <= 100) return { tool: 'set_volume', args: { level: input.level } }
   return null
 }
 
@@ -25,7 +26,7 @@ export async function askDj(call, fetcher = fetch) {
   try {
     res = await fetcher(DJ + call.tool, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(call.args), signal: AbortSignal.timeout(15000) })
   } catch {
-    return { status: 503, body: { error: { code: 'bside_closed', message: 'B-Side no responde: abrí Orca' } } }
+    return { status: 503, body: { error: { code: 'bside_closed' } } }
   }
   return { status: res.status, body: await res.json().catch(() => ({})) }
 }

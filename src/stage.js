@@ -29,8 +29,9 @@ const SWEEP = new Box3(new Vector3(-21.4, -6.3, -0.7), new Vector3(7.2, 6.3, 14.
 /**
  * @typedef {{ print: Texture, label: Texture }} Skin
  * @typedef {{ x: number, y: number, width: number, height: number }} Rect
- * @typedef {{ ink: Texture, vivid: [number, number, number], lit: { rect: Rect | null, amount: number }[] }} List its lines that stand out: `lit`, three at most
- * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number, list?: List | null, seen?: boolean }} Placed `seen`: filled in by draw
+ * @typedef {{ ink: Texture, vivid: [number, number, number], lit: { rect: Rect | null, amount: number }[], mark: number }} List its lines that stand out: `lit`, three at most; `mark` underlines the third
+ * @typedef {{ track: number, trackShows: number, volume: number, volumeShows: number }} Gauge
+ * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number, list?: List | null, gauge?: Gauge, focus?: number, seen?: boolean }} Placed `focus`: lit as the one the keyboard is on; `seen`: filled in by draw
  */
 
 const full = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))
@@ -90,6 +91,7 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
     uDisc: { value: DISC },
     uRadius: { value: DISC_RADIUS },
     uSpin: { value: 0 },
+    uFocus: { value: 0 },
     uPrint: { value: /** @type {Texture | null} */ (null) },
     uLabel: { value: /** @type {Texture | null} */ (null) },
     uBehind: { value: /** @type {Texture | null} */ (null) },
@@ -148,7 +150,8 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
     uRows: { value: [new Vector4(), new Vector4(), new Vector4()] },
     uLit: { value: [0, 0, 0] },
     uVivid: { value: new Color() },
-    uInk: { value: 0 }
+    uInk: { value: 0 },
+    uMark: { value: 0 }
   }
   const sheet = new BufferGeometry()
   const [l, r, t, b] = [LIST.left, LIST.left - PRINT.width, LIST.top, LIST.top - PRINT.height]
@@ -161,7 +164,8 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
   })
   const listPrint = group([[sheet, listMaterial]], lidMatrix)
   /** @param {List} list @param {number} open */
-  function inkList({ ink, vivid, lit }, open) {
+  function inkList({ ink, vivid, lit, mark }, open) {
+    listInk.uMark.value = mark
     listInk.uList.value = ink
     listInk.uVivid.value.setRGB(vivid[0] / 255, vivid[1] / 255, vivid[2] / 255, SRGBColorSpace)
     listInk.uInk.value = Math.min(1, Math.max(0, (open - 0.55) / 0.45)) ** 2
@@ -170,6 +174,17 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
       if (rect) listInk.uRows.value[i].set(rect.x / PRINT.width, rect.y / PRINT.height, rect.width / PRINT.width, rect.height / PRINT.height)
     })
   }
+
+  const uGauge = { value: new Vector4() }
+  const gaugePlate = new BufferGeometry()
+  const near = 6.3
+  gaugePlate.setAttribute('position', new Float32BufferAttribute([-near, -near, near, -near, near, near, -near, -near, near, near, -near, near].flatMap((v, i, all) => (i % 2 ? [] : [v + DISC.x, all[i + 1] + DISC.y, 0.2])), 3))
+  gaugePlate.setAttribute('normal', new Float32BufferAttribute(Array.from({ length: 6 }, () => [0, 0, 1]).flat(), 3))
+  gaugePlate.setAttribute('uv', new Float32BufferAttribute(new Array(12).fill(0), 2))
+  const gaugePrint = group(
+    [[gaugePlate, new ShaderMaterial({ vertexShader: SOLID.vertexShader, fragmentShader: SOLID.gauge, uniforms: { ...shared, uGauge }, blending: NormalBlending, transparent: true, depthWrite: false, depthTest: false })]],
+    caseMatrix
+  )
 
   const picture = { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter }
   // The cases are drawn with four samples a pixel: their bevels are thinner than one. `copy` is that
@@ -318,6 +333,7 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
       shared.uPrint.value = c.skin.print
       shared.uLabel.value = c.skin.label
       shared.uSpin.value = c.spin
+      shared.uFocus.value = c.focus ?? 0
       renderer.render(solids, camera)
       const fromFront = eye.set(0, 0, 0).applyMatrix4(inverse.copy(caseMatrix).invert()).z > 0
       for (const piece of fromFront ? [pieces.body, pieces.lid] : [pieces.lid, pieces.body]) {
@@ -330,6 +346,10 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
         keepBehind(rect)
         renderer.render(piece.surface, camera)
         if (list && inside) renderer.render(listPrint, camera)
+        if (piece === pieces.body && fromFront && c.gauge && c.gauge.trackShows + c.gauge.volumeShows > 0) {
+          uGauge.value.set(c.gauge.track, c.gauge.trackShows, c.gauge.volume, c.gauge.volumeShows)
+          renderer.render(gaugePrint, camera)
+        }
       }
     }
     keepBehind(changed ?? [0, 0, size.x, size.y], shown)

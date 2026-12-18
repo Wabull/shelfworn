@@ -25,7 +25,7 @@ export async function openPage({ width, height, gpu, query = '', ask = silentDj,
     headless: true,
     userDataDir: profile,
     defaultViewport: { width, height, deviceScaleFactor: scale },
-    args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(gpu ? ['--use-angle=d3d11', '--force_high_performance_gpu', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'])]
+    args: ['--lang=en-US', '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(gpu ? ['--use-angle=d3d11', '--force_high_performance_gpu', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'])]
   })
   const page = await browser.newPage()
   page.on('console', (m) => m.type() === 'error' && console.error('page:', m.text()))

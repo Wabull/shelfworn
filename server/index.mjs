@@ -1,6 +1,7 @@
 // node server/index.mjs [--open]: serves the page and, with --open, shows it in its own window.
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { languageFor, WORDS } from '../src/words.js'
 import { createApp } from './app.mjs'
 import { openCollection } from './collection.mjs'
 import { closeBrowser, closeLeftover, openWindow } from './window.mjs'
@@ -30,15 +31,15 @@ const app = await openCollection().then(
   (collection) => createApp(collection, { output, onWindows }),
   (error) => {
     console.error(error)
-    return createServer((_, res) => {
+    return createServer((req, res) => {
       res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' })
-      res.end(`No pude leer la biblioteca de B-Side.\n\n${error.message}`, () => process.exit(1))
+      res.end(`${WORDS[languageFor(req.headers['accept-language'])].no_library}\n\n${error.message}`, () => process.exit(1))
     })
   }
 )
 app.on('error', (/** @type {NodeJS.ErrnoException} */ error) => {
   if (error.code !== 'EADDRINUSE') throw error
-  console.log(`Ya está abierto en ${address}`)
+  console.log(`Already open at ${address}`)
   if (open) openWindow(address, extra)
 })
 app.listen(PORT, '127.0.0.1', () => {

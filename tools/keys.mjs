@@ -1,0 +1,138 @@
+// The whole way round without a mouse, in a hidden and muted browser: choose a disc, open it,
+// choose a track, move inside it, volume, help, language, and back.
+//
+//   node tools/keys.mjs [--gpu]
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import { parseArgs } from 'node:util'
+import { openPage } from './browser.mjs'
+
+const { values } = parseArgs({ options: { gpu: { type: 'boolean' } } })
+await mkdir('shots', { recursive: true })
+const { page, close } = await openPage({ width: 1302, height: 882, gpu: Boolean(values.gpu) })
+const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const step = (/** @type {string} */ text) => console.log(`ok  ${text}`)
+const look = () => page.evaluate(() => {
+  const { state, now, sound, gauge, keyboard, player } = /** @type {any} */ (window).cds
+  const c = state.chosen
+  return {
+    view: state.view, goal: state.goal, now: { ...now }, sound: { ...sound }, gauge: { ...gauge }, keyboard: { ...keyboard }, place: player.position(),
+    loud: player.output()?.loud.gain.value, help: /** @type {HTMLDialogElement} */ (document.getElementById('help')).open, language: document.documentElement.lang,
+    chosen: c && { id: c.album.id, open: c.open, opening: c.opening, yaw: c.yaw, list: c.list && { over: c.list.over, mark: c.list.mark, ids: c.list.tracks.map((/** @type {any} */ t) => t.id), sounds: c.list.lit[0].row } }
+  }
+})
+/** @param {(s: Awaited<ReturnType<typeof look>>) => boolean} good @param {string} what */
+async function until(good, what, ms = 6000) {
+  const end = Date.now() + ms
+  for (;;) {
+    const s = await look()
+    if (good(s)) return s
+    if (Date.now() > end) assert.fail(`${what}: ${JSON.stringify(s)}`)
+    await wait(40)
+  }
+}
+const press = async (/** @type {string[]} */ ...keys) => {
+  for (const key of keys) await page.keyboard.press(/** @type {import('puppeteer-core').KeyInput} */ (key))
+}
+const picture = (/** @type {string} */ name) => page.screenshot({ path: `shots/keys-${name}.png` })
+try {
+  await page.evaluate(() => /** @type {any} */ (window).cds.freeze(false))
+  await page.waitForFunction(() => /** @type {any} */ (window).cds.ready(), { timeout: 30000 })
+  assert.equal((await look()).keyboard.glow, 0)
+  await press('4')
+  await press('ArrowRight', 'ArrowRight', 'ArrowLeft')
+  let s = await until((s) => s.goal === 1 && s.view === 'arc' && s.keyboard.glow === 1, 'one disc on, and it stands out')
+  await wait(900)
+  await picture('focus')
+  step('a number changes the view, the arrows walk the discs, and the one in front stands out')
+
+  await press('Enter')
+  const closer = await until((s) => Boolean(s.chosen?.list), 'it comes close')
+  await press('ArrowRight')
+  await until((s) => Boolean(s.chosen?.list) && s.chosen?.id !== closer.chosen?.id && s.goal === 2, 'the next disc, close up')
+  await press('ArrowLeft')
+  await until((s) => Boolean(s.chosen?.list) && s.chosen?.id === closer.chosen?.id, 'and back')
+  await press('Enter')
+  s = await until((s) => s.chosen?.open === 1, 'it opens')
+  step('Enter brings it close, the arrows change disc, and Enter again opens it')
+
+  await press('Tab', 'Tab', 'Tab')
+  await page.keyboard.down('Shift')
+  await press('Tab')
+  await page.keyboard.up('Shift')
+  s = await until((s) => s.chosen?.list?.over === 1 && s.chosen.list.mark === 1, 'the second track is marked')
+  await picture('track')
+  await press('Enter')
+  s = await until((s) => s.now.playing && s.now.trackId === s.chosen?.list?.ids[1], 'it plays')
+  assert.equal(s.chosen?.opening, true)
+  step('Tab and Shift+Tab walk the tracks, and Enter plays the one marked')
+
+  await until((s) => (s.place?.at ?? 0) > 0.3, 'it moves on')
+  await press('ArrowRight', 'ArrowRight', 'ArrowRight')
+  await wait(120)
+  s = await look()
+  assert.ok(s.gauge.trackUntil > 0)
+  await picture('seek')
+  s = await until((s) => (s.place?.at ?? 0) > 15.2 && s.now.playing, 'fifteen seconds on', 4000)
+  assert.ok((s.place?.at ?? 0) < 20, `not further: ${s.place?.at}`)
+  await press('ArrowLeft')
+  s = await until((s) => (s.place?.at ?? 99) < 14.5 && (s.place?.at ?? 0) > 10.1, 'five seconds back')
+  assert.equal(s.now.trackId, s.chosen?.list?.ids[1])
+  await until((s) => s.gauge.trackShows === 0, 'the line goes by itself')
+  step('with the lid open the arrows move five seconds, several as one jump, and the line comes and goes')
+
+  const { level } = s.sound
+  await press('ArrowDown', 'ArrowDown')
+  s = await until((s) => Math.abs(s.sound.level - level + 0.1) < 0.001 && Math.abs((s.loud ?? 0) - s.sound.level ** 3) < 0.01, 'quieter')
+  await picture('volume')
+  await press('m')
+  await until((s) => s.sound.muted && (s.loud ?? 1) < 0.001, 'silent')
+  await press('m')
+  await until((s) => !s.sound.muted && (s.loud ?? 0) > 0.1, 'sounds again')
+  assert.equal(Number(await page.evaluate(() => localStorage.getItem('volume'))).toFixed(2), (level - 0.1).toFixed(2))
+  step('up, down and M change the volume, and it is remembered')
+
+  await press('Space')
+  await until((s) => !s.now.playing, 'paused')
+  const held = (await look()).place?.at ?? 0
+  await press('ArrowRight')
+  await wait(900)
+  s = await look()
+  assert.ok(!s.now.playing && Math.abs((s.place?.at ?? 0) - held - 5) < 0.2, `moving does not start a paused disc: ${held} then ${s.place?.at}`)
+  await press('Space')
+  await until((s) => s.now.playing && (s.place?.at ?? 0) > held + 5, 'it goes on from there')
+  step('Space pauses; moving while paused stays paused, and Space goes on from the new place')
+
+  await page.keyboard.type('?')
+  await until((s) => s.help, 'the help')
+  await wait(350)
+  await picture('help')
+  await press('Space', 'ArrowDown')
+  assert.ok((await look()).now.playing, 'behind the help the keys rest')
+  while ((await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.lang)) !== 'es') await press('Tab')
+  await press('Enter')
+  await until((s) => s.language === 'es', 'Spanish at once')
+  assert.equal(await page.$eval('#back [data-word]', (e) => e.textContent), 'Volver')
+  await wait(100)
+  await picture('ayuda')
+  await press('Escape')
+  s = await until((s) => !s.help, 'Escape closes it')
+  assert.ok(s.chosen, 'and only it')
+  await page.keyboard.type('?')
+  await until((s) => s.help, 'again')
+  await page.keyboard.type('?')
+  await until((s) => !s.help, 'the same key closes it')
+  await page.evaluate(() => localStorage.setItem('language', 'en'))
+  step('? shows the keys, Tab and Enter choose the language, and Escape or ? close it')
+
+  await press('Escape')
+  await until((s) => !s.chosen, 'back')
+  await press('ArrowRight', 'ArrowRight', 'ArrowRight')
+  await until((s) => s.goal === 4, 'away')
+  await press('l')
+  await until((s) => s.goal === 1, 'L goes to the disc that sounds')
+  step('Escape goes back, and L finds the disc that sounds')
+} finally {
+  await close()
+}
+process.exit()

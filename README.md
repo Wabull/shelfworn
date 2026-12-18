@@ -16,16 +16,19 @@ El segundo comando crea `CDs 3D.lnk` en esta carpeta: un clic abre la ventana, y
 | Para | Mouse | Teclado |
 | --- | --- | --- |
 | Cambiar de vista | botones de abajo | `1` a `4` |
-| Recorrer | arrastrar o rueda | flechas |
+| Recorrer los discos | arrastrar o rueda | `←` `→` |
 | Elegir un disco | clic | `Enter` |
-| Girar la caja | arrastrar | flechas |
+| Girar la caja | arrastrar | `Shift` y las flechas |
 | Abrir y cerrar la tapa | clic en la caja o en la tapa | `Enter` |
-| Elegir un tema | clic en su nombre, dentro de la tapa abierta; sigue de ahí al final | |
-| Reproducir o pausar | clic en el disco, con la tapa abierta | espacio |
-| Ir al disco que suena | | `s` |
-| Tema siguiente o anterior | | `n` y `p`, o las teclas multimedia |
-| Volver | botón | `Escape` |
-| Pantalla completa | | `f` |
+| Elegir un tema | clic en su nombre, dentro de la tapa; sigue de ahí al final | `Tab` y `Enter`, con la tapa abierta |
+| Reproducir o pausar | clic en el disco, con la tapa abierta | `Space` |
+| Atrás o adelante 5 s | | `←` `→`, con la tapa abierta |
+| Tema siguiente o anterior | | `N` y `P`, o las teclas multimedia |
+| Volumen, silenciar | rueda, con la tapa abierta | `↑` `↓`, `M` |
+| Ir al disco que suena | doble clic en el fondo | `L` |
+| Volver | botón | `Esc` |
+| Pantalla completa | | `F` |
+| Ver las teclas y elegir idioma | | `?` |
 
 Los botones y el puntero se esconden solos cuando la mano se queda quieta. Muestra 20 discos. Con `?n=all` en la dirección, todos.
 
@@ -42,10 +45,12 @@ Para que suene por AIMP, a través de B-Side, crear `config.json` en esta carpet
 - `src/shaders.js` tiene los materiales: plástico que deforma lo que hay detrás, dorso con difracción, papel.
 - `src/stage.js` dibuja las cajas de la más lejana a la más cercana, para que cada una se vea a través de la siguiente.
 - `src/art.js` dibuja el disco y el lomo gastado a partir de la carátula.
+- `src/words.js` tiene todos los textos de la página, en inglés y en español, y la lista de teclas.
+- `src/tracklist.js` reparte los temas en el interior de la tapa.
 - `src/players/` tiene las dos salidas de sonido, la página y AIMP, con la misma interfaz. `src/flac.js` corta los FLAC en cuadros.
 - `server/` sirve la página y los temas de la colección en 127.0.0.1, solo para leer.
 
-`npm run check` corre tipos, estilo y tests. `node tools/try.mjs --gpu` usa la página con mouse y teclado en un navegador oculto y un B-Side simulado. `node tools/listen.mjs` compara, sin que suene, lo que sale del reproductor con el original. `node tools/same.mjs --gpu` comprueba que redibujar solo el disco que gira da la misma imagen que dibujar todo. `node tools/measure.mjs` mide el costo en la placa. Las capturas quedan en `shots/` y `stages/`, que git ignora porque muestran carátulas.
+`npm run check` corre tipos, estilo y tests. `node tools/try.mjs --gpu` usa la página con mouse y teclado en un navegador oculto y un B-Side simulado. `node tools/keys.mjs --gpu` hace todo el recorrido sin mouse. `node tools/turn.mjs --gpu` comprueba hacia dónde gira el disco. `node tools/listen.mjs` compara, sin que suene, lo que sale del reproductor con el original. `node tools/same.mjs --gpu` comprueba que redibujar solo el disco que gira da la misma imagen que dibujar todo. `node tools/measure.mjs` mide el costo en la placa. Las capturas quedan en `shots/` y `stages/`, que git ignora porque muestran carátulas.
 
 ## Librerías y recursos
 
