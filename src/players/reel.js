@@ -9,15 +9,22 @@ class Reel extends AudioWorkletProcessor {
   turn = 0
   session = 0
   ending = false
+  /** Straight from the worker that decodes. @type {MessagePort | null} */
+  feeder = null
 
   constructor() {
     super()
-    this.port.onmessage = (/** @type {MessageEvent} */ { data }) => {
-      if (data.start !== undefined) Object.assign(this, { queue: [], at: 0, played: 0, ending: false, session: data.start })
+    const hear = (/** @type {MessageEvent} */ { data }) => {
+      if (data.feeder) {
+        const feeder = /** @type {MessagePort} */ (data.feeder)
+        feeder.onmessage = hear
+        this.feeder = feeder
+      } else if (data.start !== undefined) Object.assign(this, { queue: [], at: 0, played: 0, ending: false, session: data.start })
       else if (data.session !== this.session) return
       else if (data.end) this.ending = true
       else this.queue.push(data.sound)
     }
+    this.port.onmessage = hear
   }
 
   /** @param {Float32Array[][]} _ @param {Float32Array[][]} outputs */
@@ -36,7 +43,11 @@ class Reel extends AudioWorkletProcessor {
     }
     this.played += filled
     const done = this.ending && !this.queue.length
-    if (done || ++this.turn % 16 === 0) this.port.postMessage({ session: this.session, played: this.played, starved: filled < out[0].length && !done, done })
+    if (done || ++this.turn % 16 === 0) {
+      const told = { session: this.session, played: this.played, starved: filled < out[0].length && !done, done }
+      this.port.postMessage(told)
+      this.feeder?.postMessage(told)
+    }
     if (done) this.ending = false
     return true
   }

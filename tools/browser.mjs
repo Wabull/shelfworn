@@ -13,8 +13,8 @@ const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 /** The DJ as the tools see it: it answers, and nothing sounds. @param {{ tool: string }} call */
 export const silentDj = async (call) => ({ status: 200, body: call.tool === 'now_playing' ? { data: { state: 'stopped', albumId: null } } : { data: { ok: true } } })
 
-/** @param {{ width: number, height: number, gpu: boolean, query?: string, ask?: typeof silentDj, output?: string, collection?: Parameters<typeof createApp>[0], scale?: number }} options */
-export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', collection, scale = 1 }) {
+/** @param {{ width: number, height: number, gpu: boolean, query?: string, ask?: typeof silentDj, output?: string, collection?: Parameters<typeof createApp>[0], scale?: number, more?: string[] }} options */
+export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', collection, scale = 1, more = [] }) {
   if (gpu) await waitForCard()
   const server = createApp(collection ?? (await openCollection()), { ask, output })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(null)))
@@ -25,7 +25,7 @@ export async function openPage({ width, height, gpu, query = '', ask = silentDj,
     headless: true,
     userDataDir: profile,
     defaultViewport: { width, height, deviceScaleFactor: scale },
-    args: ['--lang=en-US', '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(gpu ? ['--use-angle=d3d11', '--force_high_performance_gpu', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'])]
+    args: [...more, '--lang=en-US', '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(gpu ? ['--use-angle=d3d11', '--force_high_performance_gpu', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'])]
   })
   const page = await browser.newPage()
   page.on('console', (m) => m.type() === 'error' && console.error('page:', m.text()))
@@ -48,5 +48,5 @@ export async function openPage({ width, height, gpu, query = '', ask = silentDj,
     await close()
     throw error
   }
-  return { page, close, port }
+  return { page, close, port, pid: Number(browser.process()?.pid) }
 }

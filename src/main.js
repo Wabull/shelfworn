@@ -3,6 +3,7 @@ import { Euler, Quaternion, Vector3 } from 'three'
 import { seeded } from './art.js'
 import { albumAt, CLOSE_UP, lensAt, only, poseBetween, REST, share, viewOf } from './layouts.js'
 import { createPlayer } from './players/player.js'
+import { createQuality, LEVELS } from './quality.js'
 import { createStage, maskTexture, skinTexture } from './stage.js'
 import { listLayout, rowAt } from './tracklist.js'
 import { VIEWS } from './views/index.js'
@@ -17,6 +18,8 @@ const query = new URLSearchParams(location.search)
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
 const canvas = /** @type {HTMLCanvasElement} */ ($('stage'))
 const LIST_PRINT = 768
+/** For the tools: `?sharp=1.25` draws always the same. */
+const fixed = query.has('sharp') ? { ...LEVELS[0], sharp: Number(query.get('sharp')) } : null
 /** What is remembered from one day to the next: the volume and the language. @param {string} key @param {string} [value] */
 function remember(key, value) {
   try {
@@ -30,7 +33,23 @@ const KEEP = 72 // skins kept on the graphics card; the ones not seen for longes
 
 /** @type {Album[]} */
 const albums = await (await fetch(`/api/albums?n=${query.get('n') ?? 20}`)).json()
-const stage = await createStage(canvas, { sharpness: Number(query.get('sharp')) || 1.25 })
+/** Pictures since anything but a steady disc moved. */
+let calm = 0
+const quality = createQuality()
+const stage = await createStage(canvas, {
+  taken() {
+    quality.worse(performance.now())
+  },
+  given() {
+    fit()
+    wake()
+  }
+})
+/** Makes the picture's buffers for the window and the quality of now, or for less when the card has no room. */
+function fit() {
+  while (!stage.resize(fixed ?? LEVELS[quality.level()]) && quality.worse(performance.now()));
+  calm = 0
+}
 
 // --- Skins: each album's textures, made when its case comes near -----------------------------------
 
@@ -498,8 +517,8 @@ function render(onlyDiscs = false) {
 let before = 0
 let running = false
 let frozen = false
-/** Pictures since anything but a steady disc moved. */
-let calm = 0
+/** When the last whole picture was drawn, if it was the one before. */
+let lastWhole = 0
 /** The last intervals between frames, in milliseconds. @type {number[]} */
 const frames = []
 
@@ -512,10 +531,14 @@ function frame(/** @type {number} */ t) {
   before = t
   calm = moving || discs === 'changing' ? 0 : calm + 1
   render(calm > 2)
+  // Only whole pictures say what the card can do, and not the first after a rest.
+  if (lastWhole && calm <= 2 && quality.frame(t - lastWhole, t)) fit()
+  lastWhole = calm <= 2 ? t : 0
   if ((moving || discs !== 'still') && !document.hidden && !frozen) requestAnimationFrame(frame)
   else {
     running = false
     before = 0
+    lastWhole = 0
   }
 }
 /** Nothing is drawn while nothing moves: a still shelf costs the graphics card nothing. */
@@ -971,10 +994,38 @@ $('views').addEventListener('click', (e) => {
 })
 $('back').addEventListener('click', leave)
 $('play').addEventListener('click', playOrPause)
-addEventListener('resize', () => {
-  stage.resize()
+
+let still = 0
+/** The window changed its size, or its screen. Its shape is followed at once; the buffers wait until it is still. */
+function reshape() {
+  stage.reshape()
+  clearTimeout(still)
+  still = window.setTimeout(() => {
+    fit()
+    wake()
+    void askPace()
+  }, 180)
   wake()
-})
+}
+addEventListener('resize', reshape)
+let ratio = matchMedia(`(resolution: ${devicePixelRatio}dppx)`)
+function otherScreen() {
+  ratio.removeEventListener('change', otherScreen)
+  ratio = matchMedia(`(resolution: ${devicePixelRatio}dppx)`)
+  ratio.addEventListener('change', otherScreen)
+  reshape()
+}
+ratio.addEventListener('change', otherScreen)
+
+/** How long a frame of this screen takes, with nothing being drawn. */
+async function askPace() {
+  const next = () => /** @type {Promise<number>} */ (new Promise(requestAnimationFrame))
+  while (running) await new Promise((resolve) => setTimeout(resolve, 400))
+  const times = [await next()]
+  while (times.length < 13) times.push(await next())
+  if (running) return // it would be our own pace
+  quality.screen(times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b)[6])
+}
 document.addEventListener('visibilitychange', wake)
 new EventSource('/api/alive') // the server stops by itself when the last window closes
 
@@ -999,10 +1050,12 @@ Object.assign(window, {
       turnDiscs(dt)
       render()
     },
-    placed: () => placed, gauge, sound, keyboard, zoom, near, speak, render, step, turn: turnDiscs, discOf, now, player,
+    placed: () => placed, slots: () => slots, arrange, lens: () => lensAt(mix), mixAt: (/** @type {number} */ slot) => mixFor(slot - state.scroll), gauge, sound, keyboard, zoom, near, quality, fit, speak, render, step, turn: turnDiscs, discOf, now, player,
     ready: () => making === 0 && wanted.length > 0 && wanted.every((a) => skins.get(a.id)?.skin)
   }
 })
 
 speak(language)
+fit()
 wake()
+void askPace()

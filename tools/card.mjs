@@ -9,6 +9,22 @@ const run = (/** @type {string} */ file, /** @type {string[]} */ args) => execFi
 /** Megabytes in use on the card. */
 export const cardMemory = () => Number(run('nvidia-smi', ['--query-gpu=memory.used', '--format=csv,noheader,nounits']).trim())
 
+/**
+ * Megabytes of the card a browser holds, by its own count: what other programs do does not change it.
+ * @param {number} pid the browser's
+ */
+export function browserMemory(pid) {
+  const script = `$ids = @(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | ForEach-Object ProcessId) + ${pid}
+    (Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory | Where-Object { $_.Name -match '^pid_([0-9]+)_' -and $ids -contains [int]$Matches[1] } | Measure-Object DedicatedUsage -Sum).Sum / 1MB`
+  return Math.round(Number(run('powershell', ['-NoProfile', '-Command', script]).trim().replace(',', '.')))
+}
+
+/** Errors the card's driver has written down since a moment. @param {Date} since */
+export function driverErrors(since) {
+  const script = `@(Get-WinEvent -FilterHashtable @{ LogName='System'; ProviderName='nvlddmkm'; StartTime=[DateTime]::Parse('${since.toISOString()}') } -ErrorAction SilentlyContinue).Count`
+  return Number(run('powershell', ['-NoProfile', '-Command', script]).trim())
+}
+
 /** Why the card should be left alone now, or null when it is free. */
 export function cardBusy() {
   if (existsSync(join(homedir(), '.config/escritorio/modo-juego.on'))) return 'game mode is on'

@@ -20,7 +20,6 @@ const HINGE_X = -6.35
 const DISC_BOX = new Box3(new Vector3(DISC.x - 5.7, -5.7, -0.1), new Vector3(DISC.x + 5.7, 5.7, 0.35))
 const BOX = new Box3(new Vector3(-7.1, -6.25, -0.63), new Vector3(7.1, 6.25, 0.63))
 const OPEN_LID = new Box3(new Vector3(-19.8, -6.25, -0.63), new Vector3(-7.1, 6.25, 0))
-const SAMPLES = 4
 /** The track list, a hair in front of the lid's inner face. With the lid shut its left is the case's right. */
 const LIST = { left: 6.98, top: PRINT.height / 2, z: 0.49 }
 /** Everything the lid sweeps while it turns. */
@@ -56,8 +55,11 @@ export function maskTexture(image, anisotropy) {
   return t
 }
 
-/** @param {HTMLCanvasElement} canvas @param {{ sharpness?: number }} [options] samples per screen pixel, each way */
-export async function createStage(canvas, { sharpness = 1.25 } = {}) {
+/**
+ * @param {HTMLCanvasElement} canvas
+ * @param {{ taken?: () => void, given?: () => void }} [tell] when the graphics card is taken away from the page, and when it is back
+ */
+export async function createStage(canvas, { taken, given } = {}) {
   const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' })
   renderer.autoClear = false
   renderer.toneMapping = NoToneMapping
@@ -188,11 +190,11 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
   )
 
   const picture = { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter }
-  // The cases are drawn with four samples a pixel: their bevels are thinner than one. `copy` is that
+  // The cases are drawn with several samples a pixel: their bevels are thinner than one. `copy` is that
   // picture with the samples averaged, which the plastic bends and the last pass shows.
   const target = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
-  const many = gl.createFramebuffer()
-  const [manyColour, manyDepth] = [gl.createRenderbuffer(), gl.createRenderbuffer()]
+  let many = gl.createFramebuffer()
+  let [manyColour, manyDepth] = [gl.createRenderbuffer(), gl.createRenderbuffer()]
   // Missing from three's types; made for headsets, which bring their own framebuffer too.
   const adopt = () => /** @type {any} */ (renderer).setRenderTargetFramebuffer(target, many)
   const copy = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
@@ -213,15 +215,34 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
 
   const camera = new PerspectiveCamera(42.7, 1, 1, 400)
 
-  function resize() {
+  /** What the buffers were made for. */
+  let made = ''
+  let lost = false
+
+  /** The shape of the window, at once. The buffers stay: while a window is being stretched the page stretches the picture, drawn for its new shape. */
+  function reshape() {
+    camera.aspect = (canvas.clientWidth || 1) / (canvas.clientHeight || 1)
+  }
+
+  /**
+   * Makes the buffers for the window as it is now, unless they already are. Heavy: once the window is still.
+   * @param {{ sharp: number, samples: number, most: number }} level @returns {boolean} false when the card has no room for them
+   */
+  function resize({ sharp, samples, most }) {
+    reshape()
     const ratio = Math.min(2, window.devicePixelRatio || 1)
     const w = canvas.clientWidth || 1
     const h = canvas.clientHeight || 1
-    renderer.setPixelRatio(ratio)
-    renderer.setSize(w, h, false)
-    // Enough samples for hairline bevels, capped so a 4K screen does not ask for 18 million.
-    const sharp = Math.min(sharpness, Math.sqrt(6.2e6 / (w * h * ratio * ratio)))
-    size.set(Math.round(w * ratio * sharp), Math.round(h * ratio * sharp))
+    const wanted = [w, h, ratio, sharp, samples, most].join()
+    if (lost || wanted === made) return true
+    made = wanted
+    if (renderer.domElement.width !== Math.floor(w * ratio) || renderer.domElement.height !== Math.floor(h * ratio)) {
+      renderer.setPixelRatio(ratio)
+      renderer.setSize(w, h, false)
+    }
+    const k = Math.min(sharp, Math.sqrt((most * 1e6) / (w * h * ratio * ratio)))
+    size.set(Math.round(w * ratio * k), Math.round(h * ratio * k))
+    while (gl.getError() !== gl.NO_ERROR); // not ours
     target.setSize(size.x, size.y)
     copy.setSize(size.x, size.y)
     shown.setSize(size.x, size.y)
@@ -229,18 +250,33 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
     renderer.state.bindFramebuffer(gl.FRAMEBUFFER, many)
     for (const [buffer, format, at] of /** @type {const} */ ([[manyColour, gl.RGBA16F, gl.COLOR_ATTACHMENT0], [manyDepth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]])) {
       gl.bindRenderbuffer(gl.RENDERBUFFER, buffer)
-      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, SAMPLES, format, size.x, size.y)
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, size.x, size.y)
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, buffer)
     }
     gl.bindRenderbuffer(gl.RENDERBUFFER, null)
+    const whole = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
     renderer.initRenderTarget(copy)
     renderer.initRenderTarget(shown)
     half.setSize(Math.round((540 * w) / h), 540)
     softA.setSize(Math.round((270 * w) / h), 270)
     softB.setSize(Math.round((270 * w) / h), 270)
     finish.uniforms.uTexel.value.set(1 / size.x, 1 / size.y)
-    camera.aspect = w / h
+    return whole && gl.getError() === gl.NO_ERROR
   }
+
+  // The card can be taken away: its driver starts again, or it has no memory left. three makes its
+  // own things again when it comes back; the buffers of many samples are ours.
+  canvas.addEventListener('webglcontextlost', () => {
+    lost = true
+    taken?.()
+  })
+  canvas.addEventListener('webglcontextrestored', () => {
+    lost = false
+    made = ''
+    many = gl.createFramebuffer()
+    ;[manyColour, manyDepth] = [gl.createRenderbuffer(), gl.createRenderbuffer()]
+    given?.()
+  })
 
   /** Averages part of the picture: into `copy`, for a case's plastic to bend, or to be shown. @param {[number, number, number, number]} rect */
   function keepBehind([x, y, w, h], into = copy) {
@@ -307,6 +343,7 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
    * @param {Placed[]} [turned] when nothing but these discs moved since the last picture, only they are drawn again
    */
   function draw(cases, view, turned) {
+    if (lost) return
     renderer.info.reset()
     camera.fov = view.fov
     // A longer lens stands further away: its depth range follows.
@@ -445,6 +482,5 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
     return { x, y, size: size / scale }
   }
 
-  resize()
-  return { draw, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn }
+  return { draw, reshape, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn }
 }
