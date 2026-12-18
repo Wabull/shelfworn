@@ -11,7 +11,7 @@ import { findFrame, frameCutter, streamInfo } from '../flac.js'
 
 const PIECE = 1 << 20 // bytes asked for at a time
 const LOOK = 1 << 17 // bytes read to find a frame: several fit
-const PATIENCE = 12 // times a piece is asked for again when the connection fails, a minute and a half in all
+const PATIENCE = 15 // times a piece is asked for again when the connection fails, a minute and a half in all
 
 let session = 0
 let ahead = 12

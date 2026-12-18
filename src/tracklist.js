@@ -3,6 +3,12 @@
 
 /** The printable part of the lid's inner face. */
 export const PRINT = { width: 12.46, height: 12.1 }
+/**
+ * In a tall window the open case lies on its side, the disc above the lid, and the list is printed to
+ * be read that way: where a point of the lid falls on the list. The lid is almost square, so both share their middle.
+ * @param {{ x: number, y: number }} at
+ */
+export const onItsSide = ({ x, y }) => ({ x: (PRINT.width - PRINT.height) / 2 + y, y: (PRINT.height + PRINT.width) / 2 - x })
 const SIDE = 0.75
 const RIGHT = 0.5
 const TOP = 0.55

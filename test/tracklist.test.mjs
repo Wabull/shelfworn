@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { listLayout, PRINT, rowAt } from '../src/tracklist.js'
+import { listLayout, onItsSide, PRINT, rowAt } from '../src/tracklist.js'
 
 test('every line has its own place on the lid, however many tracks there are', () => {
   for (let n = 1; n <= 99; n++) {
@@ -22,4 +22,15 @@ test('a touch finds the line under it, only as far as its words go', () => {
   assert.equal(rowAt(layout, lengths, { x: first.x + 4, y: first.y + 0.1 }), -1)
   assert.equal(rowAt(layout, lengths, { x: 1, y: 0 }), -1)
   assert.equal(rowAt(layout, lengths, null), -1)
+})
+
+test('on its side the list is read a quarter turn round, and all of it is on the lid', () => {
+  const middle = { x: PRINT.width / 2, y: PRINT.height / 2 }
+  const there = onItsSide(middle)
+  assert.ok(Math.hypot(there.x - middle.x, there.y - middle.y) < 1e-9, 'round its middle')
+  // Lying down, the lid's right is above, and its top on the left.
+  assert.ok(onItsSide({ x: 12, y: 6 }).y < onItsSide({ x: 0, y: 6 }).y)
+  assert.ok(onItsSide({ x: 6, y: 0 }).x < onItsSide({ x: 6, y: 12 }).x)
+  const [from, to] = [onItsSide({ x: PRINT.width, y: 0 }), onItsSide({ x: 0, y: PRINT.height })]
+  for (let n = 1; n <= 99; n++) for (const r of listLayout(n).rows) assert.ok(r.x > from.x && r.y > from.y && r.x + r.width < to.x + 0.35 && r.y + r.height < to.y, `${n} tracks`)
 })

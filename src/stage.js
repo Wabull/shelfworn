@@ -11,7 +11,7 @@ import { hairlines } from './art.js'
 import { lensFor, standBack } from './layouts.js'
 import { fineness } from './quality.js'
 import { BLUR, FINISH, GLASS, SOLID } from './shaders.js'
-import { PRINT } from './tracklist.js'
+import { onItsSide, PRINT } from './tracklist.js'
 
 /** Where the disc lies in the model, in centimetres (blender/case.py). */
 const DISC = new Vector2(0.73, 0)
@@ -33,7 +33,7 @@ const SWEEP = new Box3(new Vector3(-21.4, -6.3, -0.7), new Vector3(7.2, 6.3, 14.
  * @typedef {{ ink: Texture, vivid: [number, number, number], lit: { rect: Rect | null, amount: number }[], mark: number }} List its lines that stand out: `lit`, three at most; `mark` underlines the third
  * @typedef {{ z: number, x: number, y: number }} Zoom how many times closer, and how far the picture moved, in half pictures
  * @typedef {{ track: number, trackShows: number, volume: number, volumeShows: number }} Gauge
- * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number, list?: List | null, gauge?: Gauge, focus?: number, seen?: boolean }} Placed `focus`: lit as the one the keyboard is on; `seen`: filled in by draw
+ * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number, list?: List | null, tall?: boolean, gauge?: Gauge, focus?: number, seen?: boolean }} Placed `tall`: it opens on its side, and its list is read that way; `focus`: lit as the one the keyboard is on; `seen`: filled in by draw
  */
 
 const full = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))
@@ -171,16 +171,20 @@ export async function createStage(canvas, { taken, given } = {}) {
     uInk: { value: 0 },
     uMark: { value: 0 }
   }
-  const sheet = new BufferGeometry()
-  const [l, r, t, b] = [LIST.left, LIST.left - PRINT.width, LIST.top, LIST.top - PRINT.height]
-  sheet.setAttribute('position', new Float32BufferAttribute([l, t, LIST.z, l, b, LIST.z, r, b, LIST.z, l, t, LIST.z, r, b, LIST.z, r, t, LIST.z], 3))
-  sheet.setAttribute('normal', new Float32BufferAttribute(Array.from({ length: 6 }, () => [0, 0, -1]).flat(), 3))
-  sheet.setAttribute('uv', new Float32BufferAttribute([0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0], 2))
+  const sheet = (read = (/** @type {{ x: number, y: number }} */ at) => at) => {
+    const corners = [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]].map(([x, y]) => ({ x: x * PRINT.width, y: y * PRINT.height }))
+    const g = new BufferGeometry()
+    g.setAttribute('position', new Float32BufferAttribute(corners.flatMap(({ x, y }) => [LIST.left - x, LIST.top - y, LIST.z]), 3))
+    g.setAttribute('normal', new Float32BufferAttribute(corners.flatMap(() => [0, 0, -1]), 3))
+    g.setAttribute('uv', new Float32BufferAttribute(corners.map(read).flatMap(({ x, y }) => [x / PRINT.width, y / PRINT.height]), 2))
+    return g
+  }
   const listMaterial = new ShaderMaterial({
     vertexShader: SOLID.vertexShader, fragmentShader: SOLID.list, uniforms: { ...shared, ...listInk },
     side: DoubleSide, forceSinglePass: true, blending: NormalBlending, transparent: true, depthWrite: false
   })
-  const listPrint = group([[sheet, listMaterial]], lidMatrix)
+  const listPrint = group([[sheet(), listMaterial]], lidMatrix)
+  const listOnItsSide = group([[sheet(onItsSide), listMaterial]], lidMatrix)
   /** @param {List} list @param {number} open */
   function inkList({ ink, vivid, lit, mark }, open) {
     listInk.uMark.value = mark
@@ -194,13 +198,14 @@ export async function createStage(canvas, { taken, given } = {}) {
   }
 
   const uGauge = { value: new Vector4() }
+  const uRoll = { value: 0 }
   const gaugePlate = new BufferGeometry()
   const near = 6.3
   gaugePlate.setAttribute('position', new Float32BufferAttribute([-near, -near, near, -near, near, near, -near, -near, near, near, -near, near].flatMap((v, i, all) => (i % 2 ? [] : [v + DISC.x, all[i + 1] + DISC.y, 0.2])), 3))
   gaugePlate.setAttribute('normal', new Float32BufferAttribute(Array.from({ length: 6 }, () => [0, 0, 1]).flat(), 3))
   gaugePlate.setAttribute('uv', new Float32BufferAttribute(new Array(12).fill(0), 2))
   const gaugePrint = group(
-    [[gaugePlate, new ShaderMaterial({ vertexShader: SOLID.vertexShader, fragmentShader: SOLID.gauge, uniforms: { ...shared, uGauge }, blending: NormalBlending, transparent: true, depthWrite: false, depthTest: false })]],
+    [[gaugePlate, new ShaderMaterial({ vertexShader: SOLID.vertexShader, fragmentShader: SOLID.gauge, uniforms: { ...shared, uGauge, uRoll }, blending: NormalBlending, transparent: true, depthWrite: false, depthTest: false })]],
     caseMatrix
   )
 
@@ -430,7 +435,8 @@ export async function createStage(canvas, { taken, given } = {}) {
         // Seen from inside, the ink lies on the plastic; from outside, the plastic covers it.
         const inside = eye.set(0, 0, 0).applyMatrix4(inverse.copy(lidMatrix).invert()).z < LIST.z
         if (list) inkList(list, c.open)
-        if (list && !inside) renderer.render(listPrint, camera)
+        const print = c.tall ? listOnItsSide : listPrint
+        if (list && !inside) renderer.render(print, camera)
         if (clear) {
           renderer.render(piece.hollow, camera)
           renderer.render(piece.plain, camera)
@@ -438,8 +444,9 @@ export async function createStage(canvas, { taken, given } = {}) {
           keepBehind(rect)
           renderer.render(piece.surface, camera)
         }
-        if (list && inside) renderer.render(listPrint, camera)
+        if (list && inside) renderer.render(print, camera)
         if (piece === pieces.body && fromFront && c.gauge && c.gauge.trackShows + c.gauge.volumeShows > 0) {
+          uRoll.value = c.tall ? (Math.PI / 2) * c.open : 0
           uGauge.value.set(c.gauge.track, c.gauge.trackShows, c.gauge.volume, c.gauge.volumeShows)
           renderer.render(gaugePrint, camera)
         }
@@ -575,7 +582,8 @@ export async function createStage(canvas, { taken, given } = {}) {
     if (ray.origin.z > LIST.z || far < 0 || far > tray) return null
     hit.copy(ray.origin).addScaledVector(ray.direction, far)
     const at = { x: LIST.left - hit.x, y: LIST.top - hit.y }
-    return at.x > 0 && at.x < PRINT.width && at.y > 0 && at.y < PRINT.height ? at : null
+    if (!(at.x > 0 && at.x < PRINT.width && at.y > 0 && at.y < PRINT.height)) return null
+    return c.tall ? onItsSide(at) : at
   }
 
   /**

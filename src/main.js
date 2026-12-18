@@ -1,7 +1,7 @@
 // The page: which view, which case is in focus, what the person's hand does, and playing the album.
 import { Euler, Quaternion, Vector3 } from 'three'
 import { seeded } from './art.js'
-import { albumAt, CLOSE_UP, lensAt, only, poseAmong, poseBetween, REST, share, viewOf } from './layouts.js'
+import { albumAt, CLOSE_UP, lensAt, only, poseAmong, poseBetween, REST, restIn, share, viewOf } from './layouts.js'
 import { groups, orderFor, ORDERS } from './order.js'
 import { headset } from './players/headset.js'
 import { createPlayer } from './players/player.js'
@@ -573,12 +573,14 @@ function arrange() {
     if (!skin) return
     const come = easeOut(state.since / 0.85)
     const o = c.open
+    const { tall, roll, y } = restIn(canvas.clientWidth / canvas.clientHeight)
     placed.push({
-      position: new Vector3(REST.shut.x, 0, REST.shut.z + (REST.open.z - REST.shut.z) * o - 9 * (1 - come)),
-      quaternion: new Quaternion().setFromEuler(new Euler(c.pitch + REST.pitch, c.yaw + REST.yaw * (1 - o * 0.55) - 0.16 * (1 - come), 0)),
+      position: new Vector3(REST.shut.x, y * o, REST.shut.z + (REST.open.z - REST.shut.z) * o - 9 * (1 - come)),
+      quaternion: new Quaternion().setFromEuler(new Euler(c.pitch + REST.pitch, c.yaw + REST.yaw * (1 - o * 0.55) - 0.16 * (1 - come), 0)).multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), roll * o)),
       skin: near.get(c.album.id)?.skin ?? { ...skin, print: c.print ?? skin.print },
       open: o,
-      spin: discOf(c.album.id).spin,
+      spin: discOf(c.album.id).spin + roll * o, // what is on the disc stays upright
+      tall,
       album: c.album.id,
       list: c.list,
       gauge,
@@ -625,7 +627,7 @@ function arrange() {
 /** @param {boolean} [onlyDiscs] when nothing else moved since the last picture */
 function render(onlyDiscs = false) {
   arrange()
-  stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), wide: state.chosen ? 0.55 + 0.42 * state.chosen.open : 0.7, fade: state.fade, close: state.chosen ? 1 : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
+  stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), wide: state.chosen ? 0.55 + (restIn(canvas.clientWidth / canvas.clientHeight).wide - 0.55) * state.chosen.open : 0.7, fade: state.fade, close: state.chosen ? 1 : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
   if (!onlyDiscs) placeGuides()
 }
 

@@ -192,13 +192,15 @@ void main() {
   // Two marks round the disc that come and go: how far the track is, and the volume.
   gauge: COMMON + /* glsl */ `
 uniform vec2 uDisc;
+uniform float uRoll;     // how far the case lies on its side: the top stays the top
 uniform vec4 uGauge;     // the track's share gone by, how much that shows, the volume, how much that shows
 float line(float r, float at, float width) {
   float px = fwidth(r);
   return 1.0 - smoothstep(max(width, 0.55 * px), max(width, 0.55 * px) + px, abs(r - at));
 }
 void main() {
-  vec2 p = vLocal.xy - uDisc;
+  float c = cos(uRoll), s = sin(uRoll);
+  vec2 p = mat2(c, s, -s, c) * (vLocal.xy - uDisc);
   float r = length(p);
   float gone = atan(-p.x, -p.y) / 6.2831853 + 0.5; // from the top, to the right
   float track = line(r, 5.745, 0.014) * (gone < uGauge.x ? 0.85 : 0.13) * uGauge.y;

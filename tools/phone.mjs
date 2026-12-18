@@ -80,17 +80,39 @@ try {
   ok('another opens its lid')
   const before = bytes('api/audio')
   await page.tap('#play')
-  const first = await until((s) => s.playing && s.says === 'playing' && s.title !== '')
+  await until((s) => s.playing && s.says === 'playing' && s.title !== '')
   ok('and the button plays it (muted), with its name for the telephone')
   await wait(6000)
   ok(`after six seconds of music, ${(bytes('api/audio') - before).toFixed(1)} MB of it are here: what comes is a little ahead, not the disc`)
+  const third = await page.evaluate(() => {
+    const { cds } = /** @type {any} */ (window)
+    const { list } = cds.state.chosen
+    const row = list.layout.rows[2]
+    // Where its words are on the screen, found as a finger would: by trying.
+    /** @type {number[][]} */
+    const on = []
+    for (let y = 0; y < innerHeight; y += 3) for (let x = 0; x < innerWidth; x += 6) {
+      const at = cds.stage.onList(cds.placed()[0], x, y)
+      if (at && at.x > row.x && at.x < row.x + list.lengths[2] && at.y > row.y && at.y < row.y + row.height) on.push([x, y])
+    }
+    const [xs, ys] = [0, 1].map((k) => on.map((p) => p[k]))
+    return { id: list.tracks[2].id, x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2, high: Math.max(...ys) - Math.min(...ys) + 3 }
+  })
+  assert.ok(third.high >= 20, `a line only ${third.high} pixels high`)
+  await page.touchscreen.tap(third.x, third.y)
+  await until((s) => s.playing && s.track === third.id)
+  await wait(700)
+  await shot('playing')
+  ok(`a line of the list is ${third.high} pixels high, and a tap on it plays that track`)
+  await page.evaluate(() => /** @type {any} */ (window).cds.buttons.on.previoustrack())
+  await wait(900)
   const press = (/** @type {string} */ what) => page.evaluate((w) => /** @type {any} */ (window).cds.buttons.on[w](), what)
   await press('pause')
-  await until((s) => !s.playing && s.says === 'paused')
+  const paused = await until((s) => !s.playing && s.says === 'paused')
   await press('play')
   await until((s) => s.playing)
   await press('nexttrack')
-  await until((s) => s.playing && s.track !== first.track && s.title !== first.title)
+  await until((s) => s.playing && s.track !== paused.track && s.title !== paused.title)
   ok('the headset’s buttons: pause, play and next')
   lose(true)
   await wait(3000)
