@@ -17,18 +17,22 @@ async function cover(album, size) {
   return { image: small, native }
 }
 
-// Alpha apart from colour: the label's torn edge would darken otherwise.
-const still = (/** @type {OffscreenCanvas} */ c) => createImageBitmap(c, { premultiplyAlpha: 'none' })
+/** A picture as plain numbers, with its alpha apart from its colour: it goes to the card as it is, and in parts. @typedef {{ data: Uint8ClampedArray<ArrayBuffer>, width: number, height: number }} Pixels */
+/** @param {OffscreenCanvas} c @returns {Pixels} */
+function still(c) {
+  const { data, width, height } = /** @type {OffscreenCanvasRenderingContext2D} */ (c.getContext('2d')).getImageData(0, 0, c.width, c.height)
+  return { data, width, height }
+}
 
 addEventListener('message', async (/** @type {MessageEvent<{ job: number, album: Album, least: number, most: number, label: number, titles?: string[], wide?: number }>} */ { data }) => {
   const { job, album, least, most, label, titles, wide } = data
   const { image, native } = await cover(album, most).catch(() => ({ image: blankCover(album), native: 4096 }))
   if (titles) {
     const { list, lengths, vivid } = trackList(image, album, titles, wide)
-    const ink = await still(list)
-    return postMessage({ job, ink, lengths, vivid }, { transfer: [ink] })
+    const ink = still(list)
+    return postMessage({ job, ink, lengths, vivid }, { transfer: [ink.data.buffer] })
   }
-  const print = await still(discPrint(image, album, Math.max(least, Math.min(most, image.width, image.height))))
-  const spine = label ? await still(spineLabel(image, album, label)) : null
-  postMessage({ job, print, spine, native }, { transfer: spine ? [print, spine] : [print] })
+  const print = still(discPrint(image, album, Math.max(least, Math.min(most, image.width, image.height))))
+  const spine = label ? still(spineLabel(image, album, label)) : null
+  postMessage({ job, print, spine, native }, { transfer: [print, spine].flatMap((p) => (p ? [p.data.buffer] : [])) })
 })

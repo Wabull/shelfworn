@@ -2,15 +2,15 @@
 // programs, so what was easy a minute ago can be too much now. Pure: node --test can check it.
 
 /**
- * From the finest down. `sharp`: samples per screen pixel, each way; `samples`: of each of those, for
- * the bevels; `most`: millions of pixels it never goes past.
+ * From the finest down. `sharp`: pixels drawn for each of the screen's, each way, or of a 1080p screen's
+ * on a larger one; `samples`: of each of those, for the bevels.
  */
 export const LEVELS = [
-  { sharp: 1.25, samples: 4, most: 6.2 },
-  { sharp: 1, samples: 4, most: 4.2 },
-  { sharp: 1, samples: 2, most: 3 },
-  { sharp: 0.8, samples: 2, most: 2 },
-  { sharp: 0.62, samples: 2, most: 1.2 }
+  { sharp: 1.25, samples: 4 },
+  { sharp: 1, samples: 4 },
+  { sharp: 1, samples: 2 },
+  { sharp: 0.8, samples: 2 },
+  { sharp: 0.62, samples: 2 }
 ]
 
 /** Megabytes of the card left for the others, and for the covers still to come. */
@@ -18,10 +18,16 @@ const SPARE = 500
 /** What is taken without asking when nobody can tell how much is free: as a 1080p window at its best. */
 const MODEST = 270
 
-/** About how many megabytes of the card each level takes in a window, measured. @param {number} width @param {number} height its own pixels @param {number} ratio the canvas's for each of them */
-export const needs = (width, height, ratio) => LEVELS.map(({ sharp, samples, most }) => {
+/** Millions of pixels of a 1080p screen: on a larger one the cases are drawn as on this one, and the picture is stretched. Texts and buttons are the page's own, and stay sharp. */
+const FULL = 2.08
+/** How many pixels are drawn for each of the screen's, each way. @param {number} own the window's pixels, in millions @param {number} sharp the level's */
+export const fineness = (own, sharp) => (own > FULL ? Math.min(1, sharp) * Math.sqrt(FULL / own) : sharp)
+
+/** About how many megabytes of the card each level takes in a window, measured. @param {number} width @param {number} height its own pixels @param {number} ratio the screen's for each of them */
+export const needs = (width, height, ratio) => LEVELS.map((level) => {
   const own = (width * height * ratio * ratio) / 1e6
-  return Math.min(own * sharp * sharp, most) * (samples * 12 + 16) + own * 26
+  const k = fineness(own, level.sharp)
+  return own * (k ** 2 * (level.samples * 12 + 16) + Math.min(1, k) ** 2 * 26)
 })
 
 /**
@@ -31,7 +37,8 @@ export const needs = (width, height, ratio) => LEVELS.map(({ sharp, samples, mos
 export function finest(need, has, free) {
   const fits = (/** @type {number} */ mb) => (free === null ? mb <= Math.max(has, MODEST) : (mb > has ? mb : mb - has) <= free - SPARE)
   const first = need.findIndex(fits)
-  return first < 0 ? need.length - 1 : first
+  // On a large screen two levels can come out the same: they are one.
+  return first < 0 ? need.length - 1 : need.lastIndexOf(need[first])
 }
 
 const LOOK = 20 // frames looked at before deciding

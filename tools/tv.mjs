@@ -63,8 +63,10 @@ try {
       if (!round) console.log(`    ${room ?? 'unknown'} MB free: quality ${there.level}, ${took} MB more, the whole card at ${there.most} MB at most; longest frame ${there.longest} ms, and ${back.longest} ms back`)
     }
   }
-  assert.deepEqual([levels['3000'][0], levels['100'][0]], [0, 4])
-  assert.ok(levels['1000'][0] <= levels['700'][0] && levels['null'][0] >= 3, JSON.stringify(levels))
+  // On a television the two finest come out the same, and count as the second.
+  assert.deepEqual([levels['3000'][0], levels['100'][0]], [1, 4])
+  // It takes less there than the laptop's window at its best, so not knowing what is free changes nothing.
+  assert.ok(levels['1000'][0] <= levels['700'][0] && levels['null'][0] === 1, JSON.stringify(levels))
   assert.ok(browserMemory(pid) - start < 120, 'memory is left behind')
   console.log('ok  twelve times to 4K and back: never more than there is free, never stopped, nothing left behind')
   assert.ok(!watch.seen.over)

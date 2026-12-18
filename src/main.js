@@ -17,6 +17,7 @@ import { decadeIn, KEYS, languageFor, LANGUAGES, WORDS } from './words.js'
 /** @typedef {import('./art.js').Album} Album */
 /** @typedef {import('./stage.js').Placed} Placed */
 /** @typedef {import('./stage.js').Skin} Skin */
+/** @typedef {import('./painter.js').Pixels} Pixels */
 
 const query = new URLSearchParams(location.search)
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
@@ -59,11 +60,21 @@ function fit() {
 /** Megabytes of the card the buffers take. */
 let taken = 0
 const need = () => needs(canvas.clientWidth, canvas.clientHeight, Math.min(2, devicePixelRatio))
-/** Asks how much of the card is free, and keeps the quality within it. @returns {Promise<boolean>} whether it changed */
-async function askRoom() {
+/**
+ * Asks how much of the card is free, and keeps the quality within it. An answer that takes longer than
+ * `patience` milliseconds is not waited for: it counts when it comes.
+ * @returns {Promise<boolean>} whether the quality changed
+ */
+async function askRoom(patience = 700) {
   if (fixed) return false
-  const { free } = await fetch('/api/card').then((res) => (res.ok ? res.json() : { free: null }), () => ({ free: null }))
-  return quality.limit(finest(need(), taken, free))
+  const asked = fetch('/api/card').then(async (res) => (res.ok ? /** @type {number | null} */ ((await res.json()).free) : null), () => null)
+  const free = await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, patience, 'late'))])
+  if (free !== 'late') return quality.limit(finest(need(), taken, free))
+  void asked.then((free) => {
+    if (quality.limit(finest(need(), taken, free))) fit()
+    wake()
+  })
+  return quality.limit(finest(need(), taken, null))
 }
 
 // --- Skins: each album's textures, made when its case comes near -----------------------------------
@@ -87,9 +98,9 @@ const order = (/** @type {Album} */ album, /** @type {object} */ how) =>
     jobs.set(++lastJob, resolve)
     painter.postMessage({ job: lastJob, album, ...how })
   })
-/** @type {(album: Album, how: { least: number, most: number, label: number }) => Promise<{ print: ImageBitmap, spine: ImageBitmap | null, native: number }>} */
+/** @type {(album: Album, how: { least: number, most: number, label: number }) => Promise<{ print: Pixels, spine: Pixels | null, native: number }>} */
 const paint = order
-/** @type {(album: Album, titles: string[], wide?: number) => Promise<{ ink: ImageBitmap, lengths: number[], vivid: [number, number, number] }>} */
+/** @type {(album: Album, titles: string[], wide?: number) => Promise<{ ink: Pixels, lengths: number[], vivid: [number, number, number] }>} */
 const paintList = (album, titles, wide) => order(album, { least: 48, most: 48, label: 0, titles, wide })
 
 /** The next album to paint: one on screen, or else one that soon could be, while there is room. */
@@ -105,12 +116,25 @@ function nextToPaint() {
   }
 }
 
+const MOVING = 1.5e6 // bytes of textures that go to the card with each picture
+const RESTING = 8e6
+let feeding = false
+/** Gives a texture to the card a little with each picture, and faster when there are none. @param {import('three').DataTexture} texture */
+function send(texture) {
+  const sent = stage.send(texture)
+  const rest = () => {
+    feeding = stage.feed(running && !document.hidden ? 0 : RESTING)
+    if (feeding) setTimeout(rest, 4)
+  }
+  if (!feeding) rest()
+  return sent
+}
+
 /** @param {Album} album @param {number} size the print's pixels @param {number} spineWide @returns {Promise<Skin>} */
 async function makeSkin(album, size, spineWide) {
   const { print, spine, native } = await paint(album, { least: size, most: size, label: spineWide })
-  const skin = { print: skinTexture(print, stage.anisotropy), label: skinTexture(/** @type {ImageBitmap} */ (spine), stage.anisotropy), native }
-  stage.renderer.initTexture(skin.print)
-  stage.renderer.initTexture(skin.label)
+  const skin = { print: skinTexture(print, stage.anisotropy), label: skinTexture(/** @type {Pixels} */ (spine), stage.anisotropy), native }
+  await Promise.all([send(skin.print), send(skin.label)])
   return skin
 }
 
@@ -427,9 +451,11 @@ async function fineList() {
   if (!c || !list || list.wide === wide) return
   list.wide = wide
   const { ink } = await paintList(c.album, list.tracks.map((t) => t.title), wide)
-  if (state.chosen !== c || list.wide !== wide) return ink.close()
+  const finer = maskTexture(ink, stage.anisotropy)
+  if (state.chosen === c && list.wide === wide) await send(finer)
+  if (state.chosen !== c || list.wide !== wide) return finer.dispose()
   list.ink.dispose()
-  list.ink = maskTexture(ink, stage.anisotropy)
+  list.ink = finer
   wake()
 }
 
@@ -701,8 +727,10 @@ function frame(/** @type {number} */ t) {
   const moving = step(dt)
   const discs = turnDiscs(dt)
   before = t
+  if (!moving && document.title !== caption) document.title = caption
   calm = moving || discs === 'changing' ? 0 : calm + 1
   render(calm > 2)
+  stage.feed(MOVING)
   // Only whole pictures say what the card can do, and not the first after a rest.
   if (lastWhole && calm <= 2 && quality.frame(t - lastWhole, t)) fit()
   lastWhole = calm <= 2 ? t : 0
@@ -773,6 +801,8 @@ help.addEventListener('click', (e) => {
 })
 help.addEventListener('close', () => stir())
 
+/** The window's title. Writing it can hold the picture for a tenth of a second, so it waits until nothing moves. */
+let caption = ''
 function controls() {
   const c = state.chosen
   $('views').hidden = Boolean(c)
@@ -782,7 +812,8 @@ function controls() {
   const mine = now.playing && now.albumId === c?.album.id
   $('play').querySelector('span')?.replaceChildren(words[mine ? 'pause' : 'play'])
   $('play').querySelector('path')?.setAttribute('d', mine ? 'M2 1h3v10H2zM7 1h3v10H7z' : 'M2.5 1.2v9.6L10.5 6z')
-  document.title = c ? `${c.album.title} · ${c.album.artist}` : 'Shelfworn'
+  caption = c ? `${c.album.title} · ${c.album.artist}` : 'Shelfworn'
+  if (!running) document.title = caption
 }
 
 function show(/** @type {string} */ view) {
@@ -817,9 +848,11 @@ function bringClose(album, pose) {
   state.chosen = c
   controls()
   // Close up, the print deserves every pixel the cover has.
-  const print = paint(album, { least: LIST_PRINT, most: 1400, label: 0 }).then(({ print }) => {
-    if (state.chosen !== c) return print.close()
-    c.print = skinTexture(print, stage.anisotropy)
+  const print = paint(album, { least: LIST_PRINT, most: 1400, label: 0 }).then(async ({ print }) => {
+    const finer = skinTexture(print, stage.anisotropy)
+    if (state.chosen === c) await send(finer)
+    if (state.chosen !== c) return finer.dispose()
+    c.print = finer
     wake()
   })
   return Promise.all([print, printList(c)])
@@ -831,10 +864,11 @@ async function printList(/** @type {Chosen} */ c) {
   const tracks = res.ok ? await res.json() : []
   if (!tracks.length) return
   const { ink, lengths, vivid } = await paintList(c.album, tracks.map((t) => t.title))
-  if (state.chosen !== c) return ink.close()
+  const sheet = maskTexture(ink, stage.anisotropy)
+  if (state.chosen === c) await send(sheet)
+  if (state.chosen !== c) return sheet.dispose()
   const none = () => ({ row: -1, rect: null, amount: 0 })
-  c.list = { tracks, layout: listLayout(tracks.length), lengths, ink: maskTexture(ink, stage.anisotropy), wide: 1408, vivid, mark: 0, lit: [none(), none(), none()], over: -1 }
-  stage.renderer.initTexture(c.list.ink)
+  c.list = { tracks, layout: listLayout(tracks.length), lengths, ink: sheet, wide: 1408, vivid, mark: 0, lit: [none(), none(), none()], over: -1 }
   wake()
 }
 
@@ -1339,8 +1373,9 @@ Object.assign(window, {
 })
 
 speak(language)
-await askRoom()
+await Promise.all([askRoom(), stage.compile()])
 fit()
+stage.warm()
 wake()
 // Another program can come and take what was free.
 setInterval(async () => {

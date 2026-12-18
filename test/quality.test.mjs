@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createQuality, finest, LEVELS, needs } from '../src/quality.js'
+import { createQuality, finest, fineness, LEVELS, needs } from '../src/quality.js'
 
 /**
  * Plays `seconds` of movement. @param {ReturnType<typeof createQuality>} q @param {number} seconds
@@ -66,7 +66,7 @@ test('it never asks for more of the card than there is', () => {
     const level = finest(tv, laptop[0], free)
     if (tv[level] > laptop[0]) assert.ok(level === LEVELS.length - 1 || tv[level] < free, `${free}: ${level}`)
   }
-  assert.equal(finest(tv, laptop[0], 3000), 0)
+  assert.equal(finest(tv, laptop[0], 3000), 1, 'the first two levels are the same there')
   assert.equal(finest(tv, laptop[0], 200), LEVELS.length - 1)
   // Already there, another program takes what was left: it gives some back, and does not take it again at once.
   const down = finest(tv, tv[0], 300)
@@ -74,9 +74,10 @@ test('it never asks for more of the card than there is', () => {
   assert.equal(finest(tv, tv[down], 300 + tv[0] - tv[down]), down)
 })
 
-test('when nobody can tell how much is free, a window as always is at its best, and a larger one starts coarse', () => {
+test('when nobody can tell how much is free, a window as always is at its best, and a larger one takes no more than it', () => {
   assert.equal(finest(laptop, 0, null), 0)
-  assert.ok(finest(tv, laptop[0], null) >= 3)
+  assert.ok(tv[finest(tv, laptop[0], null)] <= laptop[0])
+  assert.equal(finest(tv.map((mb) => mb * 4), laptop[0], null), 4, 'one that would is drawn coarse')
 })
 
 test('what the memory took away comes back with it, and what was too slow does not', () => {
@@ -90,4 +91,11 @@ test('what the memory took away comes back with it, and what was too slow does n
   q.worse(0)
   assert.ok(!q.limit(0))
   assert.equal(q.level(), 1)
+})
+
+test('a larger screen than 1080p is drawn with the pixels of one, and no more', () => {
+  for (const [w, h] of [[2560, 1440], [3840, 2160], [5120, 2880]]) {
+    for (const { sharp } of LEVELS) assert.ok(w * h * fineness((w * h) / 1e6, sharp) ** 2 <= 1920 * 1080 * 1.01)
+  }
+  assert.equal(fineness((1920 * 1080) / 1e6, 1.25), 1.25)
 })

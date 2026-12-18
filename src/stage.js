@@ -1,14 +1,15 @@
 // Draws the cases. One set of meshes is drawn once per visible case, far to near: so each case sees
 // the ones behind it through its plastic, and a collection costs textures, not geometry.
 import {
-  AdditiveBlending, Box3, BufferGeometry, CanvasTexture, Color, DoubleSide, Float32BufferAttribute, FrontSide, HalfFloatType,
+  AdditiveBlending, Box3, BufferGeometry, CanvasTexture, Color, DataTexture, DoubleSide, Float32BufferAttribute, FrontSide, HalfFloatType,
   LinearFilter, LinearMipmapLinearFilter, LinearSRGBColorSpace, Matrix4, Mesh, NoBlending, NoColorSpace, NormalBlending, NoToneMapping, OrthographicCamera, PerspectiveCamera,
-  Ray, RepeatWrapping, Scene, ShaderMaterial, SRGBColorSpace, Texture, Vector2, Vector3, Vector4, WebGLRenderer, WebGLRenderTarget
+  Ray, RepeatWrapping, Scene, ShaderMaterial, SRGBColorSpace, Vector2, Vector3, Vector4, WebGLRenderer, WebGLRenderTarget
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { hairlines } from './art.js'
 import { standBack } from './layouts.js'
+import { fineness } from './quality.js'
 import { BLUR, FINISH, GLASS, SOLID } from './shaders.js'
 import { PRINT } from './tracklist.js'
 
@@ -26,6 +27,7 @@ const LIST = { left: 6.98, top: PRINT.height / 2, z: 0.49 }
 const SWEEP = new Box3(new Vector3(-21.4, -6.3, -0.7), new Vector3(7.2, 6.3, 14.5))
 
 /**
+ * @typedef {import('three').Texture} Texture
  * @typedef {{ print: Texture, label: Texture, native: number }} Skin `native`: the pixels the cover really has
  * @typedef {{ x: number, y: number, width: number, height: number }} Rect
  * @typedef {{ ink: Texture, vivid: [number, number, number], lit: { rect: Rect | null, amount: number }[], mark: number }} List its lines that stand out: `lit`, three at most; `mark` underlines the third
@@ -37,18 +39,19 @@ const SWEEP = new Box3(new Vector3(-21.4, -6.3, -0.7), new Vector3(7.2, 6.3, 14.
 const full = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))
 const flat = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
 
-/** Laid out from the top down, as the model's own coordinates are. @param {ImageBitmap} image @param {number} anisotropy */
-export function skinTexture(image, anisotropy) {
-  const t = new Texture(image)
+/** Laid out from the top down, as the model's own coordinates are. @param {import('./painter.js').Pixels} image @param {number} anisotropy */
+export function skinTexture({ data, width, height }, anisotropy) {
+  const t = new DataTexture(new Uint8Array(data.buffer), width, height)
   t.needsUpdate = true
-  t.flipY = false
+  t.generateMipmaps = true
+  t.magFilter = LinearFilter
   t.colorSpace = SRGBColorSpace
   t.minFilter = LinearMipmapLinearFilter
   t.anisotropy = anisotropy
   return t
 }
 
-/** Masks, not colours. @param {ImageBitmap} image @param {number} anisotropy */
+/** Masks, not colours. @param {import('./painter.js').Pixels} image @param {number} anisotropy */
 export function maskTexture(image, anisotropy) {
   const t = skinTexture(image, anisotropy)
   t.colorSpace = NoColorSpace
@@ -229,21 +232,23 @@ export async function createStage(canvas, { taken, given } = {}) {
 
   /**
    * Makes the buffers for the window as it is now, unless they already are. Heavy: once the window is still.
-   * @param {{ sharp: number, samples: number, most: number }} level @returns {boolean} false when the card has no room for them
+   * @param {{ sharp: number, samples: number }} level @returns {boolean} false when the card has no room for them
    */
-  function resize({ sharp, samples, most }) {
+  function resize({ sharp, samples }) {
     reshape()
     const ratio = Math.min(2, window.devicePixelRatio || 1)
     const w = canvas.clientWidth || 1
     const h = canvas.clientHeight || 1
-    const wanted = [w, h, ratio, sharp, samples, most].join()
+    const wanted = [w, h, ratio, sharp, samples].join()
     if (lost || wanted === made) return true
     made = wanted
-    if (renderer.domElement.width !== Math.floor(w * ratio) || renderer.domElement.height !== Math.floor(h * ratio)) {
-      renderer.setPixelRatio(ratio)
+    const k = fineness((w * h * ratio * ratio) / 1e6, sharp)
+    // Pixels nobody has drawn are not worth the card's time either: the page stretches the canvas.
+    const own = ratio * Math.min(1, k)
+    if (renderer.domElement.width !== Math.floor(w * own) || renderer.domElement.height !== Math.floor(h * own)) {
+      renderer.setPixelRatio(own)
       renderer.setSize(w, h, false)
     }
-    const k = Math.min(sharp, Math.sqrt((most * 1e6) / (w * h * ratio * ratio)))
     size.set(Math.round(w * ratio * k), Math.round(h * ratio * k))
     // Asking the card waits for all it has been given to do, half a second when it is slow. What has fitted once is not asked again.
     const asks = size.x * size.y * samples > room
@@ -265,7 +270,8 @@ export async function createStage(canvas, { taken, given } = {}) {
     half.setSize(Math.round((540 * w) / h), 540)
     softA.setSize(Math.round((270 * w) / h), 270)
     softB.setSize(Math.round((270 * w) / h), 270)
-    finish.uniforms.uTexel.value.set(1 / size.x, 1 / size.y)
+    // With a pixel for each of the canvas's, there is nothing to average.
+    finish.uniforms.uTexel.value.set(1 / size.x, 1 / size.y).multiplyScalar(k > 1 ? 1 : 0)
     // Only the lack of memory counts: after the card comes back, letting go of what it had is an error too.
     let full = !whole
     if (asks) for (let e = gl.getError(); e !== gl.NO_ERROR; e = gl.getError()) full ||= e === gl.OUT_OF_MEMORY
@@ -428,6 +434,72 @@ export async function createStage(canvas, { taken, given } = {}) {
     renderer.render(finish.scene, flat)
   }
 
+  const groups = [solids, pieces.body.lines, pieces.body.surface, pieces.lid.lines, pieces.lid.surface, listPrint, gaugePrint]
+  /** The card's programs, made while the covers load: made when first needed, one stops the picture for a tenth of a second. */
+  function compile() {
+    renderer.setRenderTarget(target)
+    const all = groups.map((scene) => renderer.compileAsync(scene, camera))
+    all.push(renderer.compileAsync(blur.scene, flat))
+    renderer.setRenderTarget(null)
+    all.push(renderer.compileAsync(finish.scene, flat))
+    return Promise.all(all)
+  }
+  /** Draws a case with each, from near and from far, under the first picture: the card's driver finishes a program when something is first drawn with it. */
+  function warm() {
+    camera.updateProjectionMatrix()
+    caseMatrix.makeTranslation(0, 0, -40)
+    lidMatrix.copy(caseMatrix)
+    for (const close of [1, 0]) {
+      shared.uClose.value = close
+      finish.uniforms.uMist.value = 1 - close
+      renderer.setRenderTarget(target)
+      for (const scene of groups) renderer.render(scene, camera)
+      renderer.setRenderTarget(null)
+      renderer.render(finish.scene, flat)
+    }
+  }
+
+  /** On their way to the card, the first first. `gone`: its pixels of some rows already are there. @type {{ texture: DataTexture, on: WebGLTexture | null, gone: number, done: () => void }[]} */
+  const sending = []
+  /**
+   * Gives a texture to the card in parts, as `feed` is called: whole, a large one holds the picture back.
+   * @param {DataTexture} texture @returns {Promise<void>} once it can be drawn, or was thrown away
+   */
+  const send = (texture) => new Promise((done) => {
+    texture.source.dataReady = false
+    const one = { texture, on: null, gone: 0, done }
+    sending.push(one)
+    texture.addEventListener('dispose', () => {
+      if (sending.includes(one)) sending.splice(sending.indexOf(one), 1)
+      done()
+    })
+  })
+  /** @param {number} bytes how much goes now, about @returns {boolean} whether there is more */
+  function feed(bytes) {
+    while (bytes > 0 && sending.length && !lost) {
+      const [one] = sending
+      const { texture } = one
+      const { data, width, height } = /** @type {{ data: Uint8Array, width: number, height: number }} */ (texture.image)
+      const held = () => /** @type {{ __webglTexture?: WebGLTexture }} */ (renderer.properties.get(texture)).__webglTexture ?? null
+      if (!one.on || held() !== one.on) {
+        renderer.initTexture(texture) // its room, still empty
+        Object.assign(one, { on: held(), gone: 0 })
+      }
+      renderer.state.bindTexture(gl.TEXTURE_2D, one.on)
+      const rows = Math.min(height - one.gone, Math.max(1, Math.ceil(Math.min(bytes, 1 << 20) / (width * 4))))
+      for (const [what, value] of [[gl.UNPACK_FLIP_Y_WEBGL, 0], [gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0], [gl.UNPACK_ALIGNMENT, 4]]) gl.pixelStorei(what, value)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, one.gone, width, rows, gl.RGBA, gl.UNSIGNED_BYTE, data, one.gone * width * 4)
+      one.gone += rows
+      bytes -= rows * width * 4
+      if (one.gone < height) continue
+      gl.generateMipmap(gl.TEXTURE_2D)
+      texture.source.dataReady = true
+      sending.shift()
+      one.done()
+    }
+    return sending.length > 0
+  }
+
   const ray = new Ray()
   const hit = new Vector3()
   /** Points `ray` from the eye through a point of the page, in a piece's own coordinates. @param {number} x @param {number} y @param {Matrix4} matrix */
@@ -548,5 +620,5 @@ export async function createStage(canvas, { taken, given } = {}) {
     return [Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1)]
   }
 
-  return { draw, reshape, extent, planeOf, lookedAt, inPicture, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn }
+  return { draw, compile, warm, send, feed, reshape, extent, planeOf, lookedAt, inPicture, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn }
 }

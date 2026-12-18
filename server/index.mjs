@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { languageFor, WORDS } from '../src/words.js'
 import { createApp } from './app.mjs'
+import { freeOnCard } from './card.mjs'
 import { openCollection } from './collection.mjs'
 import { closeBrowser, closeLeftover, openWindow } from './window.mjs'
 
@@ -27,6 +28,7 @@ function onWindows(/** @type {number} */ windows) {
 // Optional: { "output": "aimp" } lets AIMP make the sound, through B-Side, instead of the page.
 const { output = 'direct' } = JSON.parse(await readFile(new URL('../config.json', import.meta.url), 'utf8').catch(() => '{}'))
 
+void freeOnCard() // wakes the card, so the page has its answer sooner
 const app = await openCollection().then(
   (collection) => createApp(collection, { output, onWindows }),
   (error) => {
