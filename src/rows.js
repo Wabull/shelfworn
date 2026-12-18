@@ -23,8 +23,8 @@ export function createRows(albums, first) {
     return { id: made++, by, row, at: new Map(row.map((a, i) => [a.id, i])), base: 0, shift: 0, share: 0, speed: 0 }
   }
   let layers = [{ ...layer(first), share: 1 }]
-  /** The disc all are counted from. */
-  let centre = albums[0]?.id ?? ''
+  /** The disc all are counted from: at the first layer's base. */
+  let centre = layers[0].row[0]?.id ?? ''
   const now = () => layers[layers.length - 1]
 
   // The row goes round, so a disc is in it many times. Which one it is, is the same in every layer.

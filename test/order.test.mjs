@@ -52,3 +52,17 @@ test('changing the order moves no disc at once, also half way and after scrollin
   const rest = rows.inReach(scroll, 5, 5)
   assert.ok(rest.every(({ album, slot, at }) => at.length === 1 && Math.abs(at[0].o - (slot - scroll)) < 1e-9 && rows.album(slot) === album))
 })
+
+test('opened in any order, the disc in focus is the one in focus', () => {
+  const albums = ['C', 'A', 'D', 'B', 'E', 'F', 'G'].map((name, i) => ({ id: name, artist: name, title: String.fromCharCode(90 - i), year: 1990 + ((i * 3) % 7) }))
+  for (const by of ORDERS) {
+    const rows = createRows(albums, by)
+    for (const scroll of [0, 3, -5]) {
+      for (const { album, slot, at } of rows.inReach(scroll, 2, 2)) {
+        assert.equal(rows.album(slot), album)
+        assert.equal(at[0].o, slot - scroll, by)
+        assert.ok(Math.abs(at[0].o) <= 2, `${by}: ${at[0].o}`)
+      }
+    }
+  }
+})
