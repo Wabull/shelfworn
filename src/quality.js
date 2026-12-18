@@ -1,6 +1,7 @@
 // How finely to draw, decided by how the frames come out. The graphics card is shared with other
 // programs, so what was easy a minute ago can be too much now. Pure: node --test can check it.
 
+/** @typedef {{ sharp: number, samples: number, clear?: boolean }} Level */
 /**
  * From the finest down. `sharp`: pixels drawn for each of the screen's, each way, or of a 1080p screen's
  * on a larger one; `samples`: of each of those, for the bevels.
@@ -12,6 +13,12 @@ export const LEVELS = [
   { sharp: 0.8, samples: 2 },
   { sharp: 0.62, samples: 2 }
 ]
+/**
+ * For a telephone, or a computer without a card of its own. `clear`: the plastic lets through what is
+ * behind it without bending it, and the whole picture is drawn in one go instead of case by case.
+ * @type {Level[]}
+ */
+export const LIGHT = [1, 0.8, 0.62, 0.5].map((sharp) => ({ sharp, samples: 2, clear: true }))
 
 /** Megabytes of the card left for the others, and for the covers still to come. */
 const SPARE = 500
@@ -47,8 +54,9 @@ const MOST_PATIENCE = 240000
 
 const middle = (/** @type {number[]} */ list) => [...list].sort((a, b) => a - b)[list.length >> 1]
 
-export function createQuality(levels = LEVELS.length) {
-  let level = 0
+/** @param {number} [levels] @param {number} [first] the one to start at */
+export function createQuality(levels = LEVELS.length, first = 0) {
+  let level = first
   /** @type {number[]} */
   let recent = []
   let pace = 1000 / 60 // what the screen itself takes
@@ -58,7 +66,7 @@ export function createQuality(levels = LEVELS.length) {
   let skip = 0
   /** The finest there is memory for, and the level it would be at with no such limit. */
   let most = 0
-  let wished = 0
+  let wished = first
   /** The levels come down from since the last good frames, and how slow each was. @type {{ level: number, usual: number }[]} */
   let down = []
 

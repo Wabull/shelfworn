@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createQuality, finest, fineness, LEVELS, needs } from '../src/quality.js'
+import { createQuality, finest, fineness, LEVELS, needs, LIGHT } from '../src/quality.js'
 
 /**
  * Plays `seconds` of movement. @param {ReturnType<typeof createQuality>} q @param {number} seconds
@@ -98,4 +98,14 @@ test('a larger screen than 1080p is drawn with the pixels of one, and no more', 
     for (const { sharp } of LEVELS) assert.ok(w * h * fineness((w * h) / 1e6, sharp) ** 2 <= 1920 * 1080 * 1.01)
   }
   assert.equal(fineness((1920 * 1080) / 1e6, 1.25), 1.25)
+})
+
+test('a telephone starts low, goes up with good pictures and down with slow ones', () => {
+  const q = createQuality(LIGHT.length, 2)
+  assert.equal(q.level(), 2)
+  for (let i = 0; i < 1200; i++) q.frame(16.7, i * 16.7)
+  assert.ok(q.level() < 2)
+  const slow = createQuality(LIGHT.length, 2)
+  for (let i = 0; i < 60; i++) slow.frame(slow.level() === 2 ? 40 : 18, i * 40)
+  assert.equal(slow.level(), LIGHT.length - 1)
 })

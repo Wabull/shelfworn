@@ -46,6 +46,18 @@ La página lee los FLAC del disco, los decodifica y los pasa como una sola cinta
 
 Para que suene por AIMP, a través de B-Side, crear `config.json` en esta carpeta con `{ "output": "aimp" }`.
 
+## Desde el celular
+
+La PC puede dejar que un celular vea la colección y la escuche desde afuera. Viene apagado. Se prende en `config.json` con el nombre exacto por el que va a entrar, en minúsculas:
+
+```
+{ "outside": "la-pc.ejemplo.ts.net" }
+```
+
+El servidor sigue en 127.0.0.1. Hace falta algo que traiga el celular hasta acá por HTTPS y conserve ese nombre, como `tailscale serve` hacia el puerto 47800. `npm run serve` lo deja andando sin ventana en la PC.
+
+Desde afuera solo se mira y se escucha: las órdenes a AIMP, la placa de la PC y el apagado quedan cerrados. Las carátulas llegan en chico y quedan guardadas en el navegador; la música llega de a partes, medio minuto por delante, y si se corta la conexión espera en lugar de saltear temas. El plástico se dibuja más simple, sin deformar lo que tiene detrás: es el modo que en la PC se prueba con `?light`.
+
 ## Cómo está hecha
 
 - `blender/case.py` modela la caja y el disco por código y escribe `public/models/case.glb` (`npm run model`, con Blender).
@@ -59,7 +71,7 @@ Para que suene por AIMP, a través de B-Side, crear `config.json` en esta carpet
 - `src/players/` tiene las dos salidas de sonido, la página y AIMP, con la misma interfaz. `src/flac.js` corta los FLAC en cuadros.
 - `server/` sirve la página y los temas de la colección en 127.0.0.1, solo para leer.
 
-`npm run check` corre tipos, estilo y tests. `node tools/try.mjs --gpu` usa la página con mouse y teclado en un navegador oculto y un B-Side simulado. `node tools/keys.mjs --gpu` hace todo el recorrido sin mouse. `node tools/languages.mjs --gpu` comprueba que ningún texto quede en el otro idioma. `node tools/guides.mjs --gpu` comprueba que las letras y los años sigan la dirección de su caja. `node tools/turn.mjs --gpu` comprueba hacia dónde gira el disco. `node tools/listen.mjs` compara, sin que suene, lo que sale del reproductor con el original. `node tools/same.mjs --gpu` comprueba que redibujar solo el disco que gira da la misma imagen que dibujar todo. `node tools/measure.mjs` mide el costo en la placa. `node tools/smooth.mjs` usa la página con apuro en 4K (zoom rápido, cambios de vista seguidos, abrir una caja, recorrer) y falla si la placa, el procesador o un cuadro se pasan de su tiempo; con `--why` dice qué hacía la página en cada cuadro tarde. `node tools/perf.mjs --paced` mide la fluidez en 1080p y en 4K, y `node tools/tv.mjs` va y vuelve de 4K con distinta memoria libre en la placa. Las capturas quedan en `shots/` y `stages/`, que git ignora porque muestran carátulas.
+`npm run check` corre tipos, estilo y tests. `node tools/try.mjs --gpu` usa la página con mouse y teclado en un navegador oculto y un B-Side simulado. `node tools/keys.mjs --gpu` hace todo el recorrido sin mouse. `node tools/languages.mjs --gpu` comprueba que ningún texto quede en el otro idioma. `node tools/guides.mjs --gpu` comprueba que las letras y los años sigan la dirección de su caja. `node tools/turn.mjs --gpu` comprueba hacia dónde gira el disco. `node tools/listen.mjs` compara, sin que suene, lo que sale del reproductor con el original. `node tools/same.mjs --gpu` comprueba que redibujar solo el disco que gira da la misma imagen que dibujar todo. `node tools/measure.mjs` mide el costo en la placa. `node tools/phone.mjs --gpu` la usa como un celular que entra de afuera, con el dedo y sin que suene, y cuenta cuánto baja. `node tools/smooth.mjs` usa la página con apuro en 4K (zoom rápido, cambios de vista seguidos, abrir una caja, recorrer) y falla si la placa, el procesador o un cuadro se pasan de su tiempo; con `--why` dice qué hacía la página en cada cuadro tarde. `node tools/perf.mjs --paced` mide la fluidez en 1080p y en 4K, y `node tools/tv.mjs` va y vuelve de 4K con distinta memoria libre en la placa. Las capturas quedan en `shots/` y `stages/`, que git ignora porque muestran carátulas.
 
 ## Licencia
 
@@ -70,6 +82,7 @@ Shelfworn es software libre, bajo la [GPL, versión 3 o posterior](LICENSE) (`GP
 | Qué | Licencia | Para qué |
 | --- | --- | --- |
 | [three.js](https://github.com/mrdoob/three.js) | MIT | WebGL, lo único que usa la página |
+| [sharp](https://github.com/lovell/sharp), con [libvips](https://github.com/libvips/libvips) | Apache-2.0, LGPL-3.0-or-later | achicar las carátulas para el celular |
 | [puppeteer-core](https://github.com/puppeteer/puppeteer) | Apache-2.0 | herramientas de captura y medición |
 | [TypeScript](https://github.com/microsoft/TypeScript) | Apache-2.0 | revisar tipos |
 | [ESLint](https://github.com/eslint/eslint), globals, @types | MIT | revisar estilo |

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync, statSync } from 'node:fs'
 import { request } from 'node:http'
+import { connect } from 'node:net'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { brotliDecompressSync } from 'node:zlib'
 import { createApp, fileFor, rangeOf } from '../server/app.mjs'
 import { imageType, pick } from '../server/collection.mjs'
 import { askDj, djCall } from '../server/dj.mjs'
@@ -38,7 +40,7 @@ const get = (path, { method = 'GET', headers = {}, body } = {}) =>
       /** @type {Buffer[]} */
       const parts = []
       res.on('data', (d) => parts.push(d))
-      res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], range: res.headers['content-range'], bytes: Buffer.concat(parts) }))
+      res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], range: res.headers['content-range'], tag: res.headers.etag, bytes: Buffer.concat(parts) }))
     })
     req.on('error', reject)
     req.end(body)
@@ -127,4 +129,61 @@ test('the server knows when its last window closes', async () => {
   req.destroy()
   while (counts.length < 2) await new Promise((resolve) => setTimeout(resolve, 5))
   assert.deepEqual(counts, [1, 0])
+})
+
+test('outside it answers to one name, over HTTPS, and only to look and listen', async () => {
+  const name = 'the-pc.example.ts.net'
+  /** @type {number[]} */
+  const sides = []
+  const away = createApp(
+    { albums, tracks: () => [], audio: async () => ({ path: TONE, size: statSync(TONE).size, missing: null }), cover: async (id) => (id === 'a1' ? { bytes: Buffer.from('whole'), type: 'image/jpeg' } : null) },
+    { output: 'aimp', outside: name, ask: async (call) => (asked.push(call), { status: 200, body: {} }), card: async () => 1234, onWindows: (n) => counts.push(n), shrink: async (bytes, side) => (sides.push(side), { bytes: Buffer.from(`small ${bytes}`), type: 'image/webp' }) }
+  )
+  await new Promise((resolve) => away.listen(0, '127.0.0.1', () => resolve(undefined)))
+  const was = port
+  port = /** @type {import('node:net').AddressInfo} */ (away.address()).port
+  const [orders, windows] = [asked.length, counts.length]
+  const from = { host: name }
+  try {
+    assert.equal((await get('/', { headers: from })).status, 200)
+    assert.equal((await get('/', { headers: { ...from, origin: `https://${name}` } })).status, 200)
+    for (const headers of [{ host: 'other.example.ts.net' }, { host: `${name}.evil.test` }, { host: `${name}:8443` }, { host: `x${name}` }, { ...from, origin: `http://${name}` }, { ...from, origin: 'https://evil.test' }, { ...from, origin: `http://127.0.0.1:${port}` }]) {
+      assert.equal((await get('/', { headers })).status, 403, JSON.stringify(headers))
+    }
+    for (const path of ['/api/card', '/api/alive', '/api/dj/now', '/api/%64j/now', '/api/dj/control']) {
+      for (const method of ['GET', 'POST']) assert.equal((await get(path, { method, headers: from, body: method === 'POST' ? '{}' : undefined })).status, 403, path)
+    }
+    assert.deepEqual([asked.length, counts.length], [orders, windows], 'nothing was asked of AIMP and no window was counted')
+    assert.deepEqual(JSON.parse((await get('/api/config', { headers: from })).bytes), { output: 'direct', away: true })
+    assert.deepEqual(JSON.parse((await get('/api/config')).bytes), { output: 'aimp', away: false }, 'the PC goes on as it was')
+    for (let i = 0; i < 2; i++) assert.equal(String((await get('/api/cover/a1?size=512', { headers: from })).bytes), 'small whole')
+    assert.deepEqual(sides, [512], 'made small once')
+    assert.equal((await get('/api/cover/a1?size=513', { headers: from })).status, 400)
+    assert.equal((await get('/api/cover/b1?size=512', { headers: from })).status, 404)
+    const page = { ...from, 'accept-encoding': 'gzip, br' }
+    assert.ok((await get('/src/main.js', { headers: page })).bytes.length < 0.4 * (await get('/src/main.js')).bytes.length)
+    assert.deepEqual(JSON.parse(String(brotliDecompressSync((await get('/api/albums', { headers: page })).bytes))), albums)
+  } finally {
+    port = was
+    away.close()
+    away.closeAllConnections()
+  }
+})
+
+test('a file that has not changed is not sent again', async () => {
+  const first = await get('/src/main.js')
+  assert.equal((await get('/src/main.js', { headers: { 'if-none-match': first.tag } })).status, 304)
+  assert.equal((await get('/src/main.js', { headers: { 'if-none-match': '"old"' } })).status, 200)
+})
+
+test('unless it is asked for, no name is let in from outside', async () => {
+  assert.equal((await get('/', { headers: { host: 'the-pc.example.ts.net' } })).status, 403)
+  // Written by hand: node's own client fills in a name that is left empty.
+  for (const line of ['Host: ', 'Host: undefined', `Host: evil.test\r\nHost: 127.0.0.1:${port}`]) {
+    const said = await new Promise((resolve) => {
+      const to = connect(port, '127.0.0.1', () => to.write(`GET / HTTP/1.1\r\n${line}\r\nConnection: close\r\n\r\n`))
+      to.once('data', (d) => (to.destroy(), resolve(String(d).slice(0, 12))))
+    })
+    assert.equal(said, 'HTTP/1.1 403', line)
+  }
 })

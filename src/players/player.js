@@ -18,8 +18,9 @@ import { directPlayer } from './direct.js'
  *   `level` goes from 0 to 1 as the ear hears it; `position` and `seek` are seconds of the track that sounds
  */
 
-/** @type {Record<string, (listener: Listener) => Player>} */
+/** @typedef {{ far?: boolean }} Where `far`: the music comes over a telephone's connection, which comes and goes */
+/** @type {Record<string, (listener: Listener, where: Where) => Player>} */
 const KINDS = { direct: directPlayer, aimp: aimpPlayer }
 
-/** @param {string} kind @param {Listener} listener */
-export const createPlayer = (kind, listener) => (KINDS[kind] ?? directPlayer)(listener)
+/** @param {string} kind @param {Listener} listener @param {Where} [where] */
+export const createPlayer = (kind, listener, where = {}) => (KINDS[kind] ?? directPlayer)(listener, where)

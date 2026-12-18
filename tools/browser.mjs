@@ -7,25 +7,27 @@ import puppeteer from 'puppeteer-core'
 import { createApp } from '../server/app.mjs'
 import { openCollection } from '../server/collection.mjs'
 import { waitForCard } from './card.mjs'
+import { bringHere } from './https.mjs'
 
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 
 /** The DJ as the tools see it: it answers, and nothing sounds. @param {{ tool: string }} call */
 export const silentDj = async (call) => ({ status: 200, body: call.tool === 'now_playing' ? { data: { state: 'stopped', albumId: null } } : { data: { ok: true } } })
 
-/** @param {{ width: number, height: number, gpu: boolean, query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], scale?: number, more?: string[] }} options */
-export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', card, collection, scale = 1, more = [] }) {
+/** @param {{ width: number, height: number, gpu: boolean | 'integrated', query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], scale?: number, more?: string[], outside?: string }} options `gpu`: the fast card, or the processor's own; `outside`: come by this name, as a telephone */
+export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', card, collection, scale = 1, more = [], outside }) {
   if (gpu) await waitForCard()
-  const server = createApp(collection ?? (await openCollection()), { ask, output, card })
+  const server = createApp(collection ?? (await openCollection()), { ask, output, card, outside, shrink: outside ? (await import('../server/shrink.mjs')).shrink : undefined })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(null)))
   const { port } = /** @type {import('node:net').AddressInfo} */ (server.address())
+  const way = outside ? await bringHere(outside, port) : null
   const profile = await mkdtemp(join(tmpdir(), 'cds-3d-'))
   const browser = await puppeteer.launch({
     executablePath: CHROME,
     headless: true,
     userDataDir: profile,
-    defaultViewport: { width, height, deviceScaleFactor: scale },
-    args: [...more, '--lang=en-US', '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(gpu ? ['--use-angle=d3d11', '--force_high_performance_gpu', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'])]
+    defaultViewport: { width, height, deviceScaleFactor: scale, isMobile: Boolean(outside), hasTouch: Boolean(outside) },
+    args: [...more, ...(way ? [`--host-resolver-rules=MAP ${outside} 127.0.0.1:${way.port}`, `--ignore-certificate-errors-spki-list=${way.key}`] : []), '--lang=en-US', '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(gpu ? ['--use-angle=d3d11', gpu === 'integrated' ? '--force_low_power_gpu' : '--force_high_performance_gpu', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'])]
   })
   const page = await browser.newPage()
   page.on('console', (m) => m.type() === 'error' && console.error('page:', m.text()))
@@ -36,17 +38,18 @@ export async function openPage({ width, height, gpu, query = '', ask = silentDj,
     // A hidden Chrome with a live WebGL page can ignore the polite request.
     await Promise.race([browser.close(), new Promise((resolve) => setTimeout(resolve, 4000))])
     browser.process()?.kill()
+    way?.stop()
     server.close()
     server.closeAllConnections()
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
   }
   try {
-    await page.goto(`http://127.0.0.1:${port}/?${query}`)
+    await page.goto(`${outside ? `https://${outside}` : `http://127.0.0.1:${port}`}/?${query}`)
     await Promise.race([broken, page.waitForFunction(() => /** @type {any} */ (window).cds, { timeout: 60000 })])
     await page.evaluate(() => /** @type {any} */ (window).cds.freeze(true))
   } catch (error) {
     await close()
     throw error
   }
-  return { page, close, port, pid: Number(browser.process()?.pid) }
+  return { page, close, port, way, pid: Number(browser.process()?.pid) }
 }

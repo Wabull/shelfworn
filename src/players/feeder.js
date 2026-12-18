@@ -4,16 +4,17 @@ import { findFrame, frameCutter, streamInfo } from '../flac.js'
 
 /**
  * What the page asks for, and what it is told. `rate`: an output at this rate is needed, and comes
- * back as `reel`; `start`: a track's first sample is on the tape; `over`: nothing could be played.
- * @typedef {{ run: number, ids: string[], first: number, at: number } | { quit: true } | { reel: MessagePort, rate: number }} Ask
+ * back as `reel`; `ahead`: seconds kept decoded; `start`: a track's first sample is on the tape; `over`: nothing could be played.
+ * @typedef {{ run: number, ids: string[], first: number, at: number, ahead: number } | { quit: true } | { reel: MessagePort, rate: number }} Ask
  * @typedef {{ session: number, rate?: number, begin?: true, start?: { at: number, index: number, from: number, seconds: number }, broken?: string, index?: number, over?: true }} Told
  */
 
 const PIECE = 1 << 20 // bytes asked for at a time
 const LOOK = 1 << 17 // bytes read to find a frame: several fit
-const AHEAD = 12 // seconds kept decoded
+const PATIENCE = 12 // times a piece is asked for again when the connection fails, a minute and a half in all
 
 let session = 0
+let ahead = 12
 /** @type {{ port: MessagePort, rate: number } | null} */
 let reel = null
 let sent = 0
@@ -27,11 +28,22 @@ const wake = () => {
 }
 const tell = (/** @type {Told} */ told) => postMessage(told)
 
+/** Asks until somebody answers: a telephone loses its connection in a lift, and that is no reason to leave a track. @param {string} url @param {RequestInit} how */
+async function ask(url, how) {
+  const mine = session
+  for (let tries = 0; ; tries++) {
+    const res = await fetch(url, how).catch(() => null)
+    if (res && res.status < 502) return res
+    if (tries >= PATIENCE || mine !== session) throw new Error('unreadable')
+    await new Promise((resolve) => setTimeout(resolve, Math.min(8000, 250 * 2 ** tries)))
+  }
+}
+
 /** A track's file, read a piece at a time. @param {string} id */
 async function openFile(id) {
   let total = Infinity
   const read = async (/** @type {number} */ from, size = PIECE) => {
-    const res = await fetch(`/api/audio/${id}`, { headers: { range: `bytes=${from}-${from + size - 1}` } })
+    const res = await ask(`/api/audio/${id}`, { headers: { range: `bytes=${from}-${from + size - 1}` } })
     if (res.status !== 206) throw new Error((await res.json().catch(() => null))?.error ?? 'unreadable')
     total = Number(res.headers.get('content-range')?.split('/')[1])
     return new Uint8Array(await res.arrayBuffer())
@@ -116,6 +128,7 @@ async function feed(id, index, at, mine, tape) {
   })
   try {
     decoder.configure({ codec: 'flac', sampleRate: info.rate, numberOfChannels: info.channels, description: info.description })
+    decoder.ondequeue = wake
     const cut = frameCutter()
     let time = 0
     for (let from = place.byte; from < total; ) {
@@ -123,7 +136,8 @@ async function feed(id, index, at, mine, tape) {
       if (mine !== session) return
       from += bytes.length
       for (const data of cut(bytes, from >= total)) decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp: time++, data }))
-      while (mine === session && sent - played > AHEAD * rate) await beat()
+      // What is still being decoded counts as here too.
+      while (mine === session && (decoder.decodeQueueSize > 16 || sent - played > ahead * rate)) await beat()
       if (broken) throw broken
       if (mine !== session) return
     }
@@ -156,6 +170,7 @@ addEventListener('message', (/** @type {MessageEvent<Ask>} */ { data }) => {
     }
   } else if ('run' in data) {
     session = data.run
+    ahead = data.ahead
     void run(data.ids, data.first, data.at, session)
   } else session = -1
   wake()

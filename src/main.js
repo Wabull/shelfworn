@@ -3,8 +3,9 @@ import { Euler, Quaternion, Vector3 } from 'three'
 import { seeded } from './art.js'
 import { albumAt, CLOSE_UP, lensAt, only, poseAmong, poseBetween, REST, share, viewOf } from './layouts.js'
 import { groups, orderFor, ORDERS } from './order.js'
+import { headset } from './players/headset.js'
 import { createPlayer } from './players/player.js'
-import { createQuality, finest, LEVELS, needs } from './quality.js'
+import { createQuality, finest, LEVELS, LIGHT, needs } from './quality.js'
 import { createRows } from './rows.js'
 import { pull } from './spring.js'
 import { createStage, maskTexture, skinTexture } from './stage.js'
@@ -22,9 +23,14 @@ import { decadeIn, KEYS, languageFor, LANGUAGES, WORDS } from './words.js'
 const query = new URLSearchParams(location.search)
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
 const canvas = /** @type {HTMLCanvasElement} */ ($('stage'))
-const LIST_PRINT = 768
+const answer = async (/** @type {string} */ what) => (await fetch(what)).json()
+const [albums, { output, away }] = /** @type {[Album[], { output: string, away: boolean }]} */ (await Promise.all([answer(`/api/albums?n=${query.get('n') ?? 'all'}`), answer('/api/config')]))
+/** The pixels of a print in a row, and of one close up. Away from the PC they come over a telephone's connection, to a small screen. */
+const [LIST_PRINT, CLOSE_PRINT] = away ? [512, 1024] : [768, 1400]
+const light = away || query.has('light')
+const levels = light ? LIGHT : LEVELS
 /** For the tools: `?sharp=1.25` draws always the same. */
-const fixed = query.has('sharp') ? { ...LEVELS[0], sharp: Number(query.get('sharp')) } : null
+const fixed = query.has('sharp') ? { ...levels[0], sharp: Number(query.get('sharp')) } : null
 /** What is remembered from one day to the next: the volume and the language. @param {string} key @param {string} [value] */
 function remember(key, value) {
   try {
@@ -36,12 +42,10 @@ function remember(key, value) {
 }
 const KEEP = 72 // skins kept on the graphics card; the ones not seen for longest go first
 
-/** @type {Album[]} */
-const albums = await (await fetch(`/api/albums?n=${query.get('n') ?? 'all'}`)).json()
 const rows = createRows(albums, orderFor(remember('order')))
 /** Pictures since anything but a steady disc moved. */
 let calm = 0
-const quality = createQuality()
+const quality = createQuality(levels.length, away ? 2 : 0) // a telephone starts low, and goes up when it can
 const stage = await createStage(canvas, {
   taken() {
     quality.worse(performance.now())
@@ -53,7 +57,7 @@ const stage = await createStage(canvas, {
 })
 /** Makes the picture's buffers for the window and the quality of now, or for less when the card has no room. */
 function fit() {
-  while (!stage.resize(fixed ?? LEVELS[quality.level()]) && quality.worse(performance.now()));
+  while (!stage.resize(fixed ?? levels[quality.level()]) && quality.worse(performance.now()));
   taken = need()[quality.level()]
   calm = 0
 }
@@ -66,7 +70,7 @@ const need = () => needs(canvas.clientWidth, canvas.clientHeight, Math.min(2, de
  * @returns {Promise<boolean>} whether the quality changed
  */
 async function askRoom(patience = 700) {
-  if (fixed) return false
+  if (fixed || light) return false // light takes little, and a telephone's card is not the PC's
   const asked = fetch('/api/card').then(async (res) => (res.ok ? /** @type {number | null} */ ((await res.json()).free) : null), () => null)
   const free = await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, patience, 'late'))])
   if (free !== 'late') return quality.limit(finest(need(), taken, free))
@@ -96,7 +100,7 @@ painter.addEventListener('message', ({ data }) => {
 const order = (/** @type {Album} */ album, /** @type {object} */ how) =>
   new Promise((resolve) => {
     jobs.set(++lastJob, resolve)
-    painter.postMessage({ job: lastJob, album, ...how })
+    painter.postMessage({ job: lastJob, album, small: away, ...how })
   })
 /** @type {(album: Album, how: { least: number, most: number, label: number }) => Promise<{ print: Pixels, spine: Pixels | null, native: number }>} */
 const paint = order
@@ -159,7 +163,7 @@ async function makeNext() {
 }
 
 // Zoomed in, the few cases looked at get finer textures, and lose them when the picture goes back.
-const NEAR = { most: 4, print: 2048, spine: 384, list: 2816 }
+const NEAR = { most: 4, print: away ? CLOSE_PRINT : 2048, spine: 384, list: 2816 }
 /** @type {Map<string, { skin: Skin | null }>} */
 const near = new Map()
 
@@ -621,7 +625,7 @@ function arrange() {
 /** @param {boolean} [onlyDiscs] when nothing else moved since the last picture */
 function render(onlyDiscs = false) {
   arrange()
-  stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), fade: state.fade, close: state.chosen ? 1 : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
+  stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), wide: state.chosen ? 0.55 + 0.42 * state.chosen.open : 0.7, fade: state.fade, close: state.chosen ? 1 : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
   if (!onlyDiscs) placeGuides()
 }
 
@@ -848,7 +852,7 @@ function bringClose(album, pose) {
   state.chosen = c
   controls()
   // Close up, the print deserves every pixel the cover has.
-  const print = paint(album, { least: LIST_PRINT, most: 1400, label: 0 }).then(async ({ print }) => {
+  const print = paint(album, { least: LIST_PRINT, most: CLOSE_PRINT, label: 0 }).then(async ({ print }) => {
     const finer = skinTexture(print, stage.anisotropy)
     if (state.chosen === c) await send(finer)
     if (state.chosen !== c) return finer.dispose()
@@ -956,7 +960,6 @@ function say(text, ms = 4200) {
   noteTimer = window.setTimeout(() => $('note').classList.remove('on'), ms)
 }
 
-const { output } = await (await fetch('/api/config')).json()
 const player = createPlayer(output, {
   trouble(what, about) {
     const text = () => words[/** @type {keyof typeof words} */ (what)] ?? words.failed
@@ -971,8 +974,14 @@ const player = createPlayer(output, {
     Object.assign(now, { playing, albumId, trackId })
     controls()
     wake()
+    void buttons?.tell(now)
   }
-})
+}, { far: away })
+/** The PC's own keys for music stay with whoever has them. */
+const buttons = away ? headset(player, (id) => {
+  const album = albums.find((a) => a.id === id)
+  return album && { ...album, cover: album.hasCover ? `/api/cover/${id}?size=512` : null }
+}) : null
 
 if (output !== 'aimp') player.volume(sound.level) // AIMP has its own
 
@@ -1069,13 +1078,16 @@ function reachFor(/** @type {number} */ row) {
   wake()
 }
 
+/** How far a click may stray, in pixels: a finger is less steady than a mouse. */
+const slack = (/** @type {PointerEvent} */ e) => (e.pointerType === 'touch' ? 12 : 5)
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.button > 1) return
+  if (e.button > 1 || !e.isPrimary) return
   canvas.setPointerCapture(e.pointerId)
   Object.assign(hand, { down: true, moves: e.ctrlKey || e.button === 1, x: e.clientX, y: e.clientY, far: 0, at: performance.now() })
   if (state.chosen) state.chosen.dyaw = state.chosen.dpitch = 0
 })
 canvas.addEventListener('pointermove', (e) => {
+  if (!e.isPrimary) return
   if (!hand.down) {
     canvas.classList.toggle('over', !state.then && !e.ctrlKey && stage.pick(placed, e.clientX, e.clientY) >= 0)
     reachFor(trackUnder(e.clientX, e.clientY))
@@ -1090,7 +1102,7 @@ canvas.addEventListener('pointermove', (e) => {
     canvas.classList.toggle('dragging', zoom.toZ > 1)
     return moveZoom((2 * dx) / canvas.clientWidth, (-2 * dy) / canvas.clientHeight)
   }
-  if (hand.far < 5) return
+  if (hand.far < slack(e)) return
   canvas.classList.add('dragging')
   reachFor(-1)
   if (c) {
@@ -1111,7 +1123,8 @@ canvas.addEventListener('pointermove', (e) => {
   wake()
 })
 canvas.addEventListener('pointerup', (e) => {
-  const clicked = hand.down && !hand.moves && hand.far < 5
+  if (!e.isPrimary) return
+  const clicked = hand.down && !hand.moves && hand.far < slack(e)
   hand.down = false
   canvas.classList.remove('dragging')
   // A hand that stopped before letting go does not throw the case.
@@ -1341,7 +1354,7 @@ async function askPace() {
   quality.screen(times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b)[6])
 }
 document.addEventListener('visibilitychange', wake)
-new EventSource('/api/alive') // the server stops by itself when the last window closes
+if (!away) new EventSource('/api/alive') // the server stops by itself when the last window closes
 
 // For tools/: put the page in a state, stop the clock, draw one picture.
 Object.assign(window, {
@@ -1364,7 +1377,7 @@ Object.assign(window, {
       turnDiscs(dt)
       render()
     },
-    placed: () => placed, slots: () => slots, arrange, lens: () => lensAt(mix), rows, nextOrder, guides, mixAt: (/** @type {number} */ slot) => pastFor(slot - state.scroll).mix, gauge, sound, keyboard, zoom, near, quality, fit, speak, render, step, turn: turnDiscs, discOf, now, player,
+    placed: () => placed, slots: () => slots, arrange, lens: () => lensAt(mix), rows, nextOrder, guides, mixAt: (/** @type {number} */ slot) => pastFor(slot - state.scroll).mix, gauge, sound, buttons, keyboard, zoom, near, quality, fit, speak, render, step, turn: turnDiscs, discOf, now, player,
     /** Every case in reach has its picture. */
     shown: () => wanted.length > 0 && wanted.every((a) => skins.get(a.id)?.skin),
     /** And so does every other there is room for. */

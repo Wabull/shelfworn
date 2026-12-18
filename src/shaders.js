@@ -244,6 +244,8 @@ void main() {
   vec3 bent = refract(-v, n, 0.67);
 #ifdef LINES
   float curve = 1.0 - flatness;
+  // Most of a case is flat face, where every term below is nothing.
+  if (curve == 0.0 && thin == 0.0 && plate == 1.0) discard;
   float l = room(refl, wide) * (0.10 + fresnel) + room(bent, wide) * 0.09;
   float wall = (1.0 - plate) * flatness;
   // The hub is dark plastic with a few splinters of light.
@@ -255,6 +257,7 @@ void main() {
   l *= 1.0 - uDim * smoothstep(0.9, 0.99, abs(local.y)) * (1.0 - thin);
   gl_FragColor = vec4(vec3(0.95, 0.98, 1.0) * l * mix(1.0, 0.45, uClose), 1.0);
 #else
+#ifndef PLAIN
   vec2 at = gl_FragCoord.xy / uSize;
   vec2 shift = -(mat3(viewMatrix) * n).xy * uBend * mix(1.0, 2.6, (1.0 - flatness) * (1.0 - thin));
   shift.x *= uSize.y / uSize.x;
@@ -266,25 +269,37 @@ void main() {
     texture2D(uBehind, at + shift * (1.0 - split)).r,
     texture2D(uBehind, at + shift).g,
     texture2D(uBehind, at + shift * (1.0 + split)).b);
+#endif
   // Side walls are long paths through plastic: they carry the light of the room more than the view.
   float side = 1.0 - plate;
-  vec3 glow = vec3(0.96, 0.985, 1.0) * ((room(bent, wide) * 0.05 + 0.006) * side + (room(refl, wide) + lamps(refl, wide) * smoothstep(0.9, 0.99, abs(local.y))) * (fresnel + 0.10 * (1.0 - flatness)));
+  float shelfLight = smoothstep(0.9, 0.99, abs(local.y));
+  // What would be multiplied by nothing is not worked out: on a flat face, most of it.
+  vec3 glow = vec3(0.96, 0.985, 1.0) * ((side > 0.0 ? (room(bent, wide) * 0.05 + 0.006) * side : 0.0) + (room(refl, wide) + (shelfLight > 0.0 ? lamps(refl, wide) * shelfLight : 0.0)) * (fresnel + 0.10 * (1.0 - flatness)));
   glow *= 1.0 - uDim * smoothstep(0.9, 0.99, abs(local.y)) * (1.0 - thin);
-  vec3 col = behind * (1.0 - uTint) * mix(1.0, mix(0.55, 0.22, smoothstep(0.3, 0.9, abs(local.y)) * (1.0 - thin)), side) + glow * mix(1.0, 0.30, uClose);
+  // How much of what is behind comes through, and the light of its own.
+  float through = (1.0 - uTint) * mix(1.0, mix(0.55, 0.22, smoothstep(0.3, 0.9, abs(local.y)) * (1.0 - thin)), side);
+  vec3 col = glow * mix(1.0, 0.30, uClose);
   // The rounded ends of the spine look through to the lamps instead of bending the label into a smear.
   float end = smoothstep(0.12, 0.45, abs(local.y)) * smoothstep(0.2, 0.5, abs(local.x)) * (1.0 - thin) * smoothstep(0.80, 0.96, abs(normalize(vEye).x));
-  col = mix(col, behind * 0.12 + lamps(-v, wide) * 0.30, end);
+  through = mix(through, 0.12, end);
+  if (end > 0.0) col = mix(col, vec3(lamps(-v, wide) * 0.30), end);
   // The plastic's own veil: a broad, weak reflection of the lit room in front of it.
   float across0 = smoothstep(-9.0, 9.0, vLocal.x * 0.7 + vLocal.y * 0.7);
   float veil = mix(0.032, 0.0085, uClose) * (0.7 + 0.9 * (1.0 - facing)) * mix(0.75, 1.75, across0);
   col += plate * vec3(1.0, 0.95, 0.88) * veil;
   // Hairlines only light up when the light runs across them.
   vec3 hair = texture2D(uHairlines, vLocal.xy / 9.0 + 0.31).rgb;
-  vec2 across = hair.rg * 2.0 - 1.0;
-  vec3 leaned = normalize(n + 0.32 * vec3(across, 0.0));
-  float caught = room(reflect(-v, leaned), 0.15) + 0.10;
-  col += plate * hair.b * caught * mix(0.16, 0.10, uClose);
-  gl_FragColor = vec4(col, 1.0);
+  if (plate * hair.b > 0.0) {
+    vec2 across = hair.rg * 2.0 - 1.0;
+    vec3 leaned = normalize(n + 0.32 * vec3(across, 0.0));
+    float caught = room(reflect(-v, leaned), 0.15) + 0.10;
+    col += plate * hair.b * caught * mix(0.16, 0.10, uClose);
+  }
+#ifdef PLAIN
+  gl_FragColor = vec4(col, through);
+#else
+  gl_FragColor = vec4(behind * through + col, 1.0);
+#endif
 #endif
 }`
 }

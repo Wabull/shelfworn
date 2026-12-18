@@ -29,6 +29,9 @@ const halfTan = (/** @type {number} */ fov) => Math.tan((fov * DEG) / 2)
 /** How far a lens stands from the cases for them to look the same size through it. */
 export const standBack = (/** @type {number} */ fov) => 15.5 / halfTan(fov)
 
+/** The lens for a window narrower than the picture needs, by its width over its height: it sees as much from side to side as one just wide enough. @param {number} fov @param {number} aspect @param {number} needs */
+export const lensFor = (fov, aspect, needs) => (aspect < needs ? (2 / DEG) * Math.atan((halfTan(fov) * needs) / aspect) : fov)
+
 /** How much of each view there is in the picture: one of them 1 at rest, shared while it changes. By the views' ids. @typedef {Record<string, number>} Mix */
 
 /** @param {string} [id] @returns {Mix} */

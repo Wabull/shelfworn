@@ -4,9 +4,9 @@ import { blankCover, discPrint, spineLabel, trackList } from './art.js'
 
 /** @typedef {import('./art.js').Album} Album */
 
-/** @param {Album} album @param {number} size its shorter side, at most @returns {Promise<{ image: ImageBitmap | OffscreenCanvas, native: number }>} */
-async function cover(album, size) {
-  const res = album.hasCover ? await fetch(`/api/cover/${album.id}`) : null
+/** @param {Album} album @param {number} size its shorter side, at most @param {boolean} reduced whether to ask for one already made small @returns {Promise<{ image: ImageBitmap | OffscreenCanvas, native: number }>} */
+async function cover(album, size, reduced) {
+  const res = album.hasCover ? await fetch(`/api/cover/${album.id}${reduced ? `?size=${size > 512 ? 1024 : 512}` : ''}`) : null
   if (!res?.ok) return { image: blankCover(album), native: 4096 } // drawn here, so never coarse
   const image = await createImageBitmap(await res.blob())
   const native = Math.min(image.width, image.height)
@@ -24,9 +24,9 @@ function still(c) {
   return { data, width, height }
 }
 
-addEventListener('message', async (/** @type {MessageEvent<{ job: number, album: Album, least: number, most: number, label: number, titles?: string[], wide?: number }>} */ { data }) => {
-  const { job, album, least, most, label, titles, wide } = data
-  const { image, native } = await cover(album, most).catch(() => ({ image: blankCover(album), native: 4096 }))
+addEventListener('message', async (/** @type {MessageEvent<{ job: number, album: Album, least: number, most: number, label: number, titles?: string[], wide?: number, small?: boolean }>} */ { data }) => {
+  const { job, album, least, most, label, titles, wide, small = false } = data
+  const { image, native } = await cover(album, most, small).catch(() => ({ image: blankCover(album), native: 4096 }))
   if (titles) {
     const { list, lengths, vivid } = trackList(image, album, titles, wide)
     const ink = still(list)

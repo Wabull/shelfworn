@@ -10,8 +10,8 @@
 
 const FADE = 0.012 // so stopping and starting never click
 
-/** @param {import('./player.js').Listener} listener @returns {import('./player.js').Player & { output: () => { context: AudioContext, node: AudioNode, loud: GainNode } | null }} */
-export function directPlayer({ changed, trouble }) {
+/** @param {import('./player.js').Listener} listener @param {import('./player.js').Where} where @returns {import('./player.js').Player & { output: () => { context: AudioContext, node: AudioNode, loud: GainNode } | null }} */
+export function directPlayer({ changed, trouble }, { far = false }) {
   const feeder = new Worker('/src/players/feeder.js', { type: 'module' })
   const ask = (/** @type {import('./feeder.js').Ask} */ what, /** @type {Transferable[]} */ ...give) => feeder.postMessage(what, give)
   /** @type {{ context: AudioContext, node: AudioWorkletNode, gain: GainNode, loud: GainNode } | null} */
@@ -83,7 +83,7 @@ export function directPlayer({ changed, trouble }) {
     tape = { albumId, tracks, first, at, starts: [], played: 0, sounding: tape?.albumId === albumId && tape.sounding && !tape.paused, paused }
     tell()
     await fade(0)
-    if (mine === session) ask({ run: mine, ids: tracks.map((t) => t.id), first, at })
+    if (mine === session) ask({ run: mine, ids: tracks.map((t) => t.id), first, at, ahead: far ? 30 : 12 })
   }
 
   return {

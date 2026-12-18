@@ -1,14 +1,14 @@
 // Draws the cases. One set of meshes is drawn once per visible case, far to near: so each case sees
 // the ones behind it through its plastic, and a collection costs textures, not geometry.
 import {
-  AdditiveBlending, Box3, BufferGeometry, CanvasTexture, Color, DataTexture, DoubleSide, Float32BufferAttribute, FrontSide, HalfFloatType,
-  LinearFilter, LinearMipmapLinearFilter, LinearSRGBColorSpace, Matrix4, Mesh, NoBlending, NoColorSpace, NormalBlending, NoToneMapping, OrthographicCamera, PerspectiveCamera,
-  Ray, RepeatWrapping, Scene, ShaderMaterial, SRGBColorSpace, Vector2, Vector3, Vector4, WebGLRenderer, WebGLRenderTarget
+  AdditiveBlending, Box3, BufferGeometry, CanvasTexture, Color, CustomBlending, DataTexture, DoubleSide, Float32BufferAttribute, FrontSide, HalfFloatType,
+  LinearFilter, LinearMipmapLinearFilter, LinearSRGBColorSpace, Matrix4, Mesh, NoBlending, NoColorSpace, NormalBlending, NoToneMapping, OneFactor, OrthographicCamera, PerspectiveCamera,
+  Ray, RepeatWrapping, Scene, ShaderMaterial, SrcAlphaFactor, SRGBColorSpace, Vector2, Vector3, Vector4, WebGLRenderer, WebGLRenderTarget, ZeroFactor
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { hairlines } from './art.js'
-import { standBack } from './layouts.js'
+import { lensFor, standBack } from './layouts.js'
 import { fineness } from './quality.js'
 import { BLUR, FINISH, GLASS, SOLID } from './shaders.js'
 import { PRINT } from './tracklist.js'
@@ -116,6 +116,15 @@ export async function createStage(canvas, { taken, given } = {}) {
       ...(lines ? { defines: { LINES: 1 }, blending: AdditiveBlending, transparent: true, depthWrite: false, forceSinglePass: true } : { blending: NoBlending })
     })
 
+  /** It lets through what is already there instead of bending it, so nothing has to be averaged for it. */
+  const plain = (/** @type {number} */ tint) =>
+    new ShaderMaterial({
+      ...GLASS, uniforms: { ...shared, uTint: { value: tint } }, defines: { PLAIN: 1 }, side: DoubleSide, forceSinglePass: true,
+      transparent: true, blending: CustomBlending, blendSrc: OneFactor, blendDst: SrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor
+    })
+  /** Only its depth: of a clear piece, just the wall nearest to the eye is seen. */
+  const hollow = new ShaderMaterial({ vertexShader: GLASS.vertexShader, fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }', side: DoubleSide, colorWrite: false })
+
   const caseMatrix = new Matrix4()
   const lidMatrix = new Matrix4()
   /** @param {[BufferGeometry, ShaderMaterial][]} items @param {Matrix4} matrix */
@@ -147,9 +156,11 @@ export async function createStage(canvas, { taken, given } = {}) {
   )
   const body = merged('base', 'tray', 'rings', 'hub', 'inner')
   const lid = merged('lid')
+  /** Without the rings in its corners, which have half of all its triangles. */
+  const simple = merged('base', 'tray', 'hub')
   const pieces = {
-    body: { lines: group([[body, glass(0, true)]], caseMatrix), surface: group([[body, glass(0.1)]], caseMatrix) },
-    lid: { lines: group([[lid, glass(0, true)]], lidMatrix), surface: group([[lid, glass(0.045)]], lidMatrix) }
+    body: { lines: group([[body, glass(0, true)]], caseMatrix), surface: group([[body, glass(0.1)]], caseMatrix), hollow: group([[body, hollow]], caseMatrix), plain: group([[body, plain(0.1)]], caseMatrix), few: group([[simple, glass(0, true)]], caseMatrix) },
+    lid: { lines: group([[lid, glass(0, true)]], lidMatrix), surface: group([[lid, glass(0.045)]], lidMatrix), hollow: group([[lid, hollow]], lidMatrix), plain: group([[lid, plain(0.045)]], lidMatrix) }
   }
 
   const listInk = {
@@ -224,6 +235,8 @@ export async function createStage(canvas, { taken, given } = {}) {
   /** The most samples the card has said there was room for. */
   let room = 0
   let lost = false
+  /** Whether the cases let the light through without bending it. */
+  let unbent = false
 
   /** The shape of the window, at once. The buffers stay: while a window is being stretched the page stretches the picture, drawn for its new shape. */
   function reshape() {
@@ -232,10 +245,11 @@ export async function createStage(canvas, { taken, given } = {}) {
 
   /**
    * Makes the buffers for the window as it is now, unless they already are. Heavy: once the window is still.
-   * @param {{ sharp: number, samples: number }} level @returns {boolean} false when the card has no room for them
+   * @param {import('./quality.js').Level} level @returns {boolean} false when the card has no room for them
    */
-  function resize({ sharp, samples }) {
+  function resize({ sharp, samples, clear = false }) {
     reshape()
+    unbent = clear
     const ratio = Math.min(2, window.devicePixelRatio || 1)
     const w = canvas.clientWidth || 1
     const h = canvas.clientHeight || 1
@@ -355,13 +369,13 @@ export async function createStage(canvas, { taken, given } = {}) {
 
   /**
    * @param {Placed[]} cases
-   * @param {{ fov: number, fade: number, close: number, dim: number, flat: number, zoom: Zoom }} view `flat`: how much the cases lie at their own depths on one plane, instead of around the viewer
+   * @param {{ fov: number, wide: number, fade: number, close: number, dim: number, flat: number, zoom: Zoom }} view `wide`: the narrowest window it fits in, by its width over its height; `flat`: how much the cases lie at their own depths on one plane, instead of around the viewer
    * @param {Placed[]} [turned] when nothing but these discs moved since the last picture, only they are drawn again
    */
   function draw(cases, view, turned) {
     if (lost) return
     renderer.info.reset()
-    camera.fov = view.fov
+    camera.fov = lensFor(view.fov, camera.aspect, view.wide)
     // A longer lens stands further away: its depth range follows.
     const away = standBack(view.fov)
     camera.near = Math.max(4, away - 98)
@@ -387,27 +401,43 @@ export async function createStage(canvas, { taken, given } = {}) {
     drawn = 0
     const depth = (/** @type {Vector3} */ p) => (p.x * p.x + p.y * p.y) * (1 - view.flat) + p.z * p.z
     const order = [...cases].sort((a, b) => depth(b.position) - depth(a.position))
+    const printed = (/** @type {Placed} */ c) => {
+      shared.uPrint.value = c.skin.print
+      shared.uLabel.value = c.skin.label
+      shared.uSpin.value = c.spin
+      renderer.render(solids, camera)
+    }
+    // One case close up is cheap, and the whole picture: that one always bends what is behind.
+    const clear = unbent && !view.close
+    // With nothing to bend, discs and papers can go first, the nearest before: the card skips what they cover.
+    if (clear) for (let i = order.length - 1; i >= 0; i--) {
+      setMatrices(order[i])
+      const rect = coverage(BOX)
+      if (rect && (!part || touch(rect, part))) printed(order[i])
+    }
     for (const c of order) {
       setMatrices(c)
       const rect = coverage(c.open > 0.01 ? SWEEP : BOX)
       c.seen = Boolean(rect)
       if (!rect || (part && !touch(rect, part))) continue
       drawn++
-      shared.uPrint.value = c.skin.print
-      shared.uLabel.value = c.skin.label
-      shared.uSpin.value = c.spin
       shared.uFocus.value = c.focus ?? 0
-      renderer.render(solids, camera)
+      if (!clear) printed(c)
       const fromFront = eye.set(0, 0, 0).applyMatrix4(inverse.copy(caseMatrix).invert()).z > 0
       for (const piece of fromFront ? [pieces.body, pieces.lid] : [pieces.lid, pieces.body]) {
-        renderer.render(piece.lines, camera)
+        renderer.render(clear && piece === pieces.body ? pieces.body.few : piece.lines, camera)
         const list = piece === pieces.lid && c.open > 0.55 ? c.list : null
         // Seen from inside, the ink lies on the plastic; from outside, the plastic covers it.
         const inside = eye.set(0, 0, 0).applyMatrix4(inverse.copy(lidMatrix).invert()).z < LIST.z
         if (list) inkList(list, c.open)
         if (list && !inside) renderer.render(listPrint, camera)
-        keepBehind(rect)
-        renderer.render(piece.surface, camera)
+        if (clear) {
+          renderer.render(piece.hollow, camera)
+          renderer.render(piece.plain, camera)
+        } else {
+          keepBehind(rect)
+          renderer.render(piece.surface, camera)
+        }
         if (list && inside) renderer.render(listPrint, camera)
         if (piece === pieces.body && fromFront && c.gauge && c.gauge.trackShows + c.gauge.volumeShows > 0) {
           uGauge.value.set(c.gauge.track, c.gauge.trackShows, c.gauge.volume, c.gauge.volumeShows)
@@ -434,7 +464,7 @@ export async function createStage(canvas, { taken, given } = {}) {
     renderer.render(finish.scene, flat)
   }
 
-  const groups = [solids, pieces.body.lines, pieces.body.surface, pieces.lid.lines, pieces.lid.surface, listPrint, gaugePrint]
+  const groups = [solids, pieces.body.lines, pieces.body.few, pieces.body.surface, pieces.body.plain, pieces.lid.lines, pieces.lid.surface, listPrint, gaugePrint]
   /** The card's programs, made while the covers load: made when first needed, one stops the picture for a tenth of a second. */
   function compile() {
     renderer.setRenderTarget(target)

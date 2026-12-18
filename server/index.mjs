@@ -26,11 +26,15 @@ function onWindows(/** @type {number} */ windows) {
 }
 
 // Optional: { "output": "aimp" } lets AIMP make the sound, through B-Side, instead of the page.
-const { output = 'direct' } = JSON.parse(await readFile(new URL('../config.json', import.meta.url), 'utf8').catch(() => '{}'))
+// And { "outside": "the-pc.example.ts.net" }: the one name a telephone may come by, through something
+// that brings it here over HTTPS. It can look and listen; AIMP and the rest of the PC stay closed to it.
+const { output = 'direct', outside = '' } = JSON.parse(await readFile(new URL('../config.json', import.meta.url), 'utf8').catch(() => '{}'))
+if (typeof outside !== 'string' || !/^([a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?)?$/.test(outside)) throw new Error('config.json: "outside" is one whole name in small letters, like the-pc.example.ts.net')
+const { shrink } = outside ? await import('./shrink.mjs') : { shrink: undefined }
 
 void freeOnCard() // wakes the card, so the page has its answer sooner
 const app = await openCollection().then(
-  (collection) => createApp(collection, { output, onWindows }),
+  (collection) => createApp(collection, { output, onWindows, outside, shrink }),
   (error) => {
     console.error(error)
     return createServer((req, res) => {

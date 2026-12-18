@@ -2,18 +2,20 @@
 // settled, a case opened, and the row run through. Each picture is timed, and a late one says what
 // the page was doing. It fails when the card or the processor goes past its part of a picture's time.
 //
-//   node tools/smooth.mjs [--screen 4K|1080p] [--scene zoom] [--why]     needs the card
+//   node tools/smooth.mjs [--screen 4K|1080p] [--scene zoom] [--why] [--light] [--integrated]     needs the card
+//
+// --light draws the simpler way telephones get; --integrated uses the processor's own graphics, if there are any.
 import { parseArgs } from 'node:util'
 import { openPage } from './browser.mjs'
 import { driverErrors, watchCard } from './card.mjs'
 
-const { values } = parseArgs({ options: { screen: { type: 'string', default: '4K' }, scene: { type: 'string' }, why: { type: 'boolean' }, n: { type: 'string', default: 'all' } } })
+const { values } = parseArgs({ options: { screen: { type: 'string', default: '4K' }, scene: { type: 'string' }, why: { type: 'boolean' }, light: { type: 'boolean' }, integrated: { type: 'boolean' }, n: { type: 'string', default: 'all' } } })
 const SCREENS = { '1080p': { width: 1536, height: 864, scale: 1.25 }, '4K': { width: 1280, height: 720, scale: 3 } }
 /** Sixty pictures a second are 16.7 ms each: the card keeps almost four for the other programs. The processor works at the same time. */
 const BUDGET = { card: 13, processor: 6, worst: 50, slow: 50, mean: 60 }
 
 const began = new Date()
-const { page, close, pid } = await openPage({ ...SCREENS[/** @type {keyof typeof SCREENS} */ (values.screen)], gpu: true, query: `n=${values.n}`, more: ['--enable-webgl-developer-extensions', '--enable-privileged-webgl-extension'] })
+const { page, close, pid } = await openPage({ ...SCREENS[/** @type {keyof typeof SCREENS} */ (values.screen)], gpu: values.integrated ? 'integrated' : true, query: `n=${values.n}${values.light ? '&light' : ''}`, more: ['--enable-webgl-developer-extensions', '--enable-privileged-webgl-extension'] })
 const watch = watchCard(pid)
 /** @type {string[]} */
 const bad = []
@@ -63,6 +65,10 @@ try {
     Object.assign(window, { bench: { did, pictures, work, read, timer: Boolean(timer), hush: (/** @type {boolean} */ v) => (quiet = v) } })
     cds.freeze(false)
   })
+  console.log(`    ${await page.evaluate(() => {
+    const gl = /** @type {any} */ (window).cds.stage.renderer.getContext()
+    return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)
+  })}`)
   const opening = await page.evaluate(async () => {
     const { cds } = /** @type {any} */ (window)
     while (!cds.ready()) await new Promise((resolve) => setTimeout(resolve, 20))

@@ -15,7 +15,10 @@
     "test": "node --test",
     "check": "npm run typecheck && npm run lint && npm test"
   },
-  "dependencies": { "three": "^0.182.0" },
+  "dependencies": {
+    "sharp": "^0.35.6",
+    "three": "^0.182.0"
+  },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "@types/three": "^0.182.0",
