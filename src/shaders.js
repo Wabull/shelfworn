@@ -1,6 +1,45 @@
 // The materials. All light is made here: a black room with a few bright panels (`room`), which the
 // plastic, the disc and the paper read by direction, so every bevel catches the same lights.
 
+/**
+ * The room as it is seen in each direction: how lit the panels are, and the lamps. Each smaller copy
+ * of the map is for directions twice as spread: `uWide`, how far those inside one pixel are.
+ */
+export const ROOM = {
+  vertexShader: /* glsl */ `
+uniform mat3 uFace;
+varying vec3 vWay;
+void main() { vWay = uFace * vec3(position.xy, 1.0); gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+  fragmentShader: /* glsl */ `
+varying vec3 vWay;
+uniform float uWide;
+float band(float x, float from, float to, float soft) {
+  return smoothstep(from - soft, from + soft, x) - smoothstep(to - soft, to + soft, x);
+}
+// What a ray leaving in direction d sees: small, strong lights in a black room. The viewer stands
+// on +z. "wide" is how far the directions inside one pixel spread: a bevel thinner than a pixel
+// sees an average of the room, not one lucky point of it.
+float room(vec3 d, float wide) {
+  float az = atan(d.x, d.z);
+  float a = wide * 1.4;
+  float l = 0.0;
+  l += 3.2 * band(d.y, 0.40, 0.58, 0.03 + wide) * band(az, -1.15, 0.55, 0.12 + a);    // panel above, in front
+  l += 3.4 * band(d.y, -0.86, -0.72, 0.03 + wide) * band(az, -1.7, 1.1, 0.2 + a);     // floor strip
+  l += 3.0 * band(az, 1.10, 1.24, 0.03 + a) * band(d.y, -0.5, 0.75, 0.1 + wide);      // strip on the right
+  l += 2.6 * band(az, -1.60, -1.48, 0.03 + a) * band(d.y, -0.6, 0.6, 0.1 + wide);     // strip on the left
+  return l;
+}
+// Two lamps behind the cases. Only the top and bottom walls send them to the viewer: through the
+// spine or along a lid they would burn the picture out.
+float lamps(vec3 d, float wide) {
+  float back = atan(d.x, -d.z);
+  float a = wide * 1.4;
+  float below = 5.0 * band(d.y, -0.935, -0.872, 0.012 + wide) * band(back, -0.6, 2.4, 0.15 + a);
+  return (below + (3.6 * band(back, -0.05, 0.17, 0.012 + a) + 2.6 * band(back, 0.42, 0.58, 0.02 + a)) * band(d.y, -0.6, 0.6, 0.05 + wide));
+}
+void main() { vec3 d = normalize(vWay); gl_FragColor = vec4(room(d, uWide), lamps(d, uWide), 0.0, 1.0); }`
+}
+
 const VERTEX = /* glsl */ `
 varying vec3 vLocal;
 varying vec3 vNormalLocal;
@@ -32,27 +71,11 @@ uniform float uClose;   // 0 in the four views, 1 with one case close up
 float band(float x, float from, float to, float soft) {
   return smoothstep(from - soft, from + soft, x) - smoothstep(to - soft, to + soft, x);
 }
-// What a ray leaving in direction d sees: small, strong lights in a black room. The viewer stands
-// on +z. "wide" is how far the directions inside one pixel spread: a bevel thinner than a pixel
-// sees an average of the room, not one lucky point of it.
-float room(vec3 d, float wide) {
-  float az = atan(d.x, d.z);
-  float a = wide * 1.4;
-  float l = 0.0;
-  l += 3.2 * band(d.y, 0.40, 0.58, 0.03 + wide) * band(az, -1.15, 0.55, 0.12 + a);    // panel above, in front
-  l += 3.4 * band(d.y, -0.86, -0.72, 0.03 + wide) * band(az, -1.7, 1.1, 0.2 + a);     // floor strip
-  l += 3.0 * band(az, 1.10, 1.24, 0.03 + a) * band(d.y, -0.5, 0.75, 0.1 + wide);      // strip on the right
-  l += 2.6 * band(az, -1.60, -1.48, 0.03 + a) * band(d.y, -0.6, 0.6, 0.1 + wide);     // strip on the left
-  return l;
-}
-// Two lamps behind the cases. Only the top and bottom walls send them to the viewer: through the
-// spine or along a lid they would burn the picture out.
-float lamps(vec3 d, float wide) {
-  float back = atan(d.x, -d.z);
-  float a = wide * 1.4;
-  float below = 5.0 * band(d.y, -0.935, -0.872, 0.012 + wide) * band(back, -0.6, 2.4, 0.15 + a);
-  return (1.0 - 0.92 * uClose) * (below + (3.6 * band(back, -0.05, 0.17, 0.012 + a) + 2.6 * band(back, 0.42, 0.58, 0.02 + a)) * band(d.y, -0.6, 0.6, 0.05 + wide));
-}
+// The lights of the room, worked out beforehand for every direction: see ROOM.
+uniform samplerCube uRoom;
+vec2 lights(vec3 d, float wide) { return textureLod(uRoom, d, log2(wide * 100.0 + 1.0)).rg; }
+float room(vec3 d, float wide) { return lights(d, wide).r; }
+float lamps(vec3 d, float wide) { return (1.0 - 0.92 * uClose) * lights(d, wide).g; }
 vec3 toEye() { return normalize(cameraPosition - vWorld); }
 `
 
@@ -213,7 +236,8 @@ void main() {
 /**
  * The plastic, drawn twice per piece: first `LINES`, added on top of what is there, so the far
  * bevels show; then the surface itself, which bends what lies behind it (a copy of the picture so
- * far) and adds its reflections.
+ * far) and adds its reflections. `FACE`: for the large flat faces, most of a case's pixels, where
+ * nearly all of it comes to nothing; they have no lines.
  */
 export const GLASS = {
   vertexShader: VERTEX,
@@ -230,24 +254,28 @@ void main() {
   vec3 n = normalize(vNormalWorld);
   vec3 local = normalize(vNormalLocal);
   if (!gl_FrontFacing) { n = -n; local = -local; }
+#ifndef FACE
   float hub = 1.0 - smoothstep(0.80, 0.86, length(vLocal.xy - uDisc));
   vec3 crooked = sin(vLocal.yzx * vec3(9.0, 14.0, 11.0) + vLocal.zxy * 12.0) * 0.6 * hub * (1.0 - smoothstep(0.9, 1.0, abs(local.z)));
   n = normalize(n + crooked);
+#endif
   vec3 v = toEye();
   float facing = clamp(dot(n, v), 0.0, 1.0);
   float fresnel = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
   // Flat walls let you read what is under them; bevels and curves act as prisms.
+#ifdef FACE
+  const float wide = 0.0, thin = 0.0, flatness = 1.0, plate = 1.0;
+#else
   float wide = min(1.2, length(fwidth(n)));
   float thin = smoothstep(0.15, 0.7, wide);
   float flatness = smoothstep(0.965, 0.998, max(abs(local.x), max(abs(local.y), abs(local.z))));
   flatness = mix(flatness, 0.25, thin);
   float plate = smoothstep(0.94, 0.999, abs(local.z)) * (1.0 - thin);
+#endif
   vec3 refl = reflect(-v, n);
   vec3 bent = refract(-v, n, 0.67);
 #ifdef LINES
   float curve = 1.0 - flatness;
-  // Most of a case is flat face, where every term below is nothing.
-  if (curve == 0.0 && thin == 0.0 && plate == 1.0) discard;
   float l = room(refl, wide) * (0.10 + fresnel) + room(bent, wide) * 0.09;
   float wall = (1.0 - plate) * flatness;
   // The hub is dark plastic with a few splinters of light.
@@ -272,6 +300,11 @@ void main() {
     texture2D(uBehind, at + shift).g,
     texture2D(uBehind, at + shift * (1.0 + split)).b);
 #endif
+#ifdef FACE
+  vec3 glow = vec3(0.96, 0.985, 1.0) * room(refl, wide) * fresnel;
+  float through = 1.0 - uTint;
+  vec3 col = glow * mix(1.0, 0.30, uClose);
+#else
   // Side walls are long paths through plastic: they carry the light of the room more than the view.
   float side = 1.0 - plate;
   float shelfLight = smoothstep(0.9, 0.99, abs(local.y));
@@ -285,6 +318,7 @@ void main() {
   float end = smoothstep(0.12, 0.45, abs(local.y)) * smoothstep(0.2, 0.5, abs(local.x)) * (1.0 - thin) * smoothstep(0.80, 0.96, abs(normalize(vEye).x));
   through = mix(through, 0.12, end);
   if (end > 0.0) col = mix(col, vec3(lamps(-v, wide) * 0.30), end);
+#endif
   // The plastic's own veil: a broad, weak reflection of the lit room in front of it.
   float across0 = smoothstep(-9.0, 9.0, vLocal.x * 0.7 + vLocal.y * 0.7);
   float veil = mix(0.032, 0.0085, uClose) * (0.7 + 0.9 * (1.0 - facing)) * mix(0.75, 1.75, across0);

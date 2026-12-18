@@ -48,6 +48,7 @@ const rows = createRows(albums, orderFor(remember('order')))
 let calm = 0
 const quality = createQuality(levels.length, away ? 2 : 0) // a telephone starts low, and goes up when it can
 const stage = await createStage(canvas, {
+  light,
   taken() {
     quality.worse(performance.now())
   },

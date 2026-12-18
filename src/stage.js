@@ -2,7 +2,7 @@
 // the ones behind it through its plastic, and a collection costs textures, not geometry.
 import {
   AdditiveBlending, Box3, BufferGeometry, CanvasTexture, Color, CustomBlending, DataTexture, DoubleSide, Float32BufferAttribute, FrontSide, HalfFloatType,
-  LinearFilter, LinearMipmapLinearFilter, LinearSRGBColorSpace, Matrix4, Mesh, NoBlending, NoColorSpace, NormalBlending, NoToneMapping, OneFactor, OrthographicCamera, PerspectiveCamera,
+  Matrix3, RGFormat, WebGLCubeRenderTarget, UnsignedInt101111Type, RGBFormat, LinearFilter, LinearMipmapLinearFilter, LinearSRGBColorSpace, Matrix4, Mesh, NoBlending, NoColorSpace, NormalBlending, NoToneMapping, OneFactor, OrthographicCamera, PerspectiveCamera,
   Ray, RepeatWrapping, Scene, ShaderMaterial, SrcAlphaFactor, SRGBColorSpace, Vector2, Vector3, Vector4, WebGLRenderer, WebGLRenderTarget, ZeroFactor
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -10,7 +10,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { hairlines } from './art.js'
 import { lensFor, standBack } from './layouts.js'
 import { fineness } from './quality.js'
-import { BEFORE, BLUR, FINISH, GLASS, SOLID } from './shaders.js'
+import { ROOM, BEFORE, BLUR, FINISH, GLASS, SOLID } from './shaders.js'
 import { onItsSide, PRINT } from './tracklist.js'
 
 /** Where the disc lies in the model, in centimetres (blender/case.py). */
@@ -53,6 +53,22 @@ export function skinTexture({ data, width, height }, anisotropy) {
   return t
 }
 
+/** Pixels on each side of the finest map of the room. */
+const ROOM_SIDE = 256
+
+/** The triangles that are part of a case's large flat faces, or the rest of them. @param {BufferGeometry} from @param {boolean} flat */
+function facesOf(from, flat) {
+  const n = from.getAttribute('normal')
+  const index = /** @type {import('three').BufferAttribute} */ (from.getIndex()).array
+  const faces = (/** @type {number} */ i) => Math.abs(n.getZ(i)) > 0.9995
+  const kept = []
+  for (let i = 0; i < index.length; i += 3) {
+    const [a, b, c] = index.subarray(i, i + 3)
+    if ((faces(a) && faces(b) && faces(c) && n.getZ(a) * n.getZ(b) > 0 && n.getZ(a) * n.getZ(c) > 0) === flat) kept.push(a, b, c)
+  }
+  return from.clone().setIndex(kept)
+}
+
 /** Masks, not colours. @param {import('./painter.js').Pixels} image @param {number} anisotropy */
 export function maskTexture(image, anisotropy) {
   const t = skinTexture(image, anisotropy)
@@ -62,9 +78,9 @@ export function maskTexture(image, anisotropy) {
 
 /**
  * @param {HTMLCanvasElement} canvas
- * @param {{ taken?: () => void, given?: () => void }} [tell] when the graphics card is taken away from the page, and when it is back
+ * @param {{ light?: boolean, taken?: () => void, given?: () => void }} [how] `light`: for the levels of LIGHT; `taken`, `given`: when the graphics card is taken away from the page, and when it is back
  */
-export async function createStage(canvas, { taken, given } = {}) {
+export async function createStage(canvas, { light = false, taken, given } = {}) {
   const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' })
   renderer.autoClear = false
   renderer.toneMapping = NoToneMapping
@@ -93,6 +109,29 @@ export async function createStage(canvas, { taken, given } = {}) {
   hair.minFilter = LinearMipmapLinearFilter
   hair.anisotropy = anisotropy
 
+  const roomMap = new WebGLCubeRenderTarget(ROOM_SIDE, { type: HalfFloatType, format: RGFormat, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: false, depthBuffer: false })
+  const spreads = Math.log2(ROOM_SIDE) + 1
+  roomMap.texture.mipmaps = Array.from({ length: spreads }, (_, i) => /** @type {any} */ ({ width: ROOM_SIDE >> i, height: ROOM_SIDE >> i, data: null }))
+  /** Lights the room: once, and again if the card was taken away. */
+  function lightRoom() {
+    const uniforms = { uFace: { value: new Matrix3() }, uWide: { value: 0 } }
+    const material = new ShaderMaterial({ ...ROOM, uniforms, depthTest: false, depthWrite: false, blending: NoBlending, side: DoubleSide })
+    const scene = new Scene().add(Object.assign(new Mesh(full, material), { frustumCulled: false }))
+    // Across, up and forward on each face, as cards have them.
+    const faces = [[0, 0, -1, 0, -1, 0, 1, 0, 0], [0, 0, 1, 0, -1, 0, -1, 0, 0], [1, 0, 0, 0, 0, 1, 0, 1, 0], [1, 0, 0, 0, 0, -1, 0, -1, 0], [1, 0, 0, 0, -1, 0, 0, 0, 1], [-1, 0, 0, 0, -1, 0, 0, 0, -1]]
+    for (let spread = 0; spread < spreads; spread++) {
+      uniforms.uWide.value = (2 ** spread - 1) / 100
+      faces.forEach((axes, face) => {
+        uniforms.uFace.value.fromArray(axes)
+        roomMap.viewport.set(0, 0, ROOM_SIDE >> spread, ROOM_SIDE >> spread)
+        renderer.setRenderTarget(roomMap, face, spread)
+        renderer.render(scene, flat)
+      })
+    }
+    renderer.setRenderTarget(null)
+    material.dispose()
+  }
+
   const size = new Vector2(1, 1)
   const shared = {
     uClose: { value: 0 },
@@ -101,6 +140,7 @@ export async function createStage(canvas, { taken, given } = {}) {
     uSpin: { value: 0 },
     uFocus: { value: 0 },
     uDim: { value: 0 },
+    uRoom: { value: roomMap.texture },
     uPrint: { value: /** @type {Texture | null} */ (null) },
     uLabel: { value: /** @type {Texture | null} */ (null) },
     uBehind: { value: /** @type {Texture | null} */ (null) },
@@ -110,18 +150,19 @@ export async function createStage(canvas, { taken, given } = {}) {
   }
   const solid = (/** @type {string} */ fragmentShader, extra = {}, side = /** @type {import('three').Side} */ (DoubleSide)) =>
     new ShaderMaterial({ vertexShader: SOLID.vertexShader, fragmentShader, uniforms: { ...shared, ...extra }, blending: NoBlending, side })
-  const glass = (/** @type {number} */ tint, lines = false) =>
+  const glass = (/** @type {number} */ tint, { lines = false, face = false } = {}) =>
     new ShaderMaterial({
       ...GLASS,
       uniforms: { ...shared, uTint: { value: tint } },
       side: DoubleSide,
-      ...(lines ? { defines: { LINES: 1 }, blending: AdditiveBlending, transparent: true, depthWrite: false, forceSinglePass: true } : { blending: NoBlending })
+      
+      ...(lines ? { defines: { LINES: 1 }, blending: AdditiveBlending, transparent: true, depthWrite: false, forceSinglePass: true } : { defines: face ? { FACE: 1 } : {}, blending: NoBlending })
     })
 
   /** It lets through what is already there instead of bending it, so nothing has to be averaged for it: for light drawing, and for cases too small for their bends to be seen. */
-  const plain = (/** @type {number} */ tint) =>
+  const plain = (/** @type {number} */ tint, face = false) =>
     new ShaderMaterial({
-      ...GLASS, uniforms: { ...shared, uTint: { value: tint } }, defines: { PLAIN: 1 }, side: DoubleSide, forceSinglePass: true,
+      ...GLASS, uniforms: { ...shared, uTint: { value: tint } }, defines: { PLAIN: 1, ...(face ? { FACE: 1 } : {}) }, side: DoubleSide, forceSinglePass: true,
       transparent: true, blending: CustomBlending, blendSrc: OneFactor, blendDst: SrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor
     })
   /** Only its depth: of a clear piece, just the wall nearest to the eye is seen. */
@@ -160,9 +201,19 @@ export async function createStage(canvas, { taken, given } = {}) {
   const lid = merged('lid')
   /** Without the rings in its corners, which have half of all its triangles. */
   const simple = merged('base', 'tray', 'hub')
+  /** What a piece of plastic is drawn with. @param {BufferGeometry} whole @param {number} tint @param {Matrix4} matrix */
+  const looks = (whole, tint, matrix) => {
+    const [flat, rest] = [facesOf(whole, true), facesOf(whole, false)]
+    return {
+      lines: group([[rest, glass(0, { lines: true })]], matrix),
+      surface: group([[rest, glass(tint)], [flat, glass(tint, { face: true })]], matrix),
+      hollow: group([[whole, hollow]], matrix),
+      plain: group([[rest, plain(tint)], [flat, plain(tint, true)]], matrix)
+    }
+  }
   const pieces = {
-    body: { lines: group([[body, glass(0, true)]], caseMatrix), surface: group([[body, glass(0.1)]], caseMatrix), hollow: group([[body, hollow]], caseMatrix), plain: group([[body, plain(0.1)]], caseMatrix), few: group([[simple, glass(0, true)]], caseMatrix) },
-    lid: { lines: group([[lid, glass(0, true)]], lidMatrix), surface: group([[lid, glass(0.045)]], lidMatrix), hollow: group([[lid, hollow]], lidMatrix), plain: group([[lid, plain(0.045)]], lidMatrix) }
+    body: { ...looks(body, 0.1, caseMatrix), few: group([[facesOf(simple, false), glass(0, { lines: true })]], caseMatrix) },
+    lid: looks(lid, 0.045, lidMatrix)
   }
 
   const listInk = {
@@ -211,7 +262,8 @@ export async function createStage(canvas, { taken, given } = {}) {
     caseMatrix
   )
 
-  const picture = { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter }
+  // Half the weight for light drawing. Its dark tones are coarser, and the last pass's noise hides it.
+  const picture = { ...(light ? { type: UnsignedInt101111Type, format: RGBFormat } : { type: HalfFloatType }), minFilter: LinearFilter, magFilter: LinearFilter }
   // The cases are drawn with several samples a pixel: their bevels are thinner than one. `copy` is that
   // picture with the samples averaged, which the plastic bends and the last pass shows.
   const target = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
@@ -239,6 +291,7 @@ export async function createStage(canvas, { taken, given } = {}) {
   const before = new ShaderMaterial({ ...BEFORE, uniforms: { uBefore: { value: shown.texture }, uSize: { value: size }, uGone: { value: 0 } }, depthTest: false, depthWrite: false, transparent: true, blending: NormalBlending })
   const veil = new Scene().add(Object.assign(new Mesh(full, before), { frustumCulled: false }))
 
+  lightRoom()
   const camera = new PerspectiveCamera(42.7, 1, 1, 400)
 
   /** What the buffers were made for. */
@@ -283,7 +336,7 @@ export async function createStage(canvas, { taken, given } = {}) {
     shown.setSize(size.x, size.y)
     adopt() // a new size forgets it
     renderer.state.bindFramebuffer(gl.FRAMEBUFFER, many)
-    for (const [buffer, format, at] of /** @type {const} */ ([[manyColour, gl.RGBA16F, gl.COLOR_ATTACHMENT0], [manyDepth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]])) {
+    for (const [buffer, format, at] of /** @type {const} */ ([[manyColour, light ? gl.R11F_G11F_B10F : gl.RGBA16F, gl.COLOR_ATTACHMENT0], [manyDepth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]])) {
       gl.bindRenderbuffer(gl.RENDERBUFFER, buffer)
       gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, size.x, size.y)
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, buffer)
@@ -316,6 +369,7 @@ export async function createStage(canvas, { taken, given } = {}) {
     room = 0
     many = gl.createFramebuffer()
     ;[manyColour, manyDepth] = [gl.createRenderbuffer(), gl.createRenderbuffer()]
+    lightRoom()
     given?.()
   })
 
@@ -448,10 +502,11 @@ export async function createStage(canvas, { taken, given } = {}) {
         if (list) inkList(list, c.open)
         const print = c.tall ? listOnItsSide : listPrint
         if (list && !inside) renderer.render(print, camera)
-        if (small) {
+        if (small || (piece === pieces.lid && !view.close)) {
           renderer.render(piece.hollow, camera)
           renderer.render(piece.plain, camera)
         } else {
+          // The copy is what costs most of a picture: in the views there is one for each case, for its tray.
           keepBehind(rect)
           renderer.render(piece.surface, camera)
         }
