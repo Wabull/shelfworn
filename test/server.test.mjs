@@ -22,7 +22,7 @@ const server = createApp(
     },
     albums, cover: async (id) => (id === 'a1' ? { bytes: Buffer.from([0xff, 0xd8, 1]), type: 'image/jpeg' } : null)
   },
-  { ask: async (call) => (asked.push(call), { status: 200, body: { data: {} } }), onWindows: (n) => counts.push(n) }
+  { ask: async (call) => (asked.push(call), { status: 200, body: { data: {} } }), card: async () => 1234, onWindows: (n) => counts.push(n) }
 )
 let port = 0
 before(() => new Promise((resolve) => server.listen(0, '127.0.0.1', () => {
@@ -55,6 +55,10 @@ test('a picture is known by its bytes', () => {
   assert.equal(imageType(Buffer.from('\x89PNG\r\n', 'latin1')), 'image/png')
   assert.equal(imageType(Buffer.from('RIFF1234WEBP')), 'image/webp')
   assert.equal(imageType(Buffer.from('<svg onload=x>')), null)
+})
+
+test('the page is told how much of the card is free', async () => {
+  assert.deepEqual(JSON.parse(String((await get('/api/card')).bytes)), { free: 1234 })
 })
 
 test('the page can only play, pause and ask', () => {

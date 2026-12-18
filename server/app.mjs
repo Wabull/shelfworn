@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { freeOnCard } from './card.mjs'
 import { pick } from './collection.mjs'
 import { askDj, djCall } from './dj.mjs'
 
@@ -35,7 +36,7 @@ export function rangeOf(range, size) {
  * @param {{ albums: import('./collection.mjs').Album[], cover: (id: string) => Promise<{ bytes: Buffer, type: string } | null>,
  *   tracks: (albumId: string) => { id: string, title: string, seconds: number }[], audio: (id: string) => Promise<{ path: string, size: number, missing: string | null } | null> }} collection
  */
-export function createApp(collection, { ask = askDj, output = 'direct', onWindows = /** @type {(open: number) => void} */ (() => {}) } = {}) {
+export function createApp(collection, { ask = askDj, output = 'direct', card = freeOnCard, onWindows = /** @type {(open: number) => void} */ (() => {}) } = {}) {
   let windows = 0
   return createServer(async (req, res) => {
     const send = (/** @type {number} */ status, /** @type {any} */ body, type = 'application/json; charset=utf-8', cache = 'no-store') => {
@@ -76,6 +77,7 @@ export function createApp(collection, { ask = askDj, output = 'direct', onWindow
         const cover = await collection.cover(path.slice('/api/cover/'.length))
         return cover ? send(200, cover.bytes, cover.type, 'private, max-age=3600') : send(404, { error: 'no cover' })
       }
+      if (path === '/api/card') return send(200, { free: await card() })
       if (path === '/api/config') return send(200, { output })
       if (path.startsWith('/api/tracks/')) return send(200, collection.tracks(path.slice('/api/tracks/'.length)))
       if (path.startsWith('/api/audio/')) {

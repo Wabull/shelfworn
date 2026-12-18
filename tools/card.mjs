@@ -1,5 +1,5 @@
 // The graphics card is shared with other work on this PC: ask before using it.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -23,6 +23,24 @@ export function browserMemory(pid) {
 export function processMemory(pid) {
   const script = `$ids = @(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | ForEach-Object ProcessId) + ${pid}; (Get-Process -Id $ids -ErrorAction SilentlyContinue | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB`
   return Math.round(Number(run('powershell', ['-NoProfile', '-Command', script]).trim().replace(',', '.')))
+}
+
+/**
+ * Watches the whole card, five times a second, and ends the browser if all the programs together take more than `limit`.
+ * @param {number} pid the browser's @param {number} [limit] megabytes
+ */
+export function watchCard(pid, limit = 4500) {
+  const seen = { now: 0, most: 0, over: false }
+  const smi = spawn('nvidia-smi', ['--query-gpu=memory.used', '--format=csv,noheader,nounits', '-lms', '200'], { windowsHide: true })
+  smi.stdout.on('data', (data) => {
+    seen.now = Number(String(data).trim().split(/\s+/).pop())
+    seen.most = Math.max(seen.most, seen.now)
+    if (seen.now <= limit || seen.over) return
+    seen.over = true
+    console.error(`STOPPED: ${seen.now} MB of the card in use`)
+    run('taskkill', ['/pid', String(pid), '/t', '/f'])
+  })
+  return { seen, /** Starts counting the most again. */ again: () => (seen.most = seen.now), stop: () => smi.kill() }
 }
 
 /** Errors the card's driver has written down since a moment. @param {Date} since */

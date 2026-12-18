@@ -4,7 +4,7 @@ import { seeded } from './art.js'
 import { albumAt, CLOSE_UP, lensAt, only, poseAmong, poseBetween, REST, share, viewOf } from './layouts.js'
 import { groups, orderFor, ORDERS } from './order.js'
 import { createPlayer } from './players/player.js'
-import { createQuality, LEVELS } from './quality.js'
+import { createQuality, finest, LEVELS, needs } from './quality.js'
 import { createRows } from './rows.js'
 import { pull } from './spring.js'
 import { createStage, maskTexture, skinTexture } from './stage.js'
@@ -53,7 +53,17 @@ const stage = await createStage(canvas, {
 /** Makes the picture's buffers for the window and the quality of now, or for less when the card has no room. */
 function fit() {
   while (!stage.resize(fixed ?? LEVELS[quality.level()]) && quality.worse(performance.now()));
+  taken = need()[quality.level()]
   calm = 0
+}
+/** Megabytes of the card the buffers take. */
+let taken = 0
+const need = () => needs(canvas.clientWidth, canvas.clientHeight, Math.min(2, devicePixelRatio))
+/** Asks how much of the card is free, and keeps the quality within it. @returns {Promise<boolean>} whether it changed */
+async function askRoom() {
+  if (fixed) return false
+  const { free } = await fetch('/api/card').then((res) => (res.ok ? res.json() : { free: null }), () => ({ free: null }))
+  return quality.limit(finest(need(), taken, free))
 }
 
 // --- Skins: each album's textures, made when its case comes near -----------------------------------
@@ -1266,7 +1276,10 @@ let still = 0
 function reshape() {
   stage.reshape()
   clearTimeout(still)
-  still = window.setTimeout(() => {
+  still = window.setTimeout(async () => {
+    const now = still
+    await askRoom()
+    if (now !== still) return // it changed again
     fit()
     wake()
     void askPace()
@@ -1325,6 +1338,11 @@ Object.assign(window, {
 })
 
 speak(language)
+await askRoom()
 fit()
 wake()
+// Another program can come and take what was free.
+setInterval(async () => {
+  if (running && (await askRoom())) fit()
+}, 15000)
 void askPace()

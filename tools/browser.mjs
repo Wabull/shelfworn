@@ -13,10 +13,10 @@ const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 /** The DJ as the tools see it: it answers, and nothing sounds. @param {{ tool: string }} call */
 export const silentDj = async (call) => ({ status: 200, body: call.tool === 'now_playing' ? { data: { state: 'stopped', albumId: null } } : { data: { ok: true } } })
 
-/** @param {{ width: number, height: number, gpu: boolean, query?: string, ask?: typeof silentDj, output?: string, collection?: Parameters<typeof createApp>[0], scale?: number, more?: string[] }} options */
-export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', collection, scale = 1, more = [] }) {
+/** @param {{ width: number, height: number, gpu: boolean, query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], scale?: number, more?: string[] }} options */
+export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', card, collection, scale = 1, more = [] }) {
   if (gpu) await waitForCard()
-  const server = createApp(collection ?? (await openCollection()), { ask, output })
+  const server = createApp(collection ?? (await openCollection()), { ask, output, card })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(null)))
   const { port } = /** @type {import('node:net').AddressInfo} */ (server.address())
   const profile = await mkdtemp(join(tmpdir(), 'cds-3d-'))

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createQuality, LEVELS } from '../src/quality.js'
+import { createQuality, finest, LEVELS, needs } from '../src/quality.js'
 
 /**
  * Plays `seconds` of movement. @param {ReturnType<typeof createQuality>} q @param {number} seconds
@@ -58,4 +58,36 @@ test('a stall is answered in three frames', () => {
   assert.equal(q.level(), 2)
   for (let i = 0; i < 9; i++) q.worse((clock.now += 1000))
   assert.equal(q.level(), LEVELS.length - 1)
+})
+
+const [laptop, tv] = [needs(1536, 864, 1.25), needs(3840, 2160, 1)]
+test('it never asks for more of the card than there is', () => {
+  for (let free = 0; free < 2500; free += 25) {
+    const level = finest(tv, laptop[0], free)
+    if (tv[level] > laptop[0]) assert.ok(level === LEVELS.length - 1 || tv[level] < free, `${free}: ${level}`)
+  }
+  assert.equal(finest(tv, laptop[0], 3000), 0)
+  assert.equal(finest(tv, laptop[0], 200), LEVELS.length - 1)
+  // Already there, another program takes what was left: it gives some back, and does not take it again at once.
+  const down = finest(tv, tv[0], 300)
+  assert.ok(down > 0)
+  assert.equal(finest(tv, tv[down], 300 + tv[0] - tv[down]), down)
+})
+
+test('when nobody can tell how much is free, a window as always is at its best, and a larger one starts coarse', () => {
+  assert.equal(finest(laptop, 0, null), 0)
+  assert.ok(finest(tv, laptop[0], null) >= 3)
+})
+
+test('what the memory took away comes back with it, and what was too slow does not', () => {
+  const q = createQuality()
+  assert.ok(q.limit(3))
+  assert.equal(q.level(), 3)
+  for (let i = 0; i < 2000; i++) q.frame(16.7, i * 16.7)
+  assert.equal(q.level(), 3, 'good frames do not make room')
+  assert.ok(q.limit(0))
+  assert.equal(q.level(), 0)
+  q.worse(0)
+  assert.ok(!q.limit(0))
+  assert.equal(q.level(), 1)
 })

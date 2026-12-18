@@ -1,18 +1,21 @@
 // How fluid it is, in numbers: pictures a second, the slowest one in a hundred, and the card's
 // memory, on a 1080p screen and on a 4K television. Fails when any falls below its limit.
 //
-//   node tools/perf.mjs [--only 1080p|4K] [--n 20] [--pretend 1000] [--fixed]
+//   node tools/perf.mjs [--only 1080p|4K|4K100] [--n 20] [--pretend 1000] [--fixed] [--paced]
 //
-// `--pretend`: a made-up collection of that many albums.
+// `--pretend`: a made-up collection of that many albums. `--paced`: at a screen's own pace, which is what
+// a person sees: without it there is no pace but the card's, to know how much is left, and Windows
+// itself holds the pictures back now and then.
 import { parseArgs } from 'node:util'
 import { openPage } from './browser.mjs'
-import { browserMemory, cardMemory, driverErrors, processMemory } from './card.mjs'
+import { browserMemory, cardMemory, driverErrors, processMemory, watchCard } from './card.mjs'
 import { pretendCollection } from './pretend.mjs'
 
-const { values } = parseArgs({ options: { only: { type: 'string' }, n: { type: 'string', default: 'all' }, pretend: { type: 'string' }, fixed: { type: 'boolean' } } })
+const { values } = parseArgs({ options: { only: { type: 'string' }, n: { type: 'string', default: 'all' }, pretend: { type: 'string' }, fixed: { type: 'boolean' }, paced: { type: 'boolean' } } })
 const SCREENS = {
   '1080p': { view: { width: 1536, height: 864, scale: 1.25 }, mean: 60, slow: 40, memory: 900 },
-  '4K': { view: { width: 1280, height: 720, scale: 3 }, mean: 50, slow: 30, memory: 1100 }
+  '4K': { view: { width: 1280, height: 720, scale: 3 }, mean: 50, slow: 30, memory: 1100 }, // a television as Windows sets it, at 300%
+  '4K100': { view: { width: 3840, height: 2160, scale: 1 }, mean: 50, slow: 30, memory: 1100 } // and at its own pixels
 }
 const began = new Date()
 /** @type {string[]} */
@@ -21,8 +24,8 @@ const collection = values.pretend ? pretendCollection(Number(values.pretend)) : 
 console.log(`card in use before: ${cardMemory()} MB`)
 for (const [name, { view, ...limit }] of Object.entries(SCREENS)) {
   if (values.only && values.only !== name) continue
-  // As fast as the card can: the screen's own pace would hide how much is left.
-  const { page, close, pid } = await openPage({ ...view, gpu: true, collection, query: `n=${values.n}${values.fixed ? '&sharp=1.25' : ''}`, more: ['--disable-gpu-vsync', '--disable-frame-rate-limit'] })
+  const { page, close, pid } = await openPage({ ...view, gpu: true, collection, query: `n=${values.n}${values.fixed ? '&sharp=1.25' : ''}`, more: values.paced ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit'] })
+  const watch = watchCard(pid)
   try {
     await page.evaluate(() => /** @type {any} */ (window).cds.freeze(false))
     const opening = await page.evaluate(async () => {
@@ -77,12 +80,13 @@ for (const [name, { view, ...limit }] of Object.entries(SCREENS)) {
       const worst = sorted.slice(0, Math.max(1, Math.round(sorted.length / 100)))
       const per = (/** @type {number[]} */ list) => 1000 / (list.reduce((a, b) => a + b, 0) / list.length)
       const [mean, slow, memory] = [per(f.all), per(worst), browserMemory(pid)]
-      const good = mean >= limit.mean && slow >= limit.slow && memory <= limit.memory
+      const good = mean >= limit.mean * (values.paced ? 0.9 : 1) && slow >= limit.slow && memory <= limit.memory
       if (!good) bad.push(`${name} ${scene}`)
       console.log(`${good ? 'ok ' : 'BAD'} ${name.padEnd(5)} ${scene.padEnd(9)} ${mean.toFixed(0).padStart(4)} fps, worst 1% ${slow.toFixed(0).padStart(4)}, longest ${sorted[0].toFixed(0).padStart(4)} ms, quality ${f.level}, ${memory} MB${scene === 'across' ? `; there after ${f.arrived ? f.arrived.toFixed(0) : 'more than 2500'} ms` : ''}`)
     }
-    console.log(`    ${name.padEnd(5)} the PC's memory: ${processMemory(pid)} MB`)
+    console.log(`    ${name.padEnd(5)} the PC's memory: ${processMemory(pid)} MB; the whole card, with everyone's: ${watch.seen.most} MB at most`)
   } finally {
+    watch.stop()
     await close()
   }
 }
