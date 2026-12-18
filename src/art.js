@@ -166,7 +166,9 @@ export function discPrint(cover, album, size, times = 1) {
  * border is transparent.
  * @param {CanvasImageSource & { width: number, height: number }} cover @param {Album} album
  */
-export function spineLabel(cover, album, w = 128, h = 1344) {
+export function spineLabel(cover, album, w = 128) {
+  const k = w / 128 // the same wear at any size
+  const h = Math.round(w * 10.5)
   const { random, top, block: share, swatch: [acrossCover, downCover], face, artistFirst, upper } = chances(album.id)
   const { paper, ink, second } = coverColours(cover)
   const { c, g } = canvas(w, h)
@@ -210,34 +212,36 @@ export function spineLabel(cover, album, w = 128, h = 1344) {
   const img = g.getImageData(0, 0, w, h)
   const px8 = img.data
   const cloud = clouds(random)
+  const fibre = seeded(`${album.id} fibre`)
   const torn = Array.from({ length: 4 }, () => random() * 20)
   const light = luma(paper) > 0.42
   const worn = /** @type {Rgb} */ (light ? [226, 220, 206] : [138, 130, 117])
   for (let y = 0; y < h; y++) {
     for (let xx = 0; xx < w; xx++) {
       const i = (y * w + xx) * 4
-      const fine = random() - 0.5
-      const blot = cloud(xx / 9, y / 9) * 0.6 + cloud(xx / 3.2 + 7, y / 3.2) * 0.4
-      const edge = Math.min(xx, w - 1 - xx, (y * 1.2) | 0, ((h - 1 - y) * 1.2) | 0)
-      const rub = Math.max(0, 1 - edge / (2 + 20 * cloud(xx / 11 + 3, y / 34 + 11) ** 2))
+      const fine = fibre() - 0.5
+      const [u, v] = [xx / k, y / k]
+      const blot = cloud(u / 9, v / 9) * 0.6 + cloud(u / 3.2 + 7, v / 3.2) * 0.4
+      const edge = Math.min(u, (w - 1) / k - u, v * 1.2, ((h - 1) / k - v) * 1.2)
+      const rub = Math.max(0, 1 - edge / (2 + 20 * cloud(u / 11 + 3, v / 34 + 11) ** 2))
       const flake = Math.max(0, blot - 0.74) * 2.2
       const fade = Math.min(0.85, rub * 0.75 + flake)
-      const grain = 1 + fine * 0.16 + (blot - 0.5) * 0.3 + (cloud(xx / 30 + 2, y / 46 + 5) - 0.5) * 0.6
+      const grain = 1 + fine * 0.16 + (blot - 0.5) * 0.3 + (cloud(u / 30 + 2, v / 46 + 5) - 0.5) * 0.6
       for (let k = 0; k < 3; k++) px8[i + k] = (px8[i + k] * (1 - fade) + worn[k] * fade) * grain
-      const tear = 1.2 + 3.4 * cloud(torn[0] + xx / 4, torn[1] + y / 5)
-      px8[i + 3] = Math.max(0, Math.min(1, (Math.min(y, h - 1 - y) - tear * 1.6) / 1.5, (Math.min(xx, w - 1 - xx) - tear * 0.35 + 0.8) / 1.2)) * 255
+      const tear = 1.2 + 3.4 * cloud(torn[0] + u / 4, torn[1] + v / 5)
+      px8[i + 3] = Math.max(0, Math.min(1, (Math.min(v, (h - 1) / k - v) - tear * 1.6) / 1.5, (Math.min(u, (w - 1) / k - u) - tear * 0.35 + 0.8) / 1.2)) * 255
     }
   }
   g.putImageData(img, 0, 0)
   g.globalCompositeOperation = 'source-atop'
-  for (let k = 0; k < 13; k++) {
+  for (let crease = 0; crease < 13; crease++) {
     g.strokeStyle = `rgba(${light ? '90,84,74' : '190,186,176'},${0.08 + random() * 0.2})`
-    g.lineWidth = 0.6 + random()
+    g.lineWidth = (0.6 + random()) * k
     const y = random() * h
     const xx = random() < 0.5 ? 0 : w
     g.beginPath()
     g.moveTo(xx, y)
-    g.quadraticCurveTo(w / 2, y + random() * 24 - 12, xx ? w * random() * 0.6 : w * (0.4 + random() * 0.6), y + random() * 50 - 25)
+    g.quadraticCurveTo(w / 2, y + (random() * 24 - 12) * k, xx ? w * random() * 0.6 : w * (0.4 + random() * 0.6), y + (random() * 50 - 25) * k)
     g.stroke()
   }
   return c
@@ -306,9 +310,10 @@ export function trackList(cover, album, titles, w = 1408) {
     for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 4
       if (!d[i]) continue
-      const blot = cloud(x / 7, y / 7) * 0.5 + cloud(x / 2.6 + 5, y / 2.6) * 0.5
+      const [u, v] = [(x * 1408) / w, (y * 1408) / w]
+      const blot = cloud(u / 7, v / 7) * 0.5 + cloud(u / 2.6 + 5, v / 2.6) * 0.5
       const flake = Math.max(0, blot - 0.62) * 4.2 * wear
-      const thin = 1 - 0.32 * wear * cloud(x / 80 + 3, y / 55 + 9)
+      const thin = 1 - 0.32 * wear * cloud(u / 80 + 3, v / 55 + 9)
       d[i + 1] = d[i] * Math.max(0.08, thin - flake)
     }
   }

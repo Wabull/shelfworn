@@ -256,6 +256,9 @@ void main() {
   vec2 at = gl_FragCoord.xy / uSize;
   vec2 shift = -(mat3(viewMatrix) * n).xy * uBend * mix(1.0, 2.6, (1.0 - flatness) * (1.0 - thin));
   shift.x *= uSize.y / uSize.x;
+  // There is no picture past its edge: near it, plastic bends in what there is.
+  vec2 edge = mix(at, 1.0 - at, step(0.0, shift));
+  shift *= min(vec2(1.0), edge / (2.0 * abs(shift) + 1e-5));
   float split = 0.02 * (1.0 - plate);
   vec3 behind = vec3(
     texture2D(uBehind, at + shift * (1.0 - split)).r,
@@ -312,6 +315,7 @@ uniform sampler2D uSoft;
 uniform vec2 uTexel;
 uniform float uFade;
 uniform float uMist;
+uniform vec3 uZoom;      // how much closer, and how far the picture has moved
 vec3 toScreen(vec3 c) {
   vec3 rolled = 0.75 + 0.25 * (1.0 - exp(-(c - 0.75) * 2.2));
   c = mix(c, rolled, step(0.75, c));
@@ -322,7 +326,8 @@ void main() {
   vec3 sharp = 0.25 * (texture2D(uSharp, vUv + o).rgb + texture2D(uSharp, vUv - o).rgb
     + texture2D(uSharp, vUv + vec2(o.x, -o.y)).rgb + texture2D(uSharp, vUv + vec2(-o.x, o.y)).rgb);
   vec3 soft = texture2D(uSoft, vUv).rgb;
-  float d = length((vUv - 0.5) * 2.0 * vec2(0.80, 1.0));
+  vec2 whole = (vUv * 2.0 - 1.0 - uZoom.yz) / uZoom.x; // this point in the picture without the zoom
+  float d = length(whole * vec2(0.80, 1.0));
   float mist = uMist * smoothstep(0.86, 1.22, d);
   // Mostly inside the case's own outline: the room around it stays black.
   soft *= mix(0.3, 1.0, smoothstep(0.0, 0.02, dot(sharp, vec3(0.333))));
@@ -330,7 +335,7 @@ void main() {
   vec3 col = mix(sharp, soft, mist);
   col = mix(col, col * 0.85 + 0.05, mist * cover);
   col *= uFade;
-  vec2 q = (vUv - vec2(0.5, 0.54)) / vec2(0.42, 0.36);
+  vec2 q = (whole * 0.5 + 0.5 - vec2(0.5, 0.54)) / vec2(0.42, 0.36);
   col += vec3(0.00004, 0.00010, 0.0017) * exp(-dot(q, q) * 1.6);
   // Half a step of noise, so the dark gradient does not band.
   float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;

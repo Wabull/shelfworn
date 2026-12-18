@@ -13,10 +13,10 @@ const { page, close } = await openPage({ width: 1302, height: 882, gpu: Boolean(
 const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const step = (/** @type {string} */ text) => console.log(`ok  ${text}`)
 const look = () => page.evaluate(() => {
-  const { state, now, sound, gauge, keyboard, player } = /** @type {any} */ (window).cds
+  const { state, now, sound, gauge, keyboard, player, zoom } = /** @type {any} */ (window).cds
   const c = state.chosen
   return {
-    view: state.view, goal: state.goal, now: { ...now }, sound: { ...sound }, gauge: { ...gauge }, keyboard: { ...keyboard }, place: player.position(),
+    view: state.view, goal: state.goal, now: { ...now }, sound: { ...sound }, gauge: { ...gauge }, keyboard: { ...keyboard }, zoom: { ...zoom }, place: player.position(),
     loud: player.output()?.loud.gain.value, help: /** @type {HTMLDialogElement} */ (document.getElementById('help')).open, language: document.documentElement.lang,
     chosen: c && { id: c.album.id, open: c.open, opening: c.opening, yaw: c.yaw, list: c.list && { over: c.list.over, mark: c.list.mark, ids: c.list.tracks.map((/** @type {any} */ t) => t.id), sounds: c.list.lit[0].row } }
   }
@@ -124,6 +124,17 @@ try {
   await until((s) => !s.help, 'the same key closes it')
   await page.evaluate(() => localStorage.setItem('language', 'en'))
   step('? shows the keys, Tab and Enter choose the language, and Escape or ? close it')
+
+  await page.keyboard.type('+=+')
+  await until((s) => s.zoom.z > 1.5, 'closer')
+  await page.keyboard.type('-')
+  await page.keyboard.type('0')
+  await until((s) => s.zoom.z === 1, 'the normal size')
+  await page.keyboard.type('+')
+  await press('Escape')
+  s = await until((s) => s.zoom.z === 1, 'Escape undoes the zoom first')
+  assert.ok(s.chosen, 'and stays with the disc')
+  step('+ and - zoom, 0 and Escape go back to the normal size')
 
   await press('Escape')
   await until((s) => !s.chosen, 'back')

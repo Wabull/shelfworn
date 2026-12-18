@@ -46,6 +46,21 @@ try {
     }, s, Number(values.frames))
     console.log(`${name.padEnd(9)} ${result.median.toFixed(1)} ms (95%: ${result.slow.toFixed(1)}; script ${result.script.toFixed(1)})  ${result.cases} cases, ${result.calls} calls, ${(result.triangles / 1e6).toFixed(2)} M triangles, ${result.textures} textures`)
   }
+  const before = cardMemory()
+  await page.evaluate(async () => {
+    const { cds } = /** @type {any} */ (window)
+    cds.freeze(false)
+    cds.still({ view: 'skewed', since: 99, scroll: 0, goal: 0, chosen: null })
+    for (let i = 0; i < 8; i++) window.dispatchEvent(new KeyboardEvent('keydown', { key: '+' }))
+    await new Promise((resolve) => setTimeout(resolve, 5000))
+  })
+  const close4 = cardMemory()
+  const count = await page.evaluate(() => /** @type {any} */ (window).cds.near.size)
+  await page.evaluate(async () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '0' }))
+    await new Promise((resolve) => setTimeout(resolve, 2500))
+  })
+  console.log(`zoomed in: ${close4 - before} MB more for ${count} cases; back to normal: ${cardMemory() - before} MB more`)
   console.log(`card memory: ${cardMemory()} MB in use, ${empty} MB before opening`)
 } finally {
   await close()

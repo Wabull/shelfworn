@@ -25,6 +25,7 @@ El segundo comando crea `CDs 3D.lnk` en esta carpeta: un clic abre la ventana, y
 | Atrás o adelante 5 s | | `←` `→`, con la tapa abierta |
 | Tema siguiente o anterior | | `N` y `P`, o las teclas multimedia |
 | Volumen, silenciar | rueda, con la tapa abierta | `↑` `↓`, `M` |
+| Acercar la imagen, volver a su tamaño | `Ctrl` y rueda, o pellizco; arrastrar mueve el encuadre en las vistas | `+` `-`, `0` o `Esc` |
 | Ir al disco que suena | doble clic en el fondo | `L` |
 | Volver | botón | `Esc` |
 | Pantalla completa | | `F` |

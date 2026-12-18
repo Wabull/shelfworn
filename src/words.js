@@ -108,6 +108,8 @@ export const KEYS = [
   [['Tab'], 'help_tracks'],
   [['Shift ← → ↑ ↓'], 'help_turn'],
   [['1', '2', '3', '4'], 'help_views'],
+  [['+', '−'], 'help_zoom'],
+  [['0'], 'help_reset'],
   [['L'], 'help_locate'],
   [['F'], 'help_full'],
   [['?'], 'help_help']

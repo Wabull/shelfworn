@@ -51,10 +51,10 @@ const order = (/** @type {Album} */ album, /** @type {object} */ how) =>
     jobs.set(++lastJob, resolve)
     painter.postMessage({ job: lastJob, album, ...how })
   })
-/** @type {(album: Album, how: { least: number, most: number, label: boolean }) => Promise<{ print: ImageBitmap, spine: ImageBitmap | null }>} */
+/** @type {(album: Album, how: { least: number, most: number, label: number }) => Promise<{ print: ImageBitmap, spine: ImageBitmap | null, native: number }>} */
 const paint = order
-/** @type {(album: Album, titles: string[]) => Promise<{ ink: ImageBitmap, lengths: number[], vivid: [number, number, number] }>} */
-const paintList = (album, titles) => order(album, { least: 48, most: 48, label: false, titles })
+/** @type {(album: Album, titles: string[], wide?: number) => Promise<{ ink: ImageBitmap, lengths: number[], vivid: [number, number, number] }>} */
+const paintList = (album, titles, wide) => order(album, { least: 48, most: 48, label: 0, titles, wide })
 
 /** The next album to paint: one on screen, or else one that soon could be, while there is room. */
 function nextToPaint() {
@@ -69,6 +69,15 @@ function nextToPaint() {
   }
 }
 
+/** @param {Album} album @param {number} size the print's pixels @param {number} spineWide @returns {Promise<Skin>} */
+async function makeSkin(album, size, spineWide) {
+  const { print, spine, native } = await paint(album, { least: size, most: size, label: spineWide })
+  const skin = { print: skinTexture(print, stage.anisotropy), label: skinTexture(/** @type {ImageBitmap} */ (spine), stage.anisotropy), native }
+  stage.renderer.initTexture(skin.print)
+  stage.renderer.initTexture(skin.label)
+  return skin
+}
+
 async function makeNext() {
   if (making >= 2) return
   const album = nextToPaint()
@@ -76,11 +85,7 @@ async function makeNext() {
   making++
   const entry = { skin: /** @type {Skin | null} */ (null), used: performance.now() }
   skins.set(album.id, entry)
-  const { print, spine } = await paint(album, { least: LIST_PRINT, most: LIST_PRINT, label: true })
-  const skin = { print: skinTexture(print, stage.anisotropy), label: skinTexture(/** @type {ImageBitmap} */ (spine), stage.anisotropy) }
-  stage.renderer.initTexture(skin.print)
-  stage.renderer.initTexture(skin.label)
-  entry.skin = skin
+  entry.skin = await makeSkin(album, LIST_PRINT, 128)
   making--
   for (const [id, old] of [...skins].sort((a, b) => a[1].used - b[1].used)) {
     if (skins.size <= KEEP) break
@@ -93,7 +98,46 @@ async function makeNext() {
   void makeNext()
 }
 
+// Zoomed in, the few cases looked at get finer textures, and lose them when the picture goes back.
+const NEAR = { most: 4, print: 2048, spine: 384, list: 2816 }
+/** @type {Map<string, { skin: Skin | null }>} */
+const near = new Map()
+
+function dropNear(/** @type {(id: string) => boolean} */ keep) {
+  for (const [id, { skin }] of near) {
+    if (keep(id)) continue
+    skin?.print.dispose()
+    skin?.label.dispose()
+    near.delete(id)
+  }
+}
+
+/** Asks for the finer textures of what is in the middle of the picture, one at a time. */
+async function lookNear() {
+  if (zoom.toZ < 1.15) return dropNear(() => false)
+  const inSight = placed.map((p) => ({ id: p.album, at: stage.discAt(p) })).filter(({ at }) => Math.max(Math.abs(at.x), Math.abs(at.y)) < 1.6)
+  const ids = [...new Set(inSight.sort((a, b) => Math.hypot(a.at.x, a.at.y) - Math.hypot(b.at.x, b.at.y)).map((p) => p.id))].slice(0, NEAR.most)
+  dropNear((id) => ids.includes(id))
+  if ([...near.values()].some((n) => !n.skin)) return
+  const id = ids.find((id) => !near.has(id))
+  const album = albums.find((a) => a.id === id)
+  if (!album) return
+  const entry = { skin: /** @type {Skin | null} */ (null) }
+  near.set(album.id, entry)
+  const skin = await makeSkin(album, NEAR.print, NEAR.spine)
+  if (near.get(album.id) === entry) {
+    entry.skin = skin
+    wake()
+  } else {
+    skin.print.dispose()
+    skin.label.dispose()
+  }
+  void lookNear()
+}
+
 const skinOf = (/** @type {Album} */ album) => {
+  const fine = near.get(album.id)?.skin
+  if (fine) return fine
   const entry = skins.get(album.id)
   if (entry) entry.used = performance.now()
   return entry?.skin ?? null
@@ -105,7 +149,7 @@ const asked = /** @type {View} */ (query.get('view'))
 /**
  * The track list inside the lid. `lit`: the line that sounds, the one that did, the one under the hand.
  * @typedef {{ tracks: { id: string, title: string }[], layout: import('./tracklist.js').Layout, lengths: number[], ink: import('three').Texture,
- *   vivid: [number, number, number], mark: number, lit: { row: number, rect: import('./tracklist.js').Row | null, amount: number }[], over: number }} List `over`: the line under the hand, or the keyboard
+ *   wide: number, vivid: [number, number, number], mark: number, lit: { row: number, rect: import('./tracklist.js').Row | null, amount: number }[], over: number }} List `over`: the line under the hand, or the keyboard
  * @typedef {{ album: Album, print: import('three').Texture | null, list: List | null, yaw: number, pitch: number, dyaw: number, dpitch: number,
  *   open: number, opening: boolean }} Chosen
  */
@@ -131,6 +175,8 @@ const hand = { down: false, x: 0, y: 0, far: 0, at: 0, missed: 0 }
 const keyboard = { used: false, glow: 0 }
 /** The marks round the disc: each shows until a moment, and then goes by itself. */
 const gauge = { track: 0, trackShows: 0, trackUntil: 0, volume: 0, volumeShows: 0, volumeUntil: 0 }
+/** The picture's size and place, and where they are going. */
+const zoom = { z: 1, x: 0, y: 0, toZ: 1, toX: 0, toY: 0 }
 const sound = { level: Math.min(1, Math.max(0, Number(remember('volume') ?? 0.8) || 0)), muted: false }
 /** Where in the track the arrows are taking the disc, before it gets there. @type {number | null} */
 let seeking = null
@@ -226,6 +272,78 @@ function stepMarks(dt) {
   return moving
 }
 
+/** @param {number} dt */
+function stepZoom(dt) {
+  if (zoom.z === zoom.toZ && zoom.x === zoom.toX && zoom.y === zoom.toY) return false
+  // All three at the same pace: so the point under the pointer stays under it all the way.
+  zoom.z = toward(zoom.z, zoom.toZ, 9, dt)
+  zoom.x = toward(zoom.x, zoom.toX, 9, dt)
+  zoom.y = toward(zoom.y, zoom.toY, 9, dt)
+  return true
+}
+
+/** The picture never shows what is outside of it. */
+function holdZoom() {
+  const most = zoom.toZ - 1
+  zoom.toX = Math.max(-most, Math.min(most, zoom.toX))
+  zoom.toY = Math.max(-most, Math.min(most, zoom.toY))
+}
+
+const CLOSEST = 4.5
+const COARSE = 2.2 // screen pixels for each of the cover's
+/** How close some cases can come before the cover of any looks coarse. @param {Placed[]} cases */
+function closest(cases) {
+  // Edge on, what is looked at is the spine, which is drawn as fine as needed.
+  if (!state.chosen && state.view === 'shelf') return CLOSEST
+  return Math.max(1.6, Math.min(CLOSEST, ...cases.map((p) => (p.skin.native * COARSE) / stage.discAt(p).size)))
+}
+
+/** Brings the picture closer, or further, about a point of it. @param {number} times @param {number} x @param {number} y from -1 to 1 */
+function zoomBy(times, x, y) {
+  const page = [((x + 1) / 2) * canvas.clientWidth, ((1 - y) / 2) * canvas.clientHeight]
+  const under = stage.pick(placed, page[0], page[1])
+  const front = state.chosen ? 0 : slots.indexOf(Math.round(state.goal))
+  const most = closest([...new Set([under, front])].flatMap((i) => placed[i] ?? []))
+  const to = Math.max(1, Math.min(Math.max(zoom.toZ, most), zoom.toZ * times))
+  zoom.toX = x - ((x - zoom.toX) * to) / zoom.toZ
+  zoom.toY = y - ((y - zoom.toY) * to) / zoom.toZ
+  zoom.toZ = to < 1.01 ? 1 : to
+  holdZoom()
+  nearSoon()
+  wake()
+}
+
+/** @param {boolean} [atOnce] in the dark, between one thing and the next */
+function zoomOut(atOnce = false) {
+  Object.assign(zoom, { toZ: 1, toX: 0, toY: 0 }, atOnce ? { z: 1, x: 0, y: 0 } : {})
+  nearSoon()
+  wake()
+}
+
+let nearTimer = 0
+/** Once the hand rests, and the picture is nearly there. */
+function nearSoon() {
+  clearTimeout(nearTimer)
+  nearTimer = window.setTimeout(() => {
+    void lookNear()
+    void fineList()
+  }, 260)
+}
+
+/** The track list, finer while it is looked at closely. */
+async function fineList() {
+  const c = state.chosen
+  const list = c?.list
+  const wide = zoom.toZ > 1.3 ? NEAR.list : 1408
+  if (!c || !list || list.wide === wide) return
+  list.wide = wide
+  const { ink } = await paintList(c.album, list.tracks.map((t) => t.title), wide)
+  if (state.chosen !== c || list.wide !== wide) return ink.close()
+  list.ink.dispose()
+  list.ink = maskTexture(ink, stage.anisotropy)
+  wake()
+}
+
 const WHIRL = 1.25 // radians a second: a turn every five, slow enough to read the art
 const PEEK = 0.9 // centimetres the case that sounds stands out of the shelf, where its disc is seen edge on
 /**
@@ -295,6 +413,7 @@ function step(/** @type {number} */ dt) {
   state.scroll = toward(state.scroll, state.goal, 9, dt)
   if (travel(dt)) moving = true
   if (stepMarks(dt)) moving = true
+  if (stepZoom(dt)) moving = true
   const c = state.chosen
   if (!c) return moving
   const goal = c.opening ? 1 : 0
@@ -324,7 +443,7 @@ function arrange() {
     placed.push({
       position: new Vector3(REST.shut.x, 0, REST.shut.z + (REST.open.z - REST.shut.z) * o - 9 * (1 - come)),
       quaternion: new Quaternion().setFromEuler(new Euler(c.pitch + REST.pitch, c.yaw + REST.yaw * (1 - o * 0.55) - 0.16 * (1 - come), 0)),
-      skin: { print: c.print ?? skin.print, label: skin.label },
+      skin: near.get(c.album.id)?.skin ?? { ...skin, print: c.print ?? skin.print },
       open: o,
       spin: discOf(c.album.id).spin,
       album: c.album.id,
@@ -364,7 +483,7 @@ function arrange() {
 /** @param {boolean} [onlyDiscs] when nothing else moved since the last picture */
 function render(onlyDiscs = false) {
   arrange()
-  stage.draw(placed, { fov: state.chosen ? FOV.detail : lensAt(mix), fade: state.fade, close: state.chosen ? 1 : 0 }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
+  stage.draw(placed, { fov: state.chosen ? FOV.detail : lensAt(mix), fade: state.fade, close: state.chosen ? 1 : 0, zoom }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
 }
 
 let before = 0
@@ -455,6 +574,7 @@ function show(/** @type {View} */ view) {
   if (state.chosen || state.then) return
   state.view = view
   state.goal = Math.round(state.goal)
+  zoomOut()
   controls()
   wake()
 }
@@ -462,12 +582,13 @@ function show(/** @type {View} */ view) {
 /** Brings one album's case close. @param {Album} album @param {Partial<Chosen>} [pose] */
 function bringClose(album, pose) {
   putBack()
+  zoomOut(true)
   /** @type {Chosen} */
   const c = { album, print: null, list: null, yaw: 0, pitch: 0, dyaw: 0, dpitch: 0, open: 0, opening: false, ...pose }
   state.chosen = c
   controls()
   // Close up, the print deserves every pixel the cover has.
-  const print = paint(album, { least: LIST_PRINT, most: 1400, label: false }).then(({ print }) => {
+  const print = paint(album, { least: LIST_PRINT, most: 1400, label: 0 }).then(({ print }) => {
     if (state.chosen !== c) return print.close()
     c.print = skinTexture(print, stage.anisotropy)
     wake()
@@ -483,7 +604,7 @@ async function printList(/** @type {Chosen} */ c) {
   const { ink, lengths, vivid } = await paintList(c.album, tracks.map((t) => t.title))
   if (state.chosen !== c) return ink.close()
   const none = () => ({ row: -1, rect: null, amount: 0 })
-  c.list = { tracks, layout: listLayout(tracks.length), lengths, ink: maskTexture(ink, stage.anisotropy), vivid, mark: 0, lit: [none(), none(), none()], over: -1 }
+  c.list = { tracks, layout: listLayout(tracks.length), lengths, ink: maskTexture(ink, stage.anisotropy), wide: 1408, vivid, mark: 0, lit: [none(), none(), none()], over: -1 }
   stage.renderer.initTexture(c.list.ink)
   wake()
 }
@@ -517,6 +638,7 @@ function leave() {
   if (!state.chosen) return
   cut(() => {
     putBack()
+    zoomOut(true)
     controls()
   })
 }
@@ -670,6 +792,15 @@ canvas.addEventListener('pointermove', (e) => {
     c.pitch += dy * k
     c.dyaw = c.dyaw * 0.6 + ((dx * k) / dt) * 0.4
     c.dpitch = c.dpitch * 0.6 + ((dy * k) / dt) * 0.4
+  } else if (zoom.toZ > 1) {
+    // The picture goes with the hand, not after it.
+    const [mx, my] = [(2 * dx) / canvas.clientWidth, (-2 * dy) / canvas.clientHeight]
+    zoom.toX += mx
+    zoom.toY += my
+    holdZoom()
+    zoom.x = zoom.toX
+    zoom.y = zoom.toY
+    nearSoon()
   } else scrollBy(dx * PULL[state.view][0] + dy * PULL[state.view][1])
   wake()
 })
@@ -698,7 +829,17 @@ canvas.addEventListener('pointerup', (e) => {
 canvas.addEventListener('pointercancel', () => {
   hand.down = false
 })
+// Ctrl and the wheel, or two fingers on the touchpad, which Chrome reports the same way. Anywhere on the page, or the browser would do its own.
+addEventListener('wheel', (e) => {
+  if (!e.ctrlKey) return
+  e.preventDefault()
+  if (help.open || state.then) return
+  const d = e.deltaY * (e.deltaMode ? 30 : 1)
+  // Fingers send many small steps; a wheel, few and large.
+  zoomBy(Math.exp(-d * (Math.abs(d) < 40 ? 0.01 : 0.0024)), (e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2)
+}, { passive: false })
 canvas.addEventListener('wheel', (e) => {
+  if (e.ctrlKey) return
   e.preventDefault()
   const d = (Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * (e.deltaMode ? 30 : 1)
   if (!state.chosen) return scrollBy(Math.max(-3, Math.min(3, d * 0.0085)))
@@ -723,6 +864,13 @@ function enter() {
   const track = c.opening && keyboard.used ? c.list?.tracks[c.list.over] : undefined
   if (track) void player.play(c.album.id, track.id)
   else toggleLid()
+}
+
+/** The keys zoom about the case in front, or the middle of the one close up. @param {number} times */
+function zoomKey(times) {
+  const front = placed[slots.indexOf(Math.round(state.goal))]
+  const { x, y } = state.chosen || !front ? { x: 0, y: 0 } : stage.discAt(front)
+  zoomBy(times, Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, y)))
 }
 
 const browse = (/** @type {1 | -1} */ by) => {
@@ -750,7 +898,11 @@ const KEY = {
   'Shift ArrowUp': { act: () => turn(0, -1.6), held: true },
   'Shift ArrowDown': { act: () => turn(0, 1.6), held: true },
   Enter: { act: enter },
-  Escape: { act: leave },
+  Escape: { act: () => (zoom.toZ > 1 ? zoomOut() : leave()) },
+  '+': { act: () => zoomKey(1.25), held: true },
+  '=': { act: () => zoomKey(1.25), held: true }, // where + needs Shift, the same key without it
+  '-': { act: () => zoomKey(0.8), held: true },
+  0: { act: () => zoomOut() },
   ' ': { act: playOrPause },
   MediaPlayPause: { act: playOrPause },
   n: { act: () => void player.skip(1) },
@@ -769,6 +921,12 @@ addEventListener('keydown', (e) => {
     if (e.key !== '?') return
     e.preventDefault()
     return help.close()
+  }
+  // The browser's own zoom would make the page blurred, not closer.
+  if (e.ctrlKey && !e.altKey && ['+', '=', '-', '0'].includes(e.key)) {
+    e.preventDefault()
+    KEY[e.key].act()
+    return
   }
   // AltGr says Ctrl and Alt too, and some keyboards need it to write these signs.
   if ((e.ctrlKey || e.altKey || e.metaKey) && !e.getModifierState('AltGraph')) return
@@ -825,7 +983,7 @@ Object.assign(window, {
       turnDiscs(dt)
       render()
     },
-    placed: () => placed, gauge, sound, keyboard, speak, render, step, turn: turnDiscs, discOf, now, player,
+    placed: () => placed, gauge, sound, keyboard, zoom, near, speak, render, step, turn: turnDiscs, discOf, now, player,
     ready: () => making === 0 && wanted.length > 0 && wanted.every((a) => skins.get(a.id)?.skin)
   }
 })

@@ -27,9 +27,10 @@ const LIST = { left: 6.98, top: PRINT.height / 2, z: 0.49 }
 const SWEEP = new Box3(new Vector3(-21.4, -6.3, -0.7), new Vector3(7.2, 6.3, 14.5))
 
 /**
- * @typedef {{ print: Texture, label: Texture }} Skin
+ * @typedef {{ print: Texture, label: Texture, native: number }} Skin `native`: the pixels the cover really has
  * @typedef {{ x: number, y: number, width: number, height: number }} Rect
  * @typedef {{ ink: Texture, vivid: [number, number, number], lit: { rect: Rect | null, amount: number }[], mark: number }} List its lines that stand out: `lit`, three at most; `mark` underlines the third
+ * @typedef {{ z: number, x: number, y: number }} Zoom how many times closer, and how far the picture moved, in half pictures
  * @typedef {{ track: number, trackShows: number, volume: number, volumeShows: number }} Gauge
  * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number, list?: List | null, gauge?: Gauge, focus?: number, seen?: boolean }} Placed `focus`: lit as the one the keyboard is on; `seen`: filled in by draw
  */
@@ -208,7 +209,7 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
     return { scene: new Scene().add(mesh), uniforms }
   }
   const blur = pass(BLUR, { uFrom: { value: null }, uStep: { value: new Vector2() } })
-  const finish = pass(FINISH, { uSharp: { value: shown.texture }, uSoft: { value: softA.texture }, uTexel: { value: new Vector2() }, uFade: { value: 1 }, uMist: { value: 1 } })
+  const finish = pass(FINISH, { uSharp: { value: shown.texture }, uSoft: { value: softA.texture }, uTexel: { value: new Vector2() }, uFade: { value: 1 }, uMist: { value: 1 }, uZoom: { value: new Vector3(1, 0, 0) } })
 
   const camera = new PerspectiveCamera(42.7, 1, 1, 400)
 
@@ -263,7 +264,7 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
       y0 = Math.min(y0, corner.y)
       y1 = Math.max(y1, corner.y)
     }
-    const pad = 0.04 // what the plastic bends in from outside the case
+    const pad = 0.04 * scale // what the plastic bends in from outside the case
     const px = (/** @type {number} */ v, /** @type {number} */ s) => Math.round(Math.min(1, Math.max(0, v * 0.5 + 0.5)) * s)
     const [ax, ay, bx, by] = [px(x0 - pad, size.x), px(y0 - pad, size.y), px(x1 + pad, size.x), px(y1 + pad, size.y)]
     return bx > ax && by > ay ? [ax, ay, bx - ax, by - ay] : null
@@ -298,10 +299,11 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
   const eye = new Vector3()
   const inverse = new Matrix4()
   let drawn = 0
+  let scale = 1
 
   /**
    * @param {Placed[]} cases
-   * @param {{ fov: number, fade: number, close: number }} view
+   * @param {{ fov: number, fade: number, close: number, zoom: Zoom }} view
    * @param {Placed[]} [turned] when nothing but these discs moved since the last picture, only they are drawn again
    */
   function draw(cases, view, turned) {
@@ -312,11 +314,17 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
     camera.near = Math.max(4, away - 98)
     camera.far = away + 175
     camera.updateProjectionMatrix()
+    // The eye stays where it is and the picture grows: nothing turns nor changes its shape.
+    const { z, x, y } = view.zoom
+    scale = z
+    camera.projectionMatrix.premultiply(step.set(z, 0, 0, x, 0, z, 0, y, 0, 0, 1, 0, 0, 0, 0, 1))
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
+    finish.uniforms.uZoom.value.set(z, x, y)
     shared.uClose.value = view.close
-    shared.uBend.value = view.close ? 0.0035 : 0.006
-    const changed = turned ? around(turned, 0.02) : null
+    shared.uBend.value = (view.close ? 0.0035 : 0.006) * z
+    const changed = turned ? around(turned, 0.02 * z) : null
     // Near the edge of what is drawn the plastic bends in an old picture: that rim is not shown.
-    const part = turned ? around(turned, 0.08) : null
+    const part = turned ? around(turned, 0.08 * z) : null
     target.scissorTest = Boolean(part)
     if (part) target.scissor.set(...part)
     renderer.setRenderTarget(target)
@@ -419,6 +427,24 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
     return at.x > 0 && at.x < PRINT.width && at.y > 0 && at.y < PRINT.height ? at : null
   }
 
+  /**
+   * Where a case's disc is in the picture, and how many of the screen's pixels it would take without the zoom.
+   * @param {Placed} c @returns {{ x: number, y: number, size: number }}
+   */
+  function discAt(c) {
+    setMatrices(c)
+    const at = (/** @type {number} */ dx, /** @type {number} */ dy) => new Vector3(DISC.x + dx, DISC.y + dy, 0.16).applyMatrix4(caseMatrix).project(camera)
+    const [w, h] = [renderer.domElement.width / 2, renderer.domElement.height / 2]
+    let size = 0
+    for (let a = 0; a < Math.PI; a += Math.PI / 8) {
+      const [dx, dy] = [Math.cos(a) * DISC_RADIUS, Math.sin(a) * DISC_RADIUS]
+      const [p, q] = [at(dx, dy), at(-dx, -dy)]
+      size = Math.max(size, Math.hypot((p.x - q.x) * w, (p.y - q.y) * h))
+    }
+    const { x, y } = at(0, 0)
+    return { x, y, size: size / scale }
+  }
+
   resize()
-  return { draw, pick, onDisc, onList, resize, renderer, anisotropy, size, drawn: () => drawn }
+  return { draw, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn }
 }

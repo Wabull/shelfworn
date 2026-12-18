@@ -176,6 +176,41 @@ try {
   await wait(1500)
   assert.equal((await look()).scroll, 0)
   step('two clicks on nothing go there too')
+
+  const zoomed = () => page.evaluate(() => ({ .../** @type {any} */ (window).cds.zoom, near: [.../** @type {any} */ (window).cds.near.values()].filter((n) => n.skin).length, ratio: devicePixelRatio }))
+  // A spot of the case in front: where it is on the page before and after.
+  const spot = { x: width * 0.62, y: height * 0.4 }
+  const inCase = (/** @type {{ x: number, y: number }} */ at) => page.evaluate(({ x, y }) => {
+    const { z, x: mx, y: my } = /** @type {any} */ (window).cds.zoom
+    return [((x / innerWidth) * 2 - 1 - mx) / z, (1 - (y / innerHeight) * 2 - my) / z]
+  }, at)
+  const same = (/** @type {number[]} */ a, /** @type {number[]} */ b) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.002, `${a} and ${b}`)
+  await page.mouse.move(spot.x, spot.y)
+  const held = await inCase(spot)
+  await page.keyboard.down('Control')
+  for (let i = 0; i < 4; i++) await page.mouse.wheel({ deltaY: -100 })
+  await page.keyboard.up('Control')
+  await wait(120)
+  same(await inCase(spot), held) // on the way too, not only at the end
+  await wait(1800)
+  const closer = await zoomed()
+  assert.ok(closer.z > 1.5 && closer.near > 0 && closer.ratio === 1, JSON.stringify(closer))
+  same(await inCase(spot), held)
+  assert.equal((await look()).scroll, 0)
+  await picture('zoom')
+  step('Ctrl and the wheel zoom about the pointer, and bring finer pictures')
+  await page.mouse.down()
+  await page.mouse.move(spot.x - 120, spot.y + 60, { steps: 6 })
+  await page.mouse.up()
+  await wait(300)
+  same(await inCase({ x: spot.x - 120, y: spot.y + 60 }), held)
+  assert.equal((await look()).scroll, 0)
+  step('zoomed, a drag moves the picture with the hand')
+  await page.keyboard.press('Escape')
+  await wait(1600)
+  const normal = await zoomed()
+  assert.deepEqual([normal.z, normal.x, normal.y, normal.near], [1, 0, 0, 0])
+  step('Escape goes back to the normal size, and the finer pictures are let go')
   const before = await disc()
   await page.keyboard.press('Enter')
   await wait(700)
