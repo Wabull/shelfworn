@@ -25,7 +25,7 @@ try {
   for (const [name, s] of Object.entries(states)) {
     const result = await page.evaluate(async (s, frames) => {
       const { cds } = /** @type {any} */ (window)
-      const chosen = s.open ? { album: cds.albums[0], print: null, yaw: 0, pitch: 0, dyaw: 0, dpitch: 0, open: 1, opening: true, spin: 0, whirl: 0 } : null
+      const chosen = s.open ? { album: cds.albums[0], print: null, yaw: 0, pitch: 0, dyaw: 0, dpitch: 0, open: 1, opening: true } : null
       const put = (/** @type {number} */ scroll) => cds.still({ view: s.view ?? 'skewed', since: 99, scroll, goal: scroll, chosen })
       put(0)
       while (!cds.ready()) await new Promise((resolve) => setTimeout(resolve, 50))

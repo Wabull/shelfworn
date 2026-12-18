@@ -21,6 +21,7 @@ El segundo comando crea `CDs 3D.lnk` en esta carpeta: un clic abre la ventana, y
 | Girar la caja | arrastrar | flechas |
 | Abrir y cerrar la tapa | clic en la caja o en la tapa | `Enter` |
 | Reproducir o pausar | clic en el disco, con la tapa abierta | espacio |
+| Ir al disco que suena | | `s` |
 | Tema siguiente o anterior | | `n` y `p`, o las teclas multimedia |
 | Volver | botón | `Escape` |
 | Pantalla completa | | `f` |
@@ -43,7 +44,7 @@ Para que suene por AIMP, a través de B-Side, crear `config.json` en esta carpet
 - `src/players/` tiene las dos salidas de sonido, la página y AIMP, con la misma interfaz. `src/flac.js` corta los FLAC en cuadros.
 - `server/` sirve la página y los temas de la colección en 127.0.0.1, solo para leer.
 
-`npm run check` corre tipos, estilo y tests. `node tools/try.mjs --gpu` usa la página con mouse y teclado en un navegador oculto y un B-Side simulado. `node tools/listen.mjs` compara, sin que suene, lo que sale del reproductor con el original. `node tools/measure.mjs` mide el costo en la placa. Las capturas quedan en `shots/` y `stages/`, que git ignora porque muestran carátulas.
+`npm run check` corre tipos, estilo y tests. `node tools/try.mjs --gpu` usa la página con mouse y teclado en un navegador oculto y un B-Side simulado. `node tools/listen.mjs` compara, sin que suene, lo que sale del reproductor con el original. `node tools/same.mjs --gpu` comprueba que redibujar solo el disco que gira da la misma imagen que dibujar todo. `node tools/measure.mjs` mide el costo en la placa. Las capturas quedan en `shots/` y `stages/`, que git ignora porque muestran carátulas.
 
 ## Librerías y recursos
 

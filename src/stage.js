@@ -16,6 +16,7 @@ const DISC = new Vector2(0.73, 0)
 const DISC_RADIUS = 5.65
 /** The lid turns about the middle of the spine column, so its edge ends against the spine. */
 const HINGE_X = -6.35
+const DISC_BOX = new Box3(new Vector3(DISC.x - 5.7, -5.7, -0.1), new Vector3(DISC.x + 5.7, 5.7, 0.35))
 const BOX = new Box3(new Vector3(-7.1, -6.25, -0.63), new Vector3(7.1, 6.25, 0.63))
 const OPEN_LID = new Box3(new Vector3(-19.8, -6.25, -0.63), new Vector3(-7.1, 6.25, 0))
 const SAMPLES = 4
@@ -24,7 +25,7 @@ const SWEEP = new Box3(new Vector3(-21.4, -6.3, -0.7), new Vector3(7.2, 6.3, 14.
 
 /**
  * @typedef {{ print: Texture, label: Texture }} Skin
- * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number }} Placed
+ * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number, seen?: boolean }} Placed `seen`: filled in by draw
  */
 
 const full = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))
@@ -139,6 +140,8 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
   // Missing from three's types; made for headsets, which bring their own framebuffer too.
   const adopt = () => /** @type {any} */ (renderer).setRenderTargetFramebuffer(target, many)
   const copy = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
+  // What the last pass shows. Apart from `copy`, which is in use while only part of the picture is drawn.
+  const shown = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
   const softA = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
   const half = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
   const softB = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
@@ -150,7 +153,7 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
     return { scene: new Scene().add(mesh), uniforms }
   }
   const blur = pass(BLUR, { uFrom: { value: null }, uStep: { value: new Vector2() } })
-  const finish = pass(FINISH, { uSharp: { value: copy.texture }, uSoft: { value: softA.texture }, uTexel: { value: new Vector2() }, uFade: { value: 1 }, uMist: { value: 1 } })
+  const finish = pass(FINISH, { uSharp: { value: shown.texture }, uSoft: { value: softA.texture }, uTexel: { value: new Vector2() }, uFade: { value: 1 }, uMist: { value: 1 } })
 
   const camera = new PerspectiveCamera(42.7, 1, 1, 400)
 
@@ -165,6 +168,7 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
     size.set(Math.round(w * ratio * sharp), Math.round(h * ratio * sharp))
     target.setSize(size.x, size.y)
     copy.setSize(size.x, size.y)
+    shown.setSize(size.x, size.y)
     adopt() // a new size forgets it
     renderer.state.bindFramebuffer(gl.FRAMEBUFFER, many)
     for (const [buffer, format, at] of /** @type {const} */ ([[manyColour, gl.RGBA16F, gl.COLOR_ATTACHMENT0], [manyDepth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]])) {
@@ -174,6 +178,7 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
     }
     gl.bindRenderbuffer(gl.RENDERBUFFER, null)
     renderer.initRenderTarget(copy)
+    renderer.initRenderTarget(shown)
     half.setSize(Math.round((540 * w) / h), 540)
     softA.setSize(Math.round((270 * w) / h), 270)
     softB.setSize(Math.round((270 * w) / h), 270)
@@ -181,9 +186,9 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
     camera.aspect = w / h
   }
 
-  /** Averages the part of the picture a case covers into `copy`, for its plastic to bend. @param {[number, number, number, number]} rect */
-  function keepBehind([x, y, w, h]) {
-    const averaged = /** @type {{ __webglFramebuffer: WebGLFramebuffer }} */ (renderer.properties.get(copy)).__webglFramebuffer
+  /** Averages part of the picture: into `copy`, for a case's plastic to bend, or to be shown. @param {[number, number, number, number]} rect */
+  function keepBehind([x, y, w, h], into = copy) {
+    const averaged = /** @type {{ __webglFramebuffer: WebGLFramebuffer }} */ (renderer.properties.get(into)).__webglFramebuffer
     renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, many)
     renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, averaged)
     gl.blitFramebuffer(x, y, x + w, y + h, x, y, x + w, y + h, gl.COLOR_BUFFER_BIT, gl.NEAREST)
@@ -209,6 +214,20 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
     return bx > ax && by > ay ? [ax, ay, bx - ax, by - ay] : null
   }
 
+  const touch = (/** @type {number[]} */ a, /** @type {number[]} */ b) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+  /** The pixels some discs cover, and `pad` picture heights more. @param {Placed[]} cases @param {number} pad @returns {[number, number, number, number]} */
+  function around(cases, pad) {
+    let [x0, y0, x1, y1] = [size.x, size.y, 0, 0]
+    for (const c of cases) {
+      setMatrices(c)
+      const [x, y, w, h] = coverage(DISC_BOX) ?? [size.x, size.y, 0, 0]
+      ;[x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x + w), Math.max(y1, y + h)]
+    }
+    const more = Math.round(pad * size.y)
+    ;[x0, y0, x1, y1] = [Math.max(0, x0 - more), Math.max(0, y0 - more), Math.min(size.x, x1 + more), Math.min(size.y, y1 + more)]
+    return [x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0)]
+  }
+
   const one = new Vector3(1, 1, 1)
   const step = new Matrix4()
   function setMatrices(/** @type {Placed} */ p) {
@@ -228,8 +247,9 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
   /**
    * @param {Placed[]} cases
    * @param {{ fov: number, fade: number, close: number }} view
+   * @param {Placed[]} [turned] when nothing but these discs moved since the last picture, only they are drawn again
    */
-  function draw(cases, view) {
+  function draw(cases, view, turned) {
     renderer.info.reset()
     camera.fov = view.fov
     // A longer lens stands further away: its depth range follows.
@@ -239,6 +259,11 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
     camera.updateProjectionMatrix()
     shared.uClose.value = view.close
     shared.uBend.value = view.close ? 0.0035 : 0.006
+    const changed = turned ? around(turned, 0.02) : null
+    // Near the edge of what is drawn the plastic bends in an old picture: that rim is not shown.
+    const part = turned ? around(turned, 0.08) : null
+    target.scissorTest = Boolean(part)
+    if (part) target.scissor.set(...part)
     renderer.setRenderTarget(target)
     renderer.setClearColor(new Color(0, 0, 0), 1)
     renderer.clear()
@@ -247,7 +272,8 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
     for (const c of order) {
       setMatrices(c)
       const rect = coverage(c.open > 0.01 ? SWEEP : BOX)
-      if (!rect) continue
+      c.seen = Boolean(rect)
+      if (!rect || (part && !touch(rect, part))) continue
       drawn++
       shared.uPrint.value = c.skin.print
       shared.uLabel.value = c.skin.label
@@ -260,7 +286,7 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
         renderer.render(piece.surface, camera)
       }
     }
-    keepBehind([0, 0, size.x, size.y])
+    keepBehind(changed ?? [0, 0, size.x, size.y], shown)
     if (!view.close) {
       const { uFrom, uStep } = blur.uniforms
       const run = (/** @type {WebGLRenderTarget} */ from, /** @type {WebGLRenderTarget} */ to, /** @type {number} */ x, /** @type {number} */ y) => {
@@ -269,7 +295,7 @@ export async function createStage(canvas, { sharpness = 1.25 } = {}) {
         renderer.setRenderTarget(to)
         renderer.render(blur.scene, flat)
       }
-      run(copy, half, 0.4, 0.4) // a step of its own, or thin bright lines break up
+      run(shown, half, 0.4, 0.4) // a step of its own, or thin bright lines break up
       run(half, softB, 1, 0)
       run(softB, softA, 0, 1)
     }

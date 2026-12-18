@@ -23,9 +23,9 @@ await mkdir('shots', { recursive: true })
 const { page, close } = await openPage({ width, height, gpu: Boolean(values.gpu), ask, output: 'aimp' })
 const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const look = () => page.evaluate(() => {
-  const { state, now } = /** @type {any} */ (window).cds
+  const { state, now, discOf } = /** @type {any} */ (window).cds
   const c = state.chosen
-  return { view: state.view, goal: state.goal, scroll: state.scroll, now: { ...now }, chosen: c && { id: c.album.id, open: c.open, yaw: c.yaw, spin: c.spin, whirl: c.whirl } }
+  return { view: state.view, goal: state.goal, scroll: state.scroll, now: { ...now }, chosen: c && { id: c.album.id, open: c.open, yaw: c.yaw, ...discOf(c.album.id) } }
 })
 const picture = (/** @type {string} */ name) => page.screenshot({ path: `shots/try-${name}.png` })
 const step = (/** @type {string} */ text) => console.log(`ok  ${text}`)
@@ -116,6 +116,30 @@ try {
   assert.equal(s.chosen, null)
   assert.equal(s.view, 'arc')
   step('Escape goes back to the same view')
+
+  player.state = 'playing'
+  const disc = () => page.evaluate((id) => /** @type {any} */ (window).cds.discOf(id), going.id)
+  await wait(3500)
+  const there = await disc()
+  await wait(400)
+  const later = await disc()
+  assert.ok(later.whirl > 1 && Math.abs(((later.spin - there.spin + 2 * Math.PI) % (2 * Math.PI)) - 0.5) < 0.25, `it turns in the view: ${there.spin} then ${later.spin}`)
+  assert.equal(await page.evaluate(() => /** @type {any} */ (window).cds.albums.filter((/** @type {any} */ a) => /** @type {any} */ (window).cds.discOf(a.id).whirl).length), 1)
+  step('the disc that sounds turns in the view too, and only that one')
+  await page.mouse.move(width / 2, height / 2)
+  await page.mouse.wheel({ deltaY: 900 })
+  await wait(1500)
+  assert.notEqual((await look()).goal, 0)
+  await page.keyboard.press('s')
+  await wait(1500)
+  assert.equal((await look()).scroll, 0)
+  step('S goes back to the album that sounds')
+  const before = await disc()
+  await page.keyboard.press('Enter')
+  await wait(700)
+  const after = await disc()
+  assert.ok((after.spin - before.spin + 2 * Math.PI) % (2 * Math.PI) < 1.4 && after.whirl > 1, 'coming close does not start the disc again')
+  step('the disc goes on turning as the case comes close')
 } finally {
   await close()
 }

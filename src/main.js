@@ -94,13 +94,13 @@ const state = {
   since: 0,
   scroll: 0,
   goal: 0,
-  /** @type {{ album: Album, print: import('three').Texture | null, yaw: number, pitch: number, dyaw: number, dpitch: number, open: number, opening: boolean, spin: number, whirl: number } | null} */
+  /** @type {{ album: Album, print: import('three').Texture | null, yaw: number, pitch: number, dyaw: number, dpitch: number, open: number, opening: boolean } | null} */
   chosen: null,
   fade: 1,
   /** What to do once the picture has gone dark. @type {(() => void) | null} */
   then: null
 }
-/** @type {Placed[]} */
+/** @type {(Placed & { album: string })[]} */
 let placed = []
 /** The place on the shelf of each one in `placed`. @type {number[]} */
 let slots = []
@@ -167,8 +167,34 @@ function mixFor(/** @type {number} */ o) {
 }
 
 const WHIRL = 1.25 // radians a second: a turn every five, slow enough to read the art
+const PEEK = 0.9 // centimetres the case that sounds stands out of the shelf, where its disc is seen edge on
+/** The discs that turn or have turned: an album's disc keeps its place from one view to the next. @type {Map<string, { spin: number, whirl: number }>} */
+const discs = new Map()
+const discOf = (/** @type {string} */ id) => discs.get(id) ?? { spin: 0, whirl: 0 }
 
-/** Moves everything on by dt seconds. Returns whether anything is still moving. */
+/**
+ * The disc that sounds turns, and takes its time to start and to stop.
+ * @param {number} dt @returns {'still' | 'steady' | 'changing'}
+ */
+function turnDiscs(dt) {
+  if (now.playing && now.albumId && !discs.has(now.albumId)) discs.set(now.albumId, { spin: 0, whirl: 0 })
+  /** @type {'still' | 'steady' | 'changing'} */
+  let how = 'still'
+  for (const [id, disc] of discs) {
+    const goal = now.playing && now.albumId === id ? WHIRL : 0
+    if (!placed.some((p) => p.seen && p.album === id)) {
+      disc.whirl = goal // nobody sees it
+      continue
+    }
+    if (disc.whirl !== goal) how = 'changing'
+    disc.whirl = toward(disc.whirl, goal, goal ? 1.5 : 1.1, dt)
+    disc.spin = (disc.spin + disc.whirl * dt) % (Math.PI * 2)
+    if (disc.whirl && how === 'still') how = 'steady'
+  }
+  return how
+}
+
+/** Moves everything but the discs on by dt seconds. Returns whether anything is still moving. */
 function step(/** @type {number} */ dt) {
   state.since += dt
   let moving = hand.down || state.then !== null || state.since < ENTER + 0.8 || state.scroll !== state.goal
@@ -196,14 +222,6 @@ function step(/** @type {number} */ dt) {
     moving = true
   }
   c.pitch = Math.max(-1.35, Math.min(1.35, c.pitch))
-  // The disc turns while this album sounds and the case is open; it takes its time both ways.
-  const whirl = c.opening && now.playing && now.albumId === c.album.id ? WHIRL : 0
-  c.whirl = toward(c.whirl, whirl, whirl ? 1.5 : 1.1, dt)
-  if (c.whirl) {
-    c.spin = (c.spin + c.whirl * dt) % (Math.PI * 2)
-    moving = true
-  }
-  if (whirl !== c.whirl) moving = true
   return moving
 }
 
@@ -221,7 +239,8 @@ function arrange() {
       quaternion: new Quaternion().setFromEuler(new Euler(c.pitch + REST.pitch, c.yaw + REST.yaw * (1 - o * 0.55) - 0.16 * (1 - come), 0)),
       skin: { print: c.print ?? skin.print, label: skin.label },
       open: o,
-      spin: c.spin,
+      spin: discOf(c.album.id).spin,
+      album: c.album.id,
       pivot: REST.open.x * o
     })
     slots.push(0)
@@ -239,31 +258,42 @@ function arrange() {
   wanted = [...new Set(nearest.map((slot) => albums[albumAt(slot, albums.length)]))]
   void makeNext()
   for (const slot of inReach) {
+    const { id } = albums[albumAt(slot, albums.length)]
     const skin = skinOf(albums[albumAt(slot, albums.length)])
     if (!skin) continue
-    placed.push({ ...poseBetween(mixFor(slot - state.scroll), slot - state.scroll, state.since, fov), skin, open: 0, spin: 0 })
+    const share = mixFor(slot - state.scroll)
+    const pose = poseBetween(share, slot - state.scroll, state.since, fov)
+    const { spin, whirl } = discOf(id)
+    pose.position.y += PEEK * share.shelf * (whirl / WHIRL)
+    placed.push({ ...pose, skin, open: 0, spin, album: id })
     slots.push(slot)
   }
 }
 
-function render() {
+/** @param {boolean} [onlyDiscs] when nothing else moved since the last picture */
+function render(onlyDiscs = false) {
   arrange()
-  stage.draw(placed, { fov: state.chosen ? FOV.detail : lensAt(mix), fade: state.fade, close: state.chosen ? 1 : 0 })
+  stage.draw(placed, { fov: state.chosen ? FOV.detail : lensAt(mix), fade: state.fade, close: state.chosen ? 1 : 0 }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
 }
 
 let before = 0
 let running = false
 let frozen = false
+/** Pictures since anything but a steady disc moved. */
+let calm = 0
 /** The last intervals between frames, in milliseconds. @type {number[]} */
 const frames = []
 
 function frame(/** @type {number} */ t) {
   if (before) frames.push(t - before)
   if (frames.length > 2000) frames.shift()
-  const moving = step(before ? Math.min(0.05, (t - before) / 1000) : 1 / 60)
+  const dt = before ? Math.min(0.05, (t - before) / 1000) : 1 / 60
+  const moving = step(dt)
+  const discs = turnDiscs(dt)
   before = t
-  render()
-  if (moving && !document.hidden && !frozen) requestAnimationFrame(frame)
+  calm = moving || discs === 'changing' ? 0 : calm + 1
+  render(calm > 2)
+  if ((moving || discs !== 'still') && !document.hidden && !frozen) requestAnimationFrame(frame)
   else {
     running = false
     before = 0
@@ -271,6 +301,7 @@ function frame(/** @type {number} */ t) {
 }
 /** Nothing is drawn while nothing moves: a still shelf costs the graphics card nothing. */
 function wake() {
+  calm = 0
   if (running || frozen) return
   running = true
   requestAnimationFrame(frame)
@@ -307,7 +338,7 @@ function choose(/** @type {number} */ slot) {
   const album = albums[albumAt(slot, albums.length)]
   cut(() => {
     state.goal = state.scroll = slot
-    state.chosen = { album, print: null, yaw: 0, pitch: 0, dyaw: 0, dpitch: 0, open: 0, opening: false, spin: 0, whirl: 0 }
+    state.chosen = { album, print: null, yaw: 0, pitch: 0, dyaw: 0, dpitch: 0, open: 0, opening: false }
     controls()
     // Close up, the print deserves every pixel the cover has.
     void paint(album, { least: LIST_PRINT, most: 1400, label: false }).then(({ print }) => {
@@ -316,6 +347,17 @@ function choose(/** @type {number} */ slot) {
       wake()
     })
   })
+}
+
+/** Goes to the album that sounds, wherever it is. */
+function goToSounding() {
+  const at = albums.findIndex((a) => a.id === now.albumId)
+  if (at < 0 || state.then || state.chosen?.album.id === now.albumId) return
+  const from = Math.round(state.goal)
+  const ahead = albumAt(at - from, albums.length)
+  const slot = from + (ahead > albums.length / 2 ? ahead - albums.length : ahead)
+  if (state.chosen) choose(slot)
+  else state.goal = slot
 }
 
 function leave() {
@@ -454,6 +496,7 @@ function keyAction(key) {
   if (key === 'MediaPlayPause' || (key === ' ' && (!c || c.opening))) return playOrPause
   if (key === 'MediaTrackNext' || key === 'n') return () => void player.skip(1)
   if (key === 'MediaTrackPrevious' || key === 'p') return () => void player.skip(-1)
+  if (key === 's') return goToSounding
   if (key === 'f') {
     return () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())
   }
@@ -515,9 +558,10 @@ Object.assign(window, {
     /** Moves the stopped clock by hand. */
     advance(/** @type {number} */ dt) {
       step(dt)
+      turnDiscs(dt)
       render()
     },
-    now, player,
+    render, turn: turnDiscs, discOf, now, player,
     ready: () => making === 0 && wanted.length > 0 && wanted.every((a) => skins.get(a.id)?.skin)
   }
 })
