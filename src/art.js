@@ -1,5 +1,6 @@
 // What a cover does not bring is made from it: the disc's print and the worn paper of the spine.
 // Everything is drawn in memory and sent to the graphics card; nothing is saved.
+import { drawing } from './frame.js'
 import { listLayout, PRINT } from './tracklist.js'
 
 /** @typedef {{ id: string, title: string, artist: string, year: number | null, tracks: number, hasCover: boolean }} Album */
@@ -118,6 +119,17 @@ export function blankCover(album) {
   return c
 }
 
+/** The square of a cover that covers the whole disc: the largest in the middle of its drawing. @param {CanvasImageSource & { width: number, height: number }} cover */
+function onDisc(cover) {
+  const { g } = canvas(LOOKED_AT, LOOKED_AT)
+  g.drawImage(cover, 0, 0, LOOKED_AT, LOOKED_AT)
+  const { left, top, right, bottom } = drawing(g.getImageData(0, 0, LOOKED_AT, LOOKED_AT))
+  const [x0, x1, y0, y1] = [left * cover.width, right * cover.width, top * cover.height, bottom * cover.height]
+  const side = Math.min(x1 - x0, y1 - y0)
+  return { x: (x0 + x1 - side) / 2, y: (y0 + y1 - side) / 2, side }
+}
+const LOOKED_AT = 400
+
 /**
  * The disc's printed side: the cover, cut to a circle by the mesh, plus the line of tiny print
  * every disc carries round its edge.
@@ -125,9 +137,9 @@ export function blankCover(album) {
  */
 export function discPrint(cover, album, size, times = 1) {
   const { c, g } = canvas(size, size)
-  const side = Math.min(cover.width, cover.height)
+  const { x, y, side } = onDisc(cover)
   g.imageSmoothingQuality = 'high'
-  g.drawImage(cover, (cover.width - side) / 2, (cover.height - side) / 2, side, side, 0, 0, size, size)
+  g.drawImage(cover, x, y, side, side, 0, 0, size, size)
   const line = `${album.artist} · ${album.title}${album.year ? ` · ${album.year}` : ''} · ${album.tracks} ${album.tracks === 1 ? 'track' : 'tracks'} · Compact Disc Digital Audio`.toUpperCase()
   const r = size * 0.474
   const d = g.getImageData(Math.floor(size * 0.03), Math.floor(size * 0.35), Math.floor(size * 0.05), Math.floor(size * 0.3)).data
