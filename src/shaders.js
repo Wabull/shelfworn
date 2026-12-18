@@ -70,7 +70,7 @@ void main() {
   vec2 p = (vLocal.xy - uDisc) / uRadius;
   float r = length(p);
   float c = cos(uSpin), s = sin(uSpin);
-  vec2 q = mat2(c, -s, s, c) * p;
+  vec2 q = mat2(c, s, -s, c) * p; // to the right, as a disc turns in a player
   vec3 ink = texture2D(uPrint, vec2(q.x, -q.y) * 0.5 + 0.5).rgb;
   float facing = max(dot(n, v), 0.0);
   // A lacquered print: a wide soft sheen that slides as the disc tilts.
