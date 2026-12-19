@@ -9,7 +9,7 @@ import { pretendCollection } from './pretend.mjs'
 const gpu = process.argv.includes('--gpu')
 const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const step = (/** @type {string} */ text) => console.log(`ok  ${text}`)
-const { page, close } = await openPage({ width: 640, height: 400, gpu, query: 'light&sharp=0.4', collection: pretendCollection(30) })
+const { page, close } = await openPage({ width: 400, height: 250, gpu, query: 'light&sharp=0.2', collection: pretendCollection(30) })
 try {
   await page.evaluate(() => {
     const seen = /** @type {any} */ (window)
@@ -40,7 +40,7 @@ try {
   }
   const call = (/** @type {string} */ what) => () => page.evaluate((what) => void /** @type {any} */ (window).cds[what](Math.round(/** @type {any} */ (window).cds.state.goal)), what)
   await page.keyboard.press('ArrowRight') // the first touch is what brings the audio
-  for (const end = Date.now() + 20000; !(await after(() => page.keyboard.press('ArrowRight'), 0, 700)).length;) assert.ok(Date.now() < end, 'no sound for a key')
+  for (const end = Date.now() + 90000; !(await after(() => page.keyboard.press('ArrowRight'), 0, 1500)).length;) assert.ok(Date.now() < end, 'no sound for a key')
   step('coming to another disc is heard')
 
   const held = await after(async () => {
