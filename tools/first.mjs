@@ -58,6 +58,21 @@ await mkdir(none)
   }
 }
 
+// The discs may be read while the signature plays.
+{
+  const fresh = await openLibrary({ data: join(dir, 'signed data'), find: async () => [] })
+  const { page, close } = await openPage({ width: 900, height: 700, gpu: Boolean(values.gpu), query: values.gpu ? '' : 'light&sharp=0.4', collection: fresh, library: fresh, first: true, signature: true })
+  try {
+    await fresh.setFolders([music])
+    while (fresh.status().phase !== 'ready') await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.ok(!(await page.$('#music[open]')), 'the signature was over too soon for this to be tried')
+    await page.waitForFunction(() => /** @type {any} */ (window).cds?.ready(), { timeout: 30000 })
+    step('discs read while the signature plays are there when it is over')
+  } finally {
+    await close()
+  }
+}
+
 const library = await openLibrary({ data: join(dir, 'data'), find: () => findFolders(async () => [none, music]) })
 const { page, close } = await openPage({ width: 1302, height: 882, gpu: Boolean(values.gpu), query: values.gpu ? '' : 'light&sharp=0.4', collection: library, library, choose: async () => join(dir, 'Elsewhere'), first: true })
 const says = () => page.$eval('#music-says', (e) => e.textContent ?? '')

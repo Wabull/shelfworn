@@ -4,7 +4,7 @@
 //   node tools/program.mjs [path to Shelfworn.exe] [--here] [--software]
 //
 // With --here it keeps its data where a person's goes, and only if there is none. With --software it
-// draws without the graphics card, as a machine of GitHub does.
+// draws without the graphics card, with what Windows has for a PC whose card is of no use.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -12,6 +12,7 @@ import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import puppeteer from 'puppeteer-core'
+import sharp from 'sharp'
 import { flacFile, JPEG } from './made.mjs'
 
 const here = process.argv.includes('--here')
@@ -40,7 +41,7 @@ const PORT = 9300 + Math.floor(Math.random() * 500)
 /** Opens it, and gives its page. */
 async function open() {
   const began = performance.now()
-  const child = spawn(program, [`--remote-debugging-port=${PORT}`, ...(software ? ['--disable-gpu', '--enable-logging=stderr'] : []), ...(software || process.env.CI ? ['--enable-unsafe-swiftshader'] : [])], { env: { ...process.env, SHELFWORN_HIDDEN: '1', ...(here ? {} : { SHELFWORN_DATA: data, LOCALAPPDATA: join(dir, 'local') }) }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(program, [`--remote-debugging-port=${PORT}`, ...(software ? ['--disable-gpu', '--enable-logging=stderr'] : []), ...(process.env.CI ? ['--enable-unsafe-swiftshader'] : [])], { env: { ...process.env, SHELFWORN_HIDDEN: '1', ...(here ? {} : { SHELFWORN_DATA: data, LOCALAPPDATA: join(dir, 'local') }) }, stdio: ['ignore', 'pipe', 'pipe'] })
   said = ''
   for (const from of [child.stdout, child.stderr]) from.on('data', (d) => (said += d))
   /** @type {import('puppeteer-core').Browser | null} */
@@ -120,6 +121,34 @@ try {
   await it.page.waitForFunction(() => /** @type {any} */ (window).cds?.shown(), { timeout: 120000 })
   assert.equal(await it.page.evaluate(() => /** @type {any} */ (window).cds.albums.length), 13)
   step(`the next time it opens with them, the first picture after ${Math.round(performance.now() - it.began)} ms`)
+
+  // A weak card, or its driver, falls now and then: Windows starts it again, and the discs have to be back.
+  const bright = async () => Math.max(...(await sharp(await it?.page.screenshot()).stats()).channels.slice(0, 3).map((c) => c.stdev))
+  const whole = await bright()
+  assert.ok(whole > 5, `there is something to be seen: ${whole}`)
+  const cdp = await it.browser.target().createCDPSession()
+  const fall = async () => {
+    const fell = performance.now()
+    await cdp.send(/** @type {any} */ ('Browser.crashGpuProcess')).catch(() => {})
+    while (!/GPU fell/.test(said) && performance.now() - fell < 10000) await wait(50)
+    said = said.replaceAll('GPU fell', 'GPU had fallen')
+    return fell
+  }
+  for (const time of ['once', 'twice']) {
+    const fell = await fall()
+    let sees = 0
+    while (performance.now() - fell < 40000 && (sees = await bright().catch(() => 0)) < whole / 2) await wait(200)
+    assert.ok(sees >= whole / 2, `after the card fell ${time} there is nothing to be seen: ${sees} of ${whole}`)
+    console.log(`    the card fell, and the discs are back after ${Math.round(performance.now() - fell)} ms`)
+  }
+  step('when the card falls the discs come back')
+  // At the third Chromium takes 3D away until the program is opened again.
+  await fall()
+  const told = () => it?.page.waitForFunction(() => /graphics card|placa de video/.test(document.querySelector('#note.on')?.textContent ?? ''), { timeout: 30000, polling: 200 })
+  await told()
+  await it.page.reload()
+  await told()
+  step('without 3D it says so, and does not stay black and silent')
   await it.close()
   it = null
   for (const disc of await readdir(join(music, 'Artist 1'))) assert.ok((await readFile(join(music, 'Artist 1', disc, '1.flac'))).equals(flacFile({ artist: 'Artist 1', album: disc, title: 'Song 1', number: 1, year: 1980 + Number(disc.slice(5)), picture: JPEG })))

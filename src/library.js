@@ -103,6 +103,8 @@ export async function openMusic(to, version) {
   $('reading').hidden = true
   busy = false
   const status = await libraryNow()
+  // They were read while the signature played.
+  if (version === null && status.phase === 'ready' && status.discs) return location.reload()
   online.checked = status.online
   $('asking').textContent = status.asking ? fill(words.asking, { discs: discs(words, status.asking) }) : ''
   lines = status.folders.map(lineOf)

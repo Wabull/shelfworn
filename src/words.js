@@ -82,6 +82,7 @@ const en = {
   no_seek: 'Moving inside a track is not possible while AIMP makes the sound',
   bside_closed: 'B-Side does not answer: open Orca',
   failed: 'It did not work',
+  no_card: 'The graphics card does not answer. Close Shelfworn and open it again. If it goes on, update the card’s driver.',
 
   where_music: 'Where is your music?',
   find_first: 'Choose the folders your discs are in.',
@@ -198,6 +199,7 @@ const es = {
   no_seek: 'No se puede avanzar dentro de un tema mientras suena en AIMP',
   bside_closed: 'B-Side no responde: abrí Orca',
   failed: 'No se pudo',
+  no_card: 'La placa de video no responde. Cerrá Shelfworn y volvé a abrirlo. Si sigue así, actualizá el controlador de la placa.',
 
   where_music: '¿Dónde está tu música?',
   find_first: 'Elegí las carpetas donde están tus discos.',

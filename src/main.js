@@ -64,6 +64,13 @@ const folders = { away: /** @type {Set<string>} */ (new Set()) }
 const KEEP = 72 // skins kept on the graphics card; the ones not seen for longest go first
 
 const rows = createRows(albums, orderFor(remember('order')))
+/** Without the card there is nothing but black: it is said, and stays said. */
+function noCard() {
+  $('note').textContent = words.no_card
+  $('note').classList.remove('word')
+  $('note').classList.add('on')
+}
+let unanswered = 0
 /** Pictures since anything but a steady disc moved. */
 let calm = 0
 const stage = await createStage(canvas, {
@@ -71,11 +78,21 @@ const stage = await createStage(canvas, {
   light: (card) => away || query.has('light') || (!query.has('full') && isModest(card)),
   taken() {
     quality.worse(performance.now())
+    clearTimeout(unanswered)
+    unanswered = window.setTimeout(noCard, 8000)
   },
   given() {
+    clearTimeout(unanswered)
+    $('note').classList.remove('on')
     fit()
     wake()
   }
+}).catch(async (error) => {
+  console.error(error)
+  signature?.ready()
+  await signature?.over
+  noCard()
+  return new Promise(() => {})
 })
 const { modest: light } = stage
 /** The pixels of a print in a row, and of one close up. A telephone's screen is small, and graphics without a card of their own take the PC's memory. */
