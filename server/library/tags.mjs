@@ -19,6 +19,7 @@ import { extname } from 'node:path'
 const HEAD = 64 * 1024 // read at once from the start
 const TEXT = 4096 // one name, at most
 const TAG = 16 * 1024 * 1024 // a block of tags, at most
+const PARTS = 8192 // pages, blocks, frames or boxes gone through: a file can be made of empty ones
 
 /** The formats by their files' names. @type {Record<string, string>} */
 const CODECS = {
@@ -100,7 +101,7 @@ async function flac(read, start, out) {
   out.codec = 'FLAC'
   /** @type {{ front: boolean, offset: number, length: number }[]} */
   const pictures = []
-  for (let p = start + 4, last = false; !last && p < start + 4 * TAG; ) {
+  for (let p = start + 4, last = false, n = 0; !last && p < start + 4 * TAG && n < PARTS; n++) {
     const h = await read(p, 4)
     if (h.length < 4 || (h[0] & 127) === 127) break
     last = h[0] > 127
@@ -192,7 +193,7 @@ async function id3(read, at, out) {
   const text = {}
   /** @type {{ front: boolean, offset: number, length: number }[]} */
   const pictures = []
-  while (p + head <= limit) {
+  for (let n = 0; p + head <= limit && n < PARTS; n++) {
     const f = await part(p, head)
     if (f.length < head) break
     const name = f.toString('latin1', 0, major === 2 ? 3 : 4)
@@ -273,7 +274,7 @@ function adts(b, size, out) {
 /** @param {Buffer} b @returns {Box[]} */
 function boxes(b, from = 0, to = b.length) {
   const out = []
-  for (let p = from; p + 8 <= to; ) {
+  for (let p = from; p + 8 <= to && out.length < PARTS; ) {
     let size = b.readUInt32BE(p)
     const type = b.toString('latin1', p + 4, p + 8)
     let head = 8
@@ -349,7 +350,7 @@ async function packets(read, count) {
   const out = []
   /** @type {Buffer[]} */
   let held = []
-  for (let p = 0, bytes = 0; out.length < count && bytes < TAG; ) {
+  for (let p = 0, bytes = 0, n = 0; out.length < count && bytes < TAG && n < PARTS; n++) {
     const h = await read(p, 27)
     if (h.length < 27 || h.toString('latin1', 0, 4) !== 'OggS') break
     const lacing = await read(p + 27, h[26])
@@ -485,7 +486,7 @@ async function apeTag(read, size, out) {
     const b = await read(from, length - 32)
     /** @type {Record<string, string[]>} */
     const tags = {}
-    for (let p = 0, i = foot.readUInt32LE(16); i > 0 && p + 8 < b.length; i--) {
+    for (let p = 0, i = Math.min(PARTS, foot.readUInt32LE(16)); i > 0 && p + 8 < b.length; i--) {
       const [n, flags] = [b.readUInt32LE(p), b.readUInt32LE(p + 4)]
       const stop = b.indexOf(0, p + 8)
       if (stop < 0 || stop + 1 + n > b.length) break
@@ -524,12 +525,13 @@ async function wavpack(read, out) {
 
 /** A reader that gives the start of the file from memory. @param {import('node:fs/promises').FileHandle} file @returns {Promise<Read>} */
 async function reader(file) {
+  const { size } = await file.stat()
   const head = Buffer.alloc(HEAD)
   const { bytesRead } = await file.read(head, 0, HEAD, 0)
   return async (pos, len) => {
-    if (len <= 0 || pos < 0) return Buffer.alloc(0)
+    if (len <= 0 || pos < 0 || pos >= size) return Buffer.alloc(0)
     if (pos + len <= bytesRead) return head.subarray(pos, pos + len)
-    const b = Buffer.alloc(Math.min(len, 4 * TAG))
+    const b = Buffer.alloc(Math.min(len, 4 * TAG, size - pos)) // not what it says, but what there is
     return b.subarray(0, (await file.read(b, 0, b.length, pos)).bytesRead)
   }
 }
@@ -576,7 +578,7 @@ export async function readPicture(path, picture) {
   const file = await open(path, 'r')
   try {
     if ('offset' in picture) {
-      const b = Buffer.alloc(Math.min(picture.length, 4 * TAG))
+      const b = Buffer.alloc(Math.max(0, Math.min(picture.length, 4 * TAG, (await file.stat()).size - picture.offset)))
       return b.subarray(0, (await file.read(b, 0, b.length, picture.offset)).bytesRead)
     }
     const [first, second] = await packets(await reader(file), 2)

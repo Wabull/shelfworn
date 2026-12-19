@@ -29,6 +29,7 @@ const AT_ONCE = 6 // files read at the same time
 /** @type {Record<string, string>} */
 const TYPES = { FLAC: 'audio/flac', MP3: 'audio/mpeg', AAC: 'audio/mp4', ALAC: 'audio/mp4', Vorbis: 'audio/ogg', Opus: 'audio/ogg', WAV: 'audio/wav', AIFF: 'audio/aiff' }
 
+const LARGEST = 64 << 20 // bytes of a picture
 const AGAIN = 30 * 86400000 // what was not found is asked about again after a month
 const REST = 30000 // the first wait when nobody answers; each one after it is twice as long
 const LONGEST = 30 * 60000
@@ -315,7 +316,8 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
         const type = bytes && imageType(bytes)
         return type ? { bytes, type } : null
       }
-      if (!from || (await place(from.file)).missing) return null
+      const { size, missing } = from ? await place(from.file) : { size: 0, missing: 'none' }
+      if (!from || missing || (!from.picture && size > LARGEST)) return null
       const bytes = from.picture ? await readPicture(from.file.path, from.picture) : await readFile(from.file.path)
       const type = bytes && imageType(bytes)
       return type ? { bytes, type } : null

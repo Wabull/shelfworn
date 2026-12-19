@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, truncate, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
@@ -328,4 +328,39 @@ test('one disc in two formats is one disc, with the best copy of each track', ()
   assert.equal(codecs([...copy('A\\Uno', 'flac', [1, 2, 4]), ...copy('B\\Uno', 'm4a', [1, 2, 3])]).length, 2, 'each with a track of its own')
   assert.equal(codecs([...copy('A\\Uno', 'flac', [1, 2]), ...copy('B\\Uno', 'm4a', [1, 2], {}, 'Uno (Live)')]).length, 2, 'another name')
   assert.equal(codecs([...copy('A\\Uno', 'flac', [1, 2]), ...copy('B\\Uno', 'flac', [1, 2])]).length, 2, 'two of one format stay as they were')
+})
+
+test('a picture too large to be a cover is not read', async () => {
+  const dir = await folder({ 'A - One/01 a.flac': flacFile({ title: 'a' }, { rate: 44100, bits: 16, seconds: 60 }), 'A - One/cover.jpg': JPEG })
+  const library = await openLibrary({ data: await folder({}) })
+  await library.setFolders([dir])
+  while (library.status().phase !== 'ready') await new Promise((resolve) => setTimeout(resolve, 10))
+  const [{ id }] = library.albums
+  assert.equal((await library.cover(id))?.type, 'image/jpeg')
+  await truncate(join(dir, 'A - One/cover.jpg'), 65 * 1024 * 1024)
+  assert.ok((await library.cover(id)) === null, "it was read whole")
+})
+
+test('a file made to be read for ever is left after a while', async () => {
+  const name = Buffer.from('TITLE=late')
+  const said = Buffer.alloc(12 + name.length)
+  said.writeUInt32LE(1, 4)
+  said.writeUInt32LE(name.length, 8)
+  name.copy(said, 12)
+  const page = (/** @type {Buffer} */ body) => Buffer.concat([Buffer.from('OggS'), Buffer.alloc(22), Buffer.from(body.length ? [1, body.length] : [0]), body])
+  const head = Buffer.concat([Buffer.from('OpusHead'), Buffer.from([1, 2]), Buffer.alloc(9)])
+  const block = (/** @type {number} */ type, /** @type {Buffer} */ body) => Buffer.concat([Buffer.from([type, 0, 0, body.length]), body])
+  const frame = (/** @type {string} */ id, /** @type {string} */ says) => Buffer.concat([Buffer.from(id), Buffer.from([0, 0, 0, says.length + 1, 0, 0, 3]), Buffer.from(says)])
+  const frames = (/** @type {number} */ n) => Buffer.concat([...Array(n).fill(Buffer.concat([Buffer.from('TXXX'), Buffer.alloc(6)])), frame('TIT2', 'late')])
+  const id3 = (/** @type {Buffer} */ body) => Buffer.concat([Buffer.from('ID3'), Buffer.from([3, 0, 0, ...[21, 14, 7, 0].map((s) => (body.length >> s) & 127)]), body])
+  const files = (/** @type {number} */ n) => ({
+    'a.opus': Buffer.concat([page(head), ...Array(n).fill(page(Buffer.alloc(0))), page(Buffer.concat([Buffer.from('OpusTags'), said]))]),
+    'a.flac': Buffer.concat([Buffer.from('fLaC'), ...Array(n).fill(block(1, Buffer.alloc(0))), block(0x84, said)]),
+    'a.mp3': id3(frames(n))
+  })
+  for (const [n, title] of /** @type {[number, string][]} */ ([[200, 'late'], [30000, '']])) {
+    const all = files(n)
+    const dir = await folder(all)
+    for (const file of Object.keys(all)) assert.equal((await readTags(join(dir, file))).title, title, `${file} with ${n} empty parts`)
+  }
 })
