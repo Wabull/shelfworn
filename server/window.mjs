@@ -16,7 +16,7 @@ export function openWindow(address, more = []) {
   if (!program) return console.log(`Open ${address}`)
   // Only a browser process of its own can ask for the fast card: on a laptop with two, pages are
   // drawn by the slow one, which takes a second a frame here.
-  const child = spawn(program, [`--app=${address}`, `--user-data-dir=${PROFILE}`, '--force_high_performance_gpu', '--no-first-run', '--no-default-browser-check', '--hide-crash-restore-bubble', ...more], { detached: true, stdio: 'ignore' })
+  const child = spawn(program, [`--app=${address}`, `--user-data-dir=${PROFILE}`, '--force_high_performance_gpu', '--autoplay-policy=no-user-gesture-required', '--no-first-run', '--no-default-browser-check', '--hide-crash-restore-bubble', ...more], { detached: true, stdio: 'ignore' })
   child.unref()
   browser = child.pid
 }

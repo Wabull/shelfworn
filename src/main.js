@@ -1,4 +1,5 @@
 // The page: which view, which case is in focus, what the person's hand does, and playing the album.
+import { signature } from './signature.js' // before the rest: it plays while the rest loads
 import { Euler, Quaternion, Vector3 } from 'three'
 import { seeded } from './art.js'
 import { albumAt, ALL, CLOSE_UP, lensAt, only, poseAmong, poseBetween, REST, reachOf, restIn, share, viewOf } from './layouts.js'
@@ -40,6 +41,8 @@ let words = WORDS[language]
 if (!albums.length) {
   // Nothing to show yet: where the music is comes first, and then the page starts again.
   document.documentElement.lang = language
+  signature?.ready()
+  await signature?.over
   if (atFirst) await openMusic(words, null)
   else $('note').replaceChildren(words.from_pc)
   $('note').classList.toggle('on', !atFirst)
@@ -1171,7 +1174,8 @@ addEventListener('focusin', () => hud.come())
 addEventListener('keydown', (e) => {
   if (!['Shift', 'Control', 'Alt', 'AltGraph', 'Meta'].includes(e.key)) hud.come()
 })
-hud.come(remember('seen') ? undefined : FIRST)
+const greeting = remember('seen') ? undefined : FIRST
+void signature?.over.then(() => hud.come(greeting)) // there is nothing to find under the signature
 remember('seen', '1')
 
 // --- The hand ------------------------------------------------------------------------------------------
@@ -1644,6 +1648,7 @@ await Promise.all([askRoom(), stage.compile()])
 fit()
 stage.warm()
 wake()
+signature?.ready()
 // Another program can come and take what was free.
 setInterval(async () => {
   if (running && (await askRoom())) fit()

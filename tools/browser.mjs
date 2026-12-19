@@ -22,8 +22,8 @@ async function realLibrary() {
   return library
 }
 
-/** @param {{ width: number, height: number, gpu: boolean | 'integrated', query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], library?: import('../server/library/library.mjs').Library, choose?: (title: string) => Promise<string | null>, scale?: number, more?: string[], outside?: string, first?: boolean, running?: number }} options `gpu`: the fast card, or the processor's own; `outside`: come by this name, as a telephone; `first`: there are no discs yet, so there is no scene to wait for; `running`: the port of a server that is already there */
-export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', card, collection, library: given, choose, scale = 1, more = [], outside, first = false, running }) {
+/** @param {{ width: number, height: number, gpu: boolean | 'integrated', query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], library?: import('../server/library/library.mjs').Library, choose?: (title: string) => Promise<string | null>, scale?: number, more?: string[], outside?: string, first?: boolean, signature?: boolean, running?: number }} options `gpu`: the fast card, or the processor's own; `outside`: come by this name, as a telephone; `first`: there are no discs yet, so there is no scene to wait for; `signature`: let it play, as the tools do without it; `running`: the port of a server that is already there */
+export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', card, collection, library: given, choose, scale = 1, more = [], outside, first = false, signature = false, running }) {
   // SHELFWORN_CARD=integrated leaves the fast card to whoever is using it.
   if (gpu && process.env.SHELFWORN_CARD === 'integrated') gpu = 'integrated'
   if (gpu === true) await waitForCard()
@@ -41,6 +41,7 @@ export async function openPage({ width, height, gpu, query = '', ask = silentDj,
     args: [...more, ...(way ? [`--host-resolver-rules=MAP ${outside} 127.0.0.1:${way.port}`, `--ignore-certificate-errors-spki-list=${way.key}`] : []), '--lang=en-US', '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(gpu ? ['--use-angle=d3d11', gpu === 'integrated' ? '--force_low_power_gpu' : '--force_high_performance_gpu', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'])]
   })
   const page = await browser.newPage()
+  if (!signature) await page.evaluateOnNewDocument(() => sessionStorage.setItem('signed', '1'))
   page.on('console', (m) => m.type() === 'error' && console.error('page:', m.text()))
   /** @type {Promise<never>} */
   const broken = new Promise((_, reject) => page.on('pageerror', (e) => reject(new Error(`The page broke: ${e}`))))
