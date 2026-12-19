@@ -38,7 +38,7 @@ const none = join(dir, 'Empty')
 await mkdir(none)
 
 const library = await openLibrary({ data: join(dir, 'data'), find: () => findFolders(async () => [none, music]) })
-const { page, close } = await openPage({ width: 1302, height: 882, gpu: Boolean(values.gpu), collection: library, library, choose: async () => join(dir, 'Elsewhere'), first: true })
+const { page, close } = await openPage({ width: 1302, height: 882, gpu: Boolean(values.gpu), query: values.gpu ? '' : 'light&sharp=0.4', collection: library, library, choose: async () => join(dir, 'Elsewhere'), first: true })
 const says = () => page.$eval('#music-says', (e) => e.textContent ?? '')
 const picture = async (/** @type {string} */ name) => void (values.shots && (await mkdir(values.shots, { recursive: true }), await page.screenshot({ path: join(values.shots, `${name}.png`) })))
 const lines = () => page.$$eval('#folders label', (all) => all.map((l) => [l.querySelector('input')?.checked, l.querySelector('small')?.textContent]))
@@ -103,7 +103,7 @@ try {
   const asked = performance.now()
   await page.click('#done')
   // These files are so small that Windows is asked about each, and on a busy PC its answer can take a minute.
-  while (library.status().phase !== 'ready' || library.status().folders.length < 3) await new Promise((resolve) => setTimeout(resolve, 50))
+  while (!library.status().folders.some((f) => f.trouble === 'away')) await new Promise((resolve) => setTimeout(resolve, 50))
   console.log(`    read in ${Math.round(performance.now() - asked)} ms`)
   await page.waitForFunction(() => document.getElementById('fresh') && /** @type {any} */ (window).cds?.ready() && !document.querySelector('#music[open]'), { timeout: 60000 })
   await page.waitForFunction(() => /Elsewhere is not connected/.test(document.getElementById('note')?.textContent ?? ''))
@@ -149,7 +149,7 @@ for (let i = 1; i <= 80; i++) await put(`../Slow/Somebody ${i}/Record ${i}/1.fla
 const slow = await openLibrary({ data: join(dir, 'slow data'), find: async () => [], read: async (path) => (await new Promise((resolve) => setTimeout(resolve, 900)), readTags(path)) })
 await slow.setFolders([join(dir, 'Slow')])
 while (!slow.albums.length) await new Promise((resolve) => setTimeout(resolve, 50))
-const late = await openPage({ width: 900, height: 700, gpu: Boolean(values.gpu), collection: slow, library: slow, first: true })
+const late = await openPage({ width: 900, height: 700, gpu: Boolean(values.gpu), query: values.gpu ? '' : 'light&sharp=0.4', collection: slow, library: slow, first: true })
 try {
   await late.page.evaluate(() => /** @type {any} */ (window).cds?.freeze(false))
   await late.page.waitForFunction(() => /** @type {any} */ (window).cds?.shown(), { timeout: 30000 })

@@ -27,6 +27,8 @@ async function another(page, days) {
 function watch() {
   const seen = /** @type {any} */ (window)
   seen.gaps = []
+  seen.keys = []
+  for (const what of /** @type {const} */ (['keydown', 'keyup'])) addEventListener(what, (e) => seen.keys.push(`${what} ${e.code} ${e.repeat}`), true)
   let last = 0
   requestAnimationFrame(function tick(t) {
     const there = document.getElementById('signature')
@@ -51,8 +53,11 @@ try {
   await motion('no-preference')
   await another(page, null)
   await page.waitForFunction(up)
-  for (const [name, after] of /** @type {[string, number][]} */ ([['start', 700], ['middle', 2600]])) {
-    await new Promise((resolve) => setTimeout(resolve, after))
+  // By what it has drawn and not by the clock, which a slow PC leaves behind: the pile, and the first letters.
+  const pile = () => [...document.querySelectorAll('#signature svg rect')].some((r) => Number(r.getAttribute('opacity')) > 0.5)
+  const letters = () => [...document.querySelectorAll('#signature svg > g')].some((g) => g.querySelectorAll('path').length > 5 && /** @type {SVGGElement} */ (g).style.display !== 'none')
+  for (const [name, drawn] of /** @type {[string, () => boolean][]} */ ([['start', pile], ['middle', letters]])) {
+    await page.waitForFunction(drawn, { polling: 'raf', timeout: 20000 })
     await page.screenshot({ path: `shots/signature-${name}.png` })
   }
   await page.waitForFunction(() => Number(getComputedStyle(document.getElementById('signature') ?? document.body).opacity) < 1 || !document.getElementById('signature'), { polling: 'raf', timeout: 60000 })
@@ -86,7 +91,8 @@ try {
   await page.keyboard.up('ArrowRight')
   assert.deepEqual(await where(), { chosen: false, goal: 0 }, 'the key that skipped it moved the app')
   await page.keyboard.press('ArrowRight')
-  await page.waitForFunction(() => /** @type {any} */ (window).cds.state.goal === 1, { timeout: 5000 })
+  await page.waitForFunction(() => /** @type {any} */ (window).cds.state.goal === 1, { timeout: 20000 })
+    .catch(async (error) => Promise.reject(new Error(`the next key did not move it: ${JSON.stringify(await page.evaluate(() => /** @type {any} */ (window).keys))} ${JSON.stringify(await where())}`, { cause: error })))
   console.log('ok: a click and a key skip it and do nothing else; the next key moves')
 
   await page.reload()
