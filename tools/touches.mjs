@@ -39,7 +39,11 @@ try {
     return page.evaluate(() => [.../** @type {any} */ (window).heard])
   }
   const call = (/** @type {string} */ what) => () => page.evaluate((what) => void /** @type {any} */ (window).cds[what](Math.round(/** @type {any} */ (window).cds.state.goal)), what)
-  await page.keyboard.press('ArrowRight') // the first touch is what brings the audio
+  // The audio is brought once nothing moves, and without a card the discs take long to settle.
+  const pictures = () => page.evaluate(() => /** @type {any} */ (window).cds.frames.length)
+  await page.evaluate(() => void (/** @type {any} */ (window).cds.frames.length = 0))
+  for (let [was, is, end] = [-1, 0, Date.now() + 60000]; was !== is && Date.now() < end; [was, is] = [is, await pictures()]) await wait(1500)
+  await page.keyboard.press('ArrowRight') // no browser gives audio before it is touched
   for (const end = Date.now() + 90000; !(await after(() => page.keyboard.press('ArrowRight'), 0, 1500)).length;) assert.ok(Date.now() < end, 'no sound for a key')
   step('coming to another disc is heard')
 
