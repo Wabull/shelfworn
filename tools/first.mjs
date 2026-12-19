@@ -37,6 +37,27 @@ await put('a loose one.flac', flacFile({}))
 const none = join(dir, 'Empty')
 await mkdir(none)
 
+// What is found while somebody writes a folder does not take the keyboard away from them.
+{
+  /** @type {(found: { path: string, discs: number, more: boolean }[]) => void} */
+  let find = () => {}
+  const found = new Promise((resolve) => (find = resolve))
+  const fresh = await openLibrary({ data: join(dir, 'fresh data'), find: () => /** @type {Promise<any>} */ (found) })
+  const { page, close } = await openPage({ width: 900, height: 700, gpu: Boolean(values.gpu), query: values.gpu ? '' : 'light&sharp=0.4', collection: fresh, library: fresh, first: true })
+  try {
+    await page.waitForSelector('#music[open]')
+    await page.type('#path', music.slice(0, 9))
+    find([{ path: none, discs: 3, more: false }])
+    await page.waitForFunction(() => document.querySelectorAll('#folders label').length)
+    await page.keyboard.type(music.slice(9))
+    await page.keyboard.press('Enter')
+    assert.deepEqual(await page.$$eval('#folders label span', (all) => all.map((e) => e.textContent)), [none, music])
+    step('a folder can be written while others are being looked for')
+  } finally {
+    await close()
+  }
+}
+
 const library = await openLibrary({ data: join(dir, 'data'), find: () => findFolders(async () => [none, music]) })
 const { page, close } = await openPage({ width: 1302, height: 882, gpu: Boolean(values.gpu), query: values.gpu ? '' : 'light&sharp=0.4', collection: library, library, choose: async () => join(dir, 'Elsewhere'), first: true })
 const says = () => page.$eval('#music-says', (e) => e.textContent ?? '')

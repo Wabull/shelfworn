@@ -121,7 +121,8 @@ export async function openMusic(to, version) {
   }
   say(found.some((f) => f.discs) ? words.found_some : words.found_none)
   draw()
-  if (!busy) $(found.some((f) => f.discs) ? 'done' : 'choose').focus()
+  // Somebody may be writing one by now.
+  if (!busy && document.activeElement !== path) $(found.some((f) => f.discs) ? 'done' : 'choose').focus()
 }
 
 /** The discs on screen when the panel was opened. @type {number | null} */

@@ -1,9 +1,10 @@
 // The program itself, as a person gets it: opened with made-up music and a data folder of its own,
 // hidden and silent, and looked at from outside.
 //
-//   node tools/program.mjs [path to Shelfworn.exe] [--here]
+//   node tools/program.mjs [path to Shelfworn.exe] [--here] [--software]
 //
-// With --here it keeps its data where a person's goes, and only if there is none.
+// With --here it keeps its data where a person's goes, and only if there is none. With --software it
+// draws without the graphics card, as a machine of GitHub does.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -14,6 +15,7 @@ import puppeteer from 'puppeteer-core'
 import { flacFile, JPEG } from './made.mjs'
 
 const here = process.argv.includes('--here')
+const software = process.argv.includes('--software')
 const program = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'dist/win-unpacked/Shelfworn.exe'
 const dir = await mkdtemp(join(tmpdir(), 'shelfworn-program-'))
 const [data, music] = [here ? join(process.env.LOCALAPPDATA ?? '', 'Shelfworn') : join(dir, 'data'), join(dir, 'music')]
@@ -38,7 +40,7 @@ const PORT = 9300 + Math.floor(Math.random() * 500)
 /** Opens it, and gives its page. */
 async function open() {
   const began = performance.now()
-  const child = spawn(program, [`--remote-debugging-port=${PORT}`, ...(process.env.CI ? ['--enable-unsafe-swiftshader'] : [])], { env: { ...process.env, SHELFWORN_HIDDEN: '1', ...(here ? {} : { SHELFWORN_DATA: data, LOCALAPPDATA: join(dir, 'local') }) }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(program, [`--remote-debugging-port=${PORT}`, ...(software ? ['--disable-gpu', '--enable-logging=stderr'] : []), ...(software || process.env.CI ? ['--enable-unsafe-swiftshader'] : [])], { env: { ...process.env, SHELFWORN_HIDDEN: '1', ...(here ? {} : { SHELFWORN_DATA: data, LOCALAPPDATA: join(dir, 'local') }) }, stdio: ['ignore', 'pipe', 'pipe'] })
   said = ''
   for (const from of [child.stdout, child.stderr]) from.on('data', (d) => (said += d))
   /** @type {import('puppeteer-core').Browser | null} */
@@ -48,6 +50,7 @@ async function open() {
     browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${PORT}`, defaultViewport: null }).catch(() => null)
   }
   const gone = new Promise((resolve) => child.on('exit', resolve))
+  child.on('exit', (code, signal) => (said += `It ended: ${code ?? signal}\n`))
   let page
   while (!(page = (await browser.pages()).find((p) => p.url().startsWith('http://127.0.0.1:')))) await wait(50)
   page.on('console', (m) => m.type() === 'error' && console.error('page:', m.text()))
@@ -67,6 +70,7 @@ try {
   step(`opened for the first time it asks where the music is, after ${Math.round(performance.now() - it.began)} ms`)
   await it.page.waitForFunction(() => !(/** @type {HTMLButtonElement} */ (document.getElementById('choose')).disabled))
   const ready = it.page.waitForFunction(() => /** @type {any} */ (window).cds?.ready(), { timeout: 90000 })
+  ready.catch(() => {}) // if something before it goes wrong, that is what is to be told
   await it.page.type('#path', music)
   await it.page.keyboard.press('Enter')
   await it.page.waitForFunction((path) => [...document.querySelectorAll('#folders label')].some((l) => l.textContent?.includes(path)), {}, music)
