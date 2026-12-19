@@ -45,7 +45,11 @@ const opening = (page) => page.waitForFunction(() => /** @type {any} */ (window)
 
 const { page, close } = await openPage({ ...size, gpu, collection: pretendCollection(30), first: true, signature: true })
 try {
+  // The PC of who runs this may ask for less movement, as GitHub's do.
+  const motion = (/** @type {'reduce' | 'no-preference'} */ value) => page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value }])
   await page.evaluateOnNewDocument(watch)
+  await motion('no-preference')
+  await another(page, null)
   await page.waitForFunction(up)
   for (const [name, after] of /** @type {[string, number][]} */ ([['start', 700], ['middle', 2600]])) {
     await new Promise((resolve) => setTimeout(resolve, after))
@@ -57,9 +61,12 @@ try {
   console.log('ok: the first time it plays whole and gives way to the collection')
 
   await another(page, 3)
-  console.log('short:', await opening(page))
+  const short = await opening(page)
+  console.log('short:', short)
   await another(page, 31)
-  console.log('whole:', await opening(page))
+  const whole = await opening(page)
+  console.log('whole:', whole)
+  assert.ok(whole.usable > 5900 && short.usable > 1100 && short.usable < whole.usable - 3000, 'each lasts what it should')
 
   await another(page, 3)
   await page.waitForFunction(up)
@@ -80,7 +87,7 @@ try {
   assert.equal(await page.evaluate(up), false)
   console.log('without it:', await opening(page))
 
-  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
+  await motion('reduce')
   await another(page, null)
   console.log('reduced motion:', await opening(page))
 } finally {

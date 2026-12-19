@@ -57,7 +57,8 @@ const open = async (title) => {
     await cds.bringClose(a)
     cds.toggleLid()
   }, title)
-  await new Promise((resolve) => setTimeout(resolve, 1500))
+  await page.waitForFunction(() => /** @type {any} */ (window).cds.state.chosen?.list, { timeout: 60000 })
+  await new Promise((resolve) => setTimeout(resolve, 300))
   return page.$eval('#note', (e) => (e.classList.contains('on') ? e.textContent : ''))
 }
 try {
