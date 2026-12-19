@@ -208,6 +208,33 @@ try {
   await press('Keys')
   assert.equal(await page.$eval('#help', (e) => e.hasAttribute('open')), true)
   step('the keys have their place there')
+
+  // As Edge is with F11: the window fills the screen and the page did not ask.
+  await page.evaluate(() => {
+    document.querySelectorAll('dialog').forEach((d) => d.close())
+    Object.defineProperty(navigator, 'userAgent', { value: `${navigator.userAgent} Edg/159.0.0.0` })
+  })
+  const top = (/** @type {string} */ at) => page.$eval(at, (e) => e.getBoundingClientRect().top)
+  const usual = await top('#more')
+  const devtools = await page.createCDPSession()
+  const fills = async (/** @type {string} */ value) => {
+    await devtools.send('Emulation.setEmulatedMedia', { features: [{ name: 'display-mode', value }] })
+    await wait(300)
+  }
+  await fills('fullscreen')
+  assert.ok(await top('#more') > 80, "the bubble is under Edge's bar")
+  await page.evaluate(() => /** @type {any} */ (window).cds.hud.come(60000))
+  const under = await middle('#more')
+  await page.mouse.click(under.x, under.y)
+  await until((s) => s.open, 'it opens under the bar')
+  await wait(400)
+  await picture('5-under-the-bar')
+  assert.ok(await top('#menu') > 80, "the menu is under Edge's bar")
+  assert.ok(await page.$eval('#menu', (e) => e.getBoundingClientRect().bottom <= innerHeight), 'and the whole of it is on the screen')
+  await page.evaluate(() => document.querySelectorAll('dialog').forEach((d) => d.close()))
+  await fills('browser')
+  assert.equal(await top('#more'), usual)
+  step("in full screen with F11 the bubble and the menu are under Edge's bar")
 } finally {
   await tv.close()
 }

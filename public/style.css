@@ -101,11 +101,13 @@ dialog { color: var(--cream); }
 #menu[open] { transform-origin: 100% 0; animation: unfold 0.18s var(--quick); }
 @keyframes unfold { from { opacity: 0; transform: scale(0.96); } }
 @media (prefers-reduced-motion: reduce) { #menu[open], dialog[open] { animation: none; } }
-#more { position: fixed; top: 2.6vh; right: 2.6vh; width: 3.2em; height: 3.2em; padding: 0; display: grid; place-items: center; font-size: var(--big); box-shadow: none; }
+/* Under the bar Edge puts over the page with F11: src/strip.js. */
+:is(#more, #menu) { --from-top: max(2.6vh, calc(var(--bar, 0px) + 1.2vh)); }
+#more { position: fixed; top: var(--from-top); right: 2.6vh; width: 3.2em; height: 3.2em; padding: 0; display: grid; place-items: center; font-size: var(--big); box-shadow: none; }
 #more svg { width: 1.6em; height: 1.6em; }
 #more svg, #menu svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 #menu .solid-icon { fill: currentColor; }
-#menu { position: fixed; inset: 2.6vh 2.6vh auto auto; margin: 0; width: min(24.5em, calc(100vw - 5.2vh)); max-height: calc(100vh - 5.2vh); padding: 1.2em; overflow-y: auto; border-radius: 1.5em; font-size: var(--big); line-height: 1.2; color: var(--cream); scrollbar-width: none; }
+#menu { position: fixed; inset: var(--from-top) 2.6vh auto auto; margin: 0; width: min(24.5em, calc(100vw - 5.2vh)); max-height: calc(97.4vh - var(--from-top)); padding: 1.2em; overflow-y: auto; border-radius: 1.5em; font-size: var(--big); line-height: 1.2; color: var(--cream); scrollbar-width: none; }
 body:has(#menu[open]) #more, body:has(:is(#help, #music)[open]) :is(#views, #close-up, #fresh, #more) { opacity: 0; }
 #help, #music { font-size: min(var(--big), 3.6vw); border-radius: 1.5em; scrollbar-width: none; }
 @media (min-width: 60rem) { #help { width: min(64em, 94vw); } #keys { grid-template-columns: max-content 1fr max-content 1fr; } }

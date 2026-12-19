@@ -11,7 +11,8 @@ import { hairlines } from './art.js'
 import { around, inLayers, touch } from './layers.js'
 import { lensFor, standBack } from './layouts.js'
 import { fineness, shownOf } from './quality.js'
-import { ROOM, BEFORE, BLUR, FINISH, GLASS, SOLID, STRETCH } from './shaders.js'
+import { bevelsOf, onEdges } from './bevels.js'
+import { ROOM, BEFORE, BLUR, FINISH, GLASS, RIBBON, SOLID, STRETCH } from './shaders.js'
 import { onItsSide, PRINT } from './tracklist.js'
 import { createWaking, SOON } from './waking.js'
 
@@ -103,12 +104,18 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
   gltf.scene.traverse((o) => {
     if (o instanceof Mesh) parts[o.name] = o.geometry
   })
+  /** The parts whose edges, when too thin, are left to the ribbons. The tray's are inside the base's, a hair away, and have none of their own. */
+  const EDGED = ['base', 'lid', 'tray']
   const merged = (/** @type {string[]} */ ...names) =>
     mergeGeometries(
       names.map((name) => {
         const g = parts[name].clone()
         for (const key of Object.keys(g.attributes)) if (key !== 'position' && key !== 'normal') g.deleteAttribute(key)
-        return g
+        // Between the rim of the lid's walls and the base's there are 0.3 millimetres.
+        const z = g.getAttribute('position')
+        g.setAttribute('slit', new Float32BufferAttribute(Array.from({ length: z.count }, (_, i) => (name === 'lid' && Math.abs(z.getZ(i)) < 1e-3 ? 0.03 : 0)), 1))
+        const edged = EDGED.includes(name) ? onEdges(z.array, g.getAttribute('normal').array, /** @type {import('three').BufferAttribute} */ (g.getIndex()).array) : new Float32Array(z.count)
+        return g.setAttribute('edged', new Float32BufferAttribute(edged, 1))
       })
     )
 
@@ -167,7 +174,9 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
       ...(lines ? { defines: { LINES: 1 }, blending: AdditiveBlending, transparent: true, depthWrite: false, forceSinglePass: true } : { defines: face ? { FACE: 1 } : {}, blending: NoBlending })
     })
 
-  /** It lets through what is already there instead of bending it, so nothing has to be averaged for it: for light drawing, and for cases too small for their bends to be seen. */
+  const ribbon = new ShaderMaterial({ ...RIBBON, uniforms: shared, side: DoubleSide, blending: AdditiveBlending, transparent: true, depthWrite: false, forceSinglePass: true })
+
+  /** It lets through what is already there instead of bending it, so nothing has to be averaged for it: in the views, and close up for cases too small for their bends to be seen. */
   const plain = (/** @type {number} */ tint, face = false) =>
     new ShaderMaterial({
       ...GLASS, uniforms: { ...shared, uTint: { value: tint } }, defines: { PLAIN: 1, ...(face ? { FACE: 1 } : {}) }, side: DoubleSide, forceSinglePass: true,
@@ -206,23 +215,31 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     caseMatrix
   )
   const disc = group([[parts.print, solid(SOLID.print, {}, FrontSide)], [parts.mirror, solid(SOLID.mirror, {}, FrontSide)], [parts.edge, solid(SOLID.edge)]], caseMatrix)
+  /** The edges of a part. @param {string} name */
+  const ribbons = (name) => {
+    const from = merged(name)
+    const made = bevelsOf(from.getAttribute('position').array, from.getAttribute('normal').array, /** @type {import('three').BufferAttribute} */ (from.getIndex()).array)
+    const g = new BufferGeometry().setIndex(made.index)
+    for (const [key, list, each] of /** @type {const} */ ([['position', made.position, 3], ['normal', made.normal, 3], ['along', made.along, 3], ['reach', made.reach, 1]])) g.setAttribute(key, new Float32BufferAttribute(list, each))
+    return /** @type {[BufferGeometry, ShaderMaterial]} */ ([g, ribbon])
+  }
   const body = merged('base', 'tray', 'rings', 'hub', 'inner')
   const lid = merged('lid')
   /** Without the rings in its corners, which have half of all its triangles. */
   const simple = merged('base', 'tray', 'hub')
-  /** What a piece of plastic is drawn with. @param {BufferGeometry} whole @param {number} tint @param {Matrix4} matrix */
-  const looks = (whole, tint, matrix) => {
+  /** What a piece of plastic is drawn with. @param {BufferGeometry} whole @param {number} tint @param {Matrix4} matrix @param {[BufferGeometry, ShaderMaterial]} edges */
+  const looks = (whole, tint, matrix, edges) => {
     const [flat, rest] = [facesOf(whole, true), facesOf(whole, false)]
     return {
-      lines: group([[rest, glass(0, { lines: true })]], matrix),
+      lines: group([[rest, glass(0, { lines: true })], edges], matrix),
       surface: group([[rest, glass(tint)], [flat, glass(tint, { face: true })]], matrix),
       hollow: group([[whole, hollow]], matrix),
       plain: group([[rest, plain(tint)], [flat, plain(tint, true)]], matrix)
     }
   }
   const pieces = {
-    body: { ...looks(body, 0.1, caseMatrix), few: group([[facesOf(simple, false), glass(0, { lines: true })]], caseMatrix) },
-    lid: looks(lid, 0.045, lidMatrix)
+    body: { ...looks(body, 0.1, caseMatrix, ribbons('base')), few: group([[facesOf(simple, false), glass(0, { lines: true })], ribbons('base')], caseMatrix) },
+    lid: looks(lid, 0.045, lidMatrix, ribbons('lid'))
   }
 
   const listInk = {
@@ -342,8 +359,8 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
   /** The most samples the card has said there was room for. */
   let room = 0
   let lost = false
-  /** Whether the cases let the light through without bending it. */
-  let unbent = false
+  /** Whether the rings in the corners go without their lines. */
+  let fewer = false
 
   /** The shape of the window, at once. The buffers stay: while a window is being stretched the page stretches the picture, drawn for its new shape. */
   function reshape() {
@@ -357,7 +374,7 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
   function resize({ sharp, samples: wished, clear = false }) {
     const samples = Math.min(wished, most)
     reshape()
-    unbent = clear
+    fewer = clear
     const ratio = light ? Math.min(2, window.devicePixelRatio || 1) : window.devicePixelRatio || 1
     const w = canvas.clientWidth || 1
     const h = canvas.clientHeight || 1
@@ -486,7 +503,7 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     // Seen from inside, the ink lies on the plastic; from outside, the plastic covers it.
     const inside = eye.set(0, 0, 0).applyMatrix4(inverse.copy(lidMatrix).invert()).z < LIST.z
     for (const piece of fromFront ? [pieces.body, pieces.lid] : [pieces.lid, pieces.body]) {
-      renderer.render(unbent && !close && piece === pieces.body ? pieces.body.few : piece.lines, camera)
+      renderer.render(fewer && !close && piece === pieces.body ? pieces.body.few : piece.lines, camera)
       const list = piece === pieces.lid && c.open > 0.55 ? c.list : null
       if (list) inkList(list, c.open)
       const print = c.tall ? listOnItsSide : listPrint
@@ -518,7 +535,7 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
 
   /**
    * @param {Placed[]} cases
-   * @param {{ fov: number, wide: number, fade: number, close: number, dim: number, flat: number, zoom: Zoom, live?: boolean }} view `live`: one of many, in movement: it may be light while the card wakes; `wide`: the narrowest window it fits in, by its width over its height; `flat`: how much the cases lie at their own depths on one plane, instead of around the viewer
+   * @param {{ fov: number, wide: number, fade: number, close: number, bend: number, dim: number, flat: number, zoom: Zoom, live?: boolean }} view `live`: one of many, in movement: it may be light while the card wakes; `wide`: the narrowest window it fits in, by its width over its height; `bend`: how much the plastic bends what is behind, from 0 to 1: only close up, as it moves what is seen through it, and every picture of a movement has to have each thing in its place; `flat`: how much the cases lie at their own depths on one plane, instead of around the viewer
    * @param {Placed[]} [turned] when nothing but these discs moved since the last picture, only they are drawn again
    */
   function draw(cases, view, turned) {
@@ -538,10 +555,10 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     finish.uniforms.uZoom.value.set(z, x, y)
     shared.uClose.value = view.close
     shared.uDim.value = view.dim
-    shared.uBend.value = (view.close ? 0.0035 : 0.006) * z
+    shared.uBend.value = 0.0035 * view.bend * z
     // Only what moves can be light: nobody sees it then. What stands still is always whole.
-    const moved = hasMoved(cases, view.zoom)
-    lightness = view.live && quick && !turned && moved ? waking.next(performance.now()) : 0
+    const far = howFar(cases, view.zoom)
+    lightness = view.live && quick && !turned ? waking.next(performance.now(), far) : 0
     on = lightness > 1 && quick ? quick : fine
     shared.uBehind.value = on.copy.texture
     finish.uniforms.uSharp.value = before.uniforms.uBefore.value = on.shown.texture
@@ -557,8 +574,8 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     drawn = 0
     const depth = (/** @type {Vector3} */ p) => (p.x * p.x + p.y * p.y) * (1 - view.flat) + p.z * p.z
     const order = [...cases].sort((a, b) => depth(b.position) - depth(a.position))
-    // One case close up is cheap, and the whole picture: that one always bends what is behind.
-    const clear = (unbent || on === quick) && !view.close
+    // One case close up is cheap, and the whole picture: that one bends what is behind.
+    const clear = !view.close
     /** @type {Seen[]} */
     const seen = []
     for (const c of order) {
@@ -628,13 +645,16 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
   /** Where everything was in the last picture. @type {{ position: Vector3, quaternion: import('three').Quaternion, open: number }[]} */
   let were = []
   let wasZoom = [1, 0, 0]
-  /** Whether anything is far enough from where it was for the eye to follow it and not look at it: about a pixel. @param {Placed[]} cases @param {Zoom} zoom */
-  function hasMoved(cases, { z, x, y }) {
-    const moved = cases.length !== were.length || Math.abs(z / wasZoom[0] - 1) + Math.abs(x - wasZoom[1]) + Math.abs(y - wasZoom[2]) > 0.002 ||
-      cases.some((c, i) => c.position.distanceToSquared(were[i].position) > 0.002 || c.quaternion.angleTo(were[i].quaternion) > 0.003 || Math.abs(c.open - were[i].open) > 0.002)
+  /** How far from where it was is what moved most, by what the eye follows and does not look at: about a pixel. @param {Placed[]} cases @param {Zoom} zoom */
+  function howFar(cases, { z, x, y }) {
+    let far = cases.length === were.length ? (Math.abs(z / wasZoom[0] - 1) + Math.abs(x - wasZoom[1]) + Math.abs(y - wasZoom[2])) / 0.002 : Infinity
+    if (far < Infinity) cases.forEach((c, i) => {
+      const was = were[i]
+      far = Math.max(far, c.position.distanceTo(was.position) / 0.045, c.quaternion.angleTo(was.quaternion) / 0.003, Math.abs(c.open - was.open) / 0.002)
+    })
     were = cases.map(({ position, quaternion, open }) => ({ position, quaternion, open }))
     wasZoom = [z, x, y]
-    return moved
+    return far
   }
 
   /** The finished picture on the canvas. */

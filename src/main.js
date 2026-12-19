@@ -19,6 +19,7 @@ import { createHud, FIRST, LONGER } from './hud.js'
 import { createMenu } from './menu.js'
 import { stand, touch } from './standing.js'
 import { createTouches } from './touches.js'
+import { keepUnderBar } from './strip.js'
 import { listLayout, rowAt } from './tracklist.js'
 import { VIEWS } from './views/index.js'
 import { easeOut, ENTER, GUIDE } from './views/pose.js'
@@ -110,6 +111,8 @@ function fit() {
   taken = need()[quality.level()]
   calm = 0
 }
+/** Since when the picture has to be drawn at another level, or 0. Each change is seen: it waits for things to stand still, or for the next second. */
+let owed = 0
 /** Megabytes of the card the buffers take. */
 let taken = 0
 const need = () => needs(canvas.clientWidth, canvas.clientHeight, devicePixelRatio)
@@ -124,7 +127,7 @@ async function askRoom(patience = 700) {
   const free = await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, patience, 'late'))])
   if (free !== 'late') return quality.limit(finest(need(), taken, free))
   void asked.then((free) => {
-    if (quality.limit(finest(need(), taken, free))) fit()
+    if (quality.limit(finest(need(), taken, free))) owed ||= performance.now()
     wake()
   })
   return quality.limit(finest(need(), taken, null))
@@ -762,11 +765,11 @@ const WHOLE = { z: 1, x: 0, y: 0 }
 function render(onlyDiscs = false) {
   arrange()
   if (serpent.here()) {
-    stage.draw(placed, { fov: lens(serpent.room()), wide: 0, fade: 1, close: 0, dim: 0, flat: 1, zoom: WHOLE, live: running })
+    stage.draw(placed, { fov: lens(serpent.room()), wide: 0, fade: 1, close: 0, bend: 0, dim: 0, flat: 1, zoom: WHOLE, live: running })
     drawBeams()
   } else {
     const { light: lit, moved } = serpent.view()
-    stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), wide: state.chosen ? 0.55 + (restIn(canvas.clientWidth / canvas.clientHeight).wide - 0.55) * state.chosen.open : 0.7, fade: state.fade * lit, close: state.chosen ? 1 : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom: { ...zoom, x: zoom.x + moved }, live: running }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
+    stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), wide: state.chosen ? 0.55 + (restIn(canvas.clientWidth / canvas.clientHeight).wide - 0.55) * state.chosen.open : 0.7, fade: state.fade * lit, close: state.chosen ? 1 : 0, bend: state.chosen ? state.chosen.open : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom: { ...zoom, x: zoom.x + moved }, live: running }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
   }
   glass.draw(state.scroll - state.goal)
   if (!onlyDiscs) placeGuides()
@@ -880,7 +883,12 @@ function frame(/** @type {number} */ t) {
   render(calm > 2)
   stage.feed(MOVING)
   // Only whole pictures say what the card can do, and not the first after a rest.
-  if (lastWhole && calm <= 2 && quality.frame(t - lastWhole, t)) fit()
+  if (!owed && lastWhole && calm <= 2 && quality.frame(t - lastWhole, t)) owed = t
+  // So slow that it stands still by itself: at once.
+  if (owed && (!moving || t - owed > 1000 || (lastWhole && t - lastWhole > 100))) {
+    owed = 0
+    fit()
+  }
   lastWhole = calm <= 2 ? t : 0
   if ((moving || stage.light() || discs !== 'still' || glass.changing()) && !document.hidden && !frozen) requestAnimationFrame(frame)
   else {
@@ -1493,6 +1501,7 @@ const KEY = {
   ...Object.fromEntries(VIEWS.map(({ id }, i) => [String(i + 1), { act: () => show(id) }]))
 }
 
+keepUnderBar()
 const menu = createMenu($('more'), /** @type {HTMLDialogElement} */ ($('menu')), {
   act: {
     before: KEY.p.act, play: playOrPause, after: KEY.n.act, locate: goToSounding, mute: KEY.m.act,
@@ -1758,7 +1767,9 @@ void signature?.over.then(() => {
 signature?.ready()
 // Another program can come and take what was free.
 setInterval(async () => {
-  if (running && (await askRoom())) fit()
+  if (!running || !(await askRoom())) return
+  owed ||= performance.now()
+  wake()
 }, 15000)
 void askPace()
 void watchLibrary()

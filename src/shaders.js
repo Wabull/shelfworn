@@ -40,7 +40,18 @@ float lamps(vec3 d, float wide) {
 void main() { vec3 d = normalize(vWay); gl_FragColor = vec4(room(d, uWide), lamps(d, uWide), 0.0, 1.0); }`
 }
 
+/** How much an edge is its ribbon's and not the plastic's, by how far it turns in a pixel: all of it up to some six pixels wide, where the plastic would still draw it in crumbs. @param {string} wide */
+const THIN = (wide) => `smoothstep(0.1, 0.25, ${wide})`
+/** Pixels a ribbon is wide at least: at one, what it lights still goes up and down a little as it falls between two rows. */
+const LEAST = '1.5'
+/** How much of an edge's width its light takes, once there are pixels for it. */
+const LIT = '0.35'
+
 const VERTEX = /* glsl */ `
+attribute float edged;
+attribute float slit;    // how far from it the piece it shuts against is
+uniform vec2 uSize;
+varying float vEdged;   // how much what turns here is an edge drawn as a ribbon
 varying vec3 vLocal;
 centroid varying vec3 vNormalLocal;
 centroid varying vec3 vNormalWorld;
@@ -54,6 +65,10 @@ void main() {
   vNormalLocal = normal;
   vTurns = vNormalWorld = normalize(mat3(modelMatrix) * normal);
   vec4 world = modelMatrix * vec4(position, 1.0);
+  // A slit thinner than a pixel is a row of dots: from that far, it is shut.
+  float seen = projectionMatrix[1][1] * uSize.y * 0.5 / (projectionMatrix * viewMatrix * world).w; // pixels a centimetre takes
+  world.xyz -= mat3(modelMatrix)[2] * slit * (1.0 - smoothstep(1.2, 2.4, slit * seen));
+  vEdged = edged * ${THIN('1.57 / (0.11 * seen)')};
   vWorld = world.xyz;
   vEye = (cameraPosition - vWorld) * mat3(modelMatrix); // the viewer's side, along the case's own axes
   gl_Position = projectionMatrix * viewMatrix * world;
@@ -245,6 +260,7 @@ void main() {
 export const GLASS = {
   vertexShader: VERTEX,
   fragmentShader: COMMON + /* glsl */ `
+varying float vEdged;
 uniform sampler2D uBehind;
 uniform sampler2D uHairlines;
 uniform vec2 uSize;
@@ -273,9 +289,13 @@ void main() {
 #else
   float wide = min(1.2, length(fwidth(turns)));
   float thin = smoothstep(0.15, 0.7, wide);
+  // A part whose edges have ribbons: one too thin to be seen as a shape is here only the end of the flat side by it.
+  float given = vEdged * (1.0 - smoothstep(0.985, 0.9995, max(abs(local.x), max(abs(local.y), abs(local.z)))));
   float flatness = smoothstep(0.965, 0.998, max(abs(local.x), max(abs(local.y), abs(local.z))));
   flatness = mix(flatness, 0.25, thin);
   float plate = smoothstep(0.94, 0.999, abs(local.z)) * (1.0 - thin);
+  flatness = mix(flatness, 1.0, given);
+  plate = mix(plate, 1.0, given);
 #endif
   vec3 refl = reflect(-v, n);
   vec3 bent = refract(-v, n, 0.67);
@@ -285,11 +305,11 @@ void main() {
   float wall = (1.0 - plate) * flatness;
   // The hub is dark plastic with a few splinters of light.
   l *= mix(1.0, 0.3, hub);
-  // A bevel too thin to see as a shape still draws a line.
-  l = l * (curve * mix(2.8, 6.5, thin) + wall * 0.04) + thin * 0.05 + curve * 0.5 * pow(1.0 - facing, 4.0);
+  l = l * (curve * 2.8 + wall * 0.04) + curve * 0.5 * pow(1.0 - facing, 4.0);
   l += lamps(refl, wide) * fresnel * wall * smoothstep(0.9, 0.99, abs(local.y));
   l = l * (1.0 + 0.9 * uFocus) + uFocus * (0.16 * curve + 0.10 * thin) * (1.0 - hub);
   l *= 1.0 - uDim * smoothstep(0.9, 0.99, abs(local.y)) * (1.0 - thin);
+  l *= 1.0 - given;
   gl_FragColor = vec4(vec3(0.95, 0.98, 1.0) * l * mix(1.0, 0.45, uClose), 1.0);
 #else
 #ifndef PLAIN
@@ -316,6 +336,7 @@ void main() {
   // What would be multiplied by nothing is not worked out: on a flat face, most of it.
   vec3 glow = vec3(0.96, 0.985, 1.0) * ((side > 0.0 ? (room(bent, wide) * 0.05 + 0.006) * side : 0.0) + (room(refl, wide) + (shelfLight > 0.0 ? lamps(refl, wide) * shelfLight : 0.0)) * (fresnel + 0.10 * (1.0 - flatness)));
   glow *= 1.0 - uDim * smoothstep(0.9, 0.99, abs(local.y)) * (1.0 - thin);
+  glow *= 1.0 - given; // what it catches is in its ribbon
   // How much of what is behind comes through, and the light of its own.
   float through = (1.0 - uTint) * mix(1.0, mix(0.55, 0.22, smoothstep(0.3, 0.9, abs(local.y)) * (1.0 - thin)), side);
   vec3 col = glow * mix(1.0, 0.30, uClose);
@@ -342,6 +363,63 @@ void main() {
   gl_FragColor = vec4(behind * through + col, 1.0);
 #endif
 #endif
+}`
+}
+
+/**
+ * The rounded edges of a case as ribbons along them, added on top like LINES: see bevels.js. One is as wide as the edge
+ * is seen, and never less than a pixel, softly to nothing on each side: wherever it falls on the pixels, as much of it
+ * lights them. Nearer the eye, where an edge is wide enough to be seen as a shape, the plastic itself draws it.
+ */
+export const RIBBON = {
+  vertexShader: /* glsl */ `
+const float LEAST = ${LEAST}, LIT = ${LIT};
+attribute vec3 along;
+attribute float reach;
+uniform vec2 uSize;
+varying vec3 vWorld;
+varying vec3 vTurned;
+varying float vAside;   // pixels from the line
+varying float vWide;    // pixels the edge is seen wide
+void main() {
+  vec4 here = modelMatrix * vec4(position, 1.0);
+  vWorld = here.xyz;
+  vec3 way = mat3(modelMatrix) * along;
+  vTurned = normalize(mat3(modelMatrix) * normal);
+  mat4 see = projectionMatrix * viewMatrix;
+  vec4 at = see * here;
+  vec4 on = see * vec4(way, 0.0);
+  // Where the line goes on the screen, and across it.
+  vec2 goes = (on.xy * at.w - at.xy * on.w) * uSize;
+  goes = dot(goes, goes) > 1e-12 ? normalize(goes) : vec2(1.0, 0.0);
+  vec2 aside = vec2(-goes.y, goes.x);
+  float r = abs(reach);
+  // From where one flat side ends to where the other starts.
+  vec4 over = see * vec4(cross(way, vTurned) * r * 1.414, 0.0);
+  vec2 chord = (over.xy * at.w - at.xy * over.w) / (at.w * at.w) * uSize * 0.5;
+  vWide = max(abs(dot(chord, aside)), r * 0.3 * projectionMatrix[1][1] * uSize.y * 0.5 / at.w);
+  vAside = sign(reach) * (max(vWide * LIT, LEAST) * 0.5 + 1.5);
+  gl_Position = at + vec4(aside * vAside / uSize * 2.0 * at.w, 0.0, 0.0);
+}`,
+  fragmentShader: COMMON + /* glsl */ `
+const float LEAST = ${LEAST}, LIT = ${LIT};
+varying vec3 vTurned;
+varying float vAside;
+varying float vWide;
+uniform float uFocus;
+void main() {
+  float thin = ${THIN('1.57 / vWide')}; // an edge is a quarter of a turn
+  vec3 v = toEye();
+  vec3 n = normalize(vTurned);
+  if (dot(n, v) < 0.0) n = -n;
+  float facing = dot(n, v);
+  float fresnel = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
+  float l = room(reflect(-v, n), 1.2) * (0.10 + fresnel) + room(refract(-v, n, 0.67), 1.2) * 0.09;
+  l = l * 4.9 + 0.05 + 0.375 * pow(1.0 - facing, 4.0);
+  l = l * (1.0 + 0.9 * uFocus) + uFocus * 0.22;
+  float wide = max(vWide * LIT, LEAST);
+  float here = clamp(wide * 0.5 + 0.5 - abs(vAside), 0.0, 1.0) * min(1.0, vWide / wide);
+  gl_FragColor = vec4(vec3(0.95, 0.98, 1.0) * l * thin * here * mix(1.0, 0.45, uClose), 1.0);
 }`
 }
 
