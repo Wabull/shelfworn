@@ -17,6 +17,7 @@ import { createGlass } from './glass.js'
 import { createHud, FIRST, LONGER } from './hud.js'
 import { createMenu } from './menu.js'
 import { stand, touch } from './standing.js'
+import { createTouches } from './touches.js'
 import { listLayout, rowAt } from './tracklist.js'
 import { VIEWS } from './views/index.js'
 import { easeOut, ENTER, GUIDE } from './views/pose.js'
@@ -275,7 +276,7 @@ const now = { playing: false, albumId: /** @type {string | null} */ (null), trac
 /** `moves`: it carries the picture, and not what is in it, until it lets go. */
 const hand = { down: false, moves: false, x: 0, y: 0, far: 0, at: 0, missed: 0 }
 /** Whether the last thing used was the keyboard, and how much what it is on stands out. */
-const keyboard = { used: false, glow: 0 }
+const keyboard = { used: false, glow: 0, repeats: false }
 /** The marks round the disc: each shows until a moment, and then goes by itself. */
 const gauge = { track: 0, trackShows: 0, trackUntil: 0, volume: 0, volumeShows: 0, volumeUntil: 0 }
 /** The picture's size and place, and where they are going. */
@@ -821,6 +822,7 @@ function frame(/** @type {number} */ t) {
   const moving = step(dt)
   const discs = turnDiscs(dt)
   before = t
+  touches.look({ id: state.chosen?.album.id ?? null, opened: Boolean(state.chosen?.opening), goal: state.goal, busy: hand.down || keyboard.repeats })
   if (!moving && document.title !== caption) document.title = caption
   calm = moving || discs === 'changing' ? 0 : calm + 1
   render(calm > 2)
@@ -1025,6 +1027,33 @@ function goToGroup(by) {
   const says1 = says[albumAt(slot, albums.length)]
   if (says1) say(() => groupName(says1), 1000)
   goToSlot(slot)
+}
+
+/** The small sounds of what the hand does, and the touch that goes with each on a telephone that can. */
+const touches = createTouches({
+  sound, now,
+  on: () => remember('touches') !== 'off',
+  async open() {
+    const context = new AudioContext({ latencyHint: 'interactive' })
+    const { loadSounds } = await import(/** @type {string} */ ('/brand/shelfworn-intro.js'))
+    return { context, files: await loadSounds(context) }
+  },
+  vibrate: matchMedia('(pointer: coarse)').matches && 'vibrate' in navigator ? (ms) => navigator.vibrate(ms) : null,
+  still: () => restful.matches
+})
+for (const what of ['pointerdown', 'keydown']) addEventListener(what, touches.wake)
+addEventListener('click', (e) => e.target instanceof Element && e.target.closest('button') && touches.did('button'))
+addEventListener('keyup', () => {
+  if (!keyboard.repeats) return
+  keyboard.repeats = false
+  wake() // where the key left it is the disc it has come to
+})
+/** For the menu. @returns {boolean} whether they are on now */
+function turnTouches() {
+  const on = remember('touches') === 'off'
+  remember('touches', on ? 'on' : 'off')
+  if (on) touches.did('button')
+  return on
 }
 
 function leave() {
@@ -1483,6 +1512,7 @@ addEventListener('keydown', (e) => {
   const tab = e.key === 'Tab' && state.chosen?.opening
   if (!key && !tab) return
   e.preventDefault()
+  keyboard.repeats = e.repeat
   if (e.repeat && !key?.held && !tab) return
   if (['Enter', 'Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key) && !e.shiftKey || tab) keyboard.used = true
   if (tab) nextTrack(e.shiftKey ? -1 : 1)
@@ -1618,6 +1648,7 @@ $('to-music').addEventListener('click', () => {
 Object.assign(window, {
   cds: {
     state, albums, frames, stage, glass, report, skins, show, choose, leave, toggleLid, wake, bringClose,
+    turnTouches,
     freeze(/** @type {boolean} */ on) {
       frozen = on
       if (!on) wake()
