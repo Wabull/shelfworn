@@ -4,6 +4,7 @@ import { app, BrowserWindow, dialog, Menu, screen, session } from 'electron'
 import { join } from 'node:path'
 import { createApp } from '../server/app.mjs'
 import { dataFolder, openLibrary } from '../server/library/library.mjs'
+import { createOnline } from '../server/library/online.mjs'
 
 /** The first free one of these, always the same on most PCs: the page remembers the volume and the language by its address. */
 const PORTS = [...Array.from({ length: 10 }, (_, i) => 47810 + i), 0]
@@ -46,6 +47,7 @@ async function start() {
   const address = await listen(createApp(library, { library, choose }))
   void library.refresh().catch(console.error)
   library.watch()
+  library.complete(createOnline())
 
   const pages = session.defaultSession
   pages.setPermissionRequestHandler((_, what, answer) => answer(what === 'fullscreen'))

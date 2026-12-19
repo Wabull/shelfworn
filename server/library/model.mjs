@@ -11,7 +11,8 @@ import { codecOf } from './tags.mjs'
  * @typedef {{ path: string, root: string, size: number, mtime: number, kind: 'audio' | 'image' | 'cue', cloud?: true, sure?: true,
  *   unread?: true, tags?: Partial<import('./tags.mjs').Tags>, sheet?: import('./cue.mjs').Sheet }} FileRecord
  *   `cloud`: only in the cloud, never to be opened; `sure`: it takes no room on its disk and yet it is here; `unread`: it was not opened yet, or could not be
- * @typedef {{ id: string, title: string, seconds: number, codec: string, file: FileRecord, from?: number, to?: number }} Track `from`, `to`: its part of a file with a whole disc, in seconds
+ * @typedef {{ id: string, title: string, seconds: number, codec: string, file: FileRecord, number: number | null, named: boolean, from?: number, to?: number }} Track
+ *   `named`: its title is one, and not “Track 1”; `from`, `to`: its part of a file with a whole disc, in seconds
  * @typedef {{ id: string, title: string, artist: string, year: number | null, tracks: Track[], cover: { file: FileRecord, picture: import('./tags.mjs').Picture | null } | null }} Disc
  */
 
@@ -44,6 +45,16 @@ export function fromFileName(name) {
   const m = /^(?:(\d{1,2})[-.](?=\d))?(\d{1,3})(?:\s*[-._]\s*|\s+)(?=\S)/.exec(stem)
   if (!m) return { disc: null, number: null, title: stem.trim() }
   return { disc: m[1] ? Number(m[1]) : null, number: Number(m[2]) || null, title: stem.slice(m[0].length).trim() || stem.trim() }
+}
+
+/** What programs write when they do not know. @param {string | undefined} name */
+const known = (name) => (/^(?:unknown|unknown (?:artist|album)|(?:artista|[aá]lbum) desconocido|desconocido)$/i.test(name?.trim() ?? '') ? '' : name ?? '')
+/** The number of "Track 01" or "Pista 1", or of a name that is only its number; null when it is a name. @param {string} title @param {number | null} number what else says it */
+export function unnamed(title, number) {
+  const [, word, digits] = /^(audio\s*track|track|pista|tema|titel|piste|traccia|faixa|untitled|sin t[ií]tulo|unknown)?[\s._-]*(\d{0,3})$/i.exec(title.trim()) ?? []
+  if (digits === undefined) return null
+  const n = Number(digits) || null
+  return word || !digits || number === null || n === number ? { number: n } : null
 }
 
 const DISC_FOLDER = /^(?:cd|dis[ck]|disco)[\s._-]*(\d{1,2})(?!\d)/i
@@ -114,21 +125,27 @@ function loose(file, sheet) {
   const above = steps.at(-2) ?? ''
   const folder = fromFolder(steps.at(-1) ?? '', above)
   const said = fromFileName(name)
-  const album = disc ? (t.album ?? '').replace(/(?<=\S)[\s,_-]*[\s([](?:cd|dis[ck]|disco)[\s._-]*\d{1,2}[)\]]?$/i, '') : t.album
+  const album = disc ? known(t.album).replace(/(?<=\S)[\s,_-]*[\s([](?:cd|dis[ck]|disco)[\s._-]*\d{1,2}[)\]]?$/i, '') : known(t.album)
   const codec = t.codec || codecOf(file.path)
   const seconds = (t.durationMs ?? 0) / 1000
   const common = {
-    dir, artist: t.artist ?? '', albumArtist: t.albumArtist ?? '', above, fallback: folder.artist, compilation: Boolean(t.compilation),
+    dir, artist: known(t.artist), albumArtist: known(t.albumArtist), above, fallback: folder.artist, compilation: Boolean(t.compilation),
     album: album || sheet?.title || folder.album, year: t.year || sheet?.year || folder.year, name, disc: t.disc || disc || said.disc || 1
   }
   const id = shortId('t', pathKey(file.path))
-  if (!sheet) return [{ ...common, number: t.number || said.number, track: { id, title: t.title || said.title, seconds, codec, file } }]
+  if (!sheet) {
+    const own = t.title && !unnamed(t.title, t.number ?? null) ? t.title : ''
+    const title = own || (unnamed(said.title, said.number) ? t.title : '') || said.title
+    const blank = unnamed(title, t.number || said.number)
+    const number = t.number || said.number || blank?.number || unnamed(said.title, null)?.number || null
+    return [{ ...common, number, track: { id, title, seconds, codec, file, number, named: !blank } }]
+  }
   const { tracks } = sheet.files[0]
   return tracks.map(({ number, title, performer, start }, i) => {
     const to = tracks[i + 1]?.start
     return {
       ...common, number, artist: performer || sheet.performer || common.artist, albumArtist: common.albumArtist || sheet.performer,
-      track: { id: shortId('t', `${pathKey(file.path)}#${number}`), title: title || `${number}`, seconds: Math.max(0, (to ?? seconds) - start), codec, file, from: start, ...(to ? { to } : {}) }
+      track: { id: shortId('t', `${pathKey(file.path)}#${number}`), title: title || `${number}`, seconds: Math.max(0, (to ?? seconds) - start), codec, file, number, named: Boolean(title), from: start, ...(to ? { to } : {}) }
     }
   })
 }

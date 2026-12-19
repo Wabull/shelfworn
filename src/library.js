@@ -8,6 +8,7 @@
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
 const dialog = /** @type {HTMLDialogElement} */ ($('music'))
 const path = /** @type {HTMLInputElement} */ ($('path'))
+const online = /** @type {HTMLInputElement} */ ($('online'))
 const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
 /** @param {string} what @param {object} [body] */
 async function ask(what, body) {
@@ -102,6 +103,8 @@ export async function openMusic(to, version) {
   $('reading').hidden = true
   busy = false
   const status = await libraryNow()
+  online.checked = status.online
+  $('asking').textContent = status.asking ? fill(words.asking, { discs: discs(words, status.asking) }) : ''
   lines = status.folders.map(lineOf)
   say(version === null ? words.find_first : '')
   draw()
@@ -147,6 +150,10 @@ $('done').addEventListener('click', async () => {
   const mine = ++turn
   await ask('/folders', { folders: lines.filter((l) => l.on).map((l) => l.path) })
   void follow(mine, null)
+})
+online.addEventListener('change', () => {
+  $('asking').textContent = ''
+  void ask('/online', { on: online.checked })
 })
 $('again').addEventListener('click', async () => {
   const mine = ++turn

@@ -72,7 +72,7 @@ export function rangeOf(range, size) {
  * @param {typeof askDj} [options.ask] @param {string} [options.output] @param {typeof freeOnCard} [options.card] @param {(open: number) => void} [options.onWindows]
  * @param {string} [options.outside] the one name, besides this PC's own, the page answers to; only to look and listen
  * @param {(bytes: Buffer, side: number) => Promise<{ bytes: Buffer, type: string }>} [options.shrink]
- * @param {Pick<Library, 'status' | 'find' | 'refresh' | 'setFolders'>} [options.library] @param {(title: string) => Promise<string | null>} [options.choose] Windows' window to choose a folder
+ * @param {Pick<Library, 'status' | 'find' | 'refresh' | 'setFolders' | 'setOnline'>} [options.library] @param {(title: string) => Promise<string | null>} [options.choose] Windows' window to choose a folder
  */
 export function createApp(collection, { ask = askDj, output = 'direct', card = freeOnCard, onWindows = () => {}, outside = '', shrink, library, choose = async () => null } = {}) {
   let windows = 0
@@ -128,6 +128,7 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
         if (path === '/api/library/choose') return send(200, { path: await choose(String(body.title ?? '').slice(0, 200)) })
         if (path === '/api/library/folders') await library.setFolders(body.folders)
         else if (path === '/api/library/refresh') void library.refresh()
+        else if (path === '/api/library/online') await library.setOnline(body.on === true)
         else return send(404, { error: 'not found' })
         return send(200, library.status())
       }

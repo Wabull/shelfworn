@@ -86,7 +86,7 @@ function join(one, other) {
     const k = of[i]
     if (!better(t.track, list[k].track)) return
     list[k] = { ...t, disc: list[k].disc, number: list[k].number }
-    tracks[k] = { ...less.disc.tracks[i], title: tracks[k].title }
+    tracks[k] = { ...less.disc.tracks[i], title: tracks[k].title, number: tracks[k].number, named: tracks[k].named }
   })
   return { ...large, list, disc: { ...large.disc, year: large.disc.year ?? less.disc.year, cover: large.disc.cover ?? less.disc.cover, tracks } }
 }

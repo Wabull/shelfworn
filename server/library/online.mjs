@@ -1,0 +1,58 @@
+// The way out to MusicBrainz and the Cover Art Archive: one question at a time, at the pace they ask
+// for, saying who asks. Only an artist, a title and how many tracks there are ever leave this PC.
+import { readFileSync } from 'node:fs'
+import { imageType } from '../images.mjs'
+
+const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
+export const AGENT = `Shelfworn/${version} ( https://shelfworn.dev )`
+const PACE = 1100 // at most one question a second, as MusicBrainz asks
+const MOST = 12 << 20 // bytes of a cover
+const PATIENCE = 30000
+const BUSY = 6 // times it is asked again when they say they are busy
+
+/** The service does not answer, or there is no internet: nothing was learnt, and it is asked again later. */
+export class Away extends Error {}
+
+/**
+ * @param {{ get?: typeof fetch, wait?: (ms: number) => Promise<void> }} [how]
+ * @returns {{ ask: import('./identify.mjs').Ask, picture: (urls: string[]) => Promise<Buffer | null> }}
+ */
+export function createOnline({ get = fetch, wait = (ms) => new Promise((resolve) => void setTimeout(resolve, ms).unref()) } = {}) {
+  let last = -Infinity
+  /** @param {string} url @param {string} accept */
+  async function polite(url, accept) {
+    for (let tries = 1; ; tries++) {
+      await wait(Math.max(0, last + PACE - performance.now()))
+      last = performance.now()
+      const res = await get(url, { headers: { 'user-agent': AGENT, accept }, signal: AbortSignal.timeout(PATIENCE) }).catch((error) => {
+        throw new Away(String(error))
+      })
+      last = performance.now()
+      if (res.status !== 429 && res.status < 500) return res
+      await res.body?.cancel()
+      if (tries > BUSY) throw new Away(`${res.status}`)
+      await wait(Math.min(60, Number(res.headers.get('retry-after')) || 2) * 1000 * 1.6 ** (tries - 1))
+    }
+  }
+  return {
+    async ask(path) {
+      const res = await polite(`https://musicbrainz.org/ws/2/${path}${path.includes('?') ? '&' : '?'}fmt=json`, 'application/json')
+      if (!res.ok) return {} // a question it does not understand, or something that is no longer there
+      return res.json().catch((error) => {
+        throw new Away(String(error))
+      })
+    },
+    /** The first of them that is a picture. */
+    async picture(urls) {
+      for (const url of urls) {
+        const res = await polite(url, 'image/*')
+        if (!res.ok || Number(res.headers.get('content-length')) > MOST) continue
+        const bytes = Buffer.from(await res.arrayBuffer().catch((error) => {
+          throw new Away(String(error))
+        }))
+        if (bytes.length <= MOST && imageType(bytes)) return bytes
+      }
+      return null
+    }
+  }
+}

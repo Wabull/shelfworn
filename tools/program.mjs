@@ -17,6 +17,9 @@ const step = (/** @type {string} */ text) => console.log(`ok  ${text}`)
 const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 await mkdir(join(music, 'Nobody', '2001 - Heard'), { recursive: true })
+// Nobody is asked about discs that do not exist.
+await mkdir(data)
+await writeFile(join(data, 'settings.json'), JSON.stringify({ folders: [], online: false }))
 for (const n of [1, 2]) await copyFile('test/tone.flac', join(music, 'Nobody', '2001 - Heard', `0${n} Tone ${n}.flac`))
 for (let i = 1; i <= 12; i++) {
   const disc = join(music, `Artist ${i % 4}`, `Disc ${i}`)

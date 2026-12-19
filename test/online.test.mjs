@@ -1,0 +1,191 @@
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { after, test } from 'node:test'
+import { identify, plain } from '../server/library/identify.mjs'
+import { openLibrary } from '../server/library/library.mjs'
+import { buildModel } from '../server/library/model.mjs'
+import { AGENT, Away, createOnline } from '../server/library/online.mjs'
+import { flacFile, JPEG } from '../tools/made.mjs'
+
+const LENGTHS = [201, 184, 322, 95]
+const TITLES = ['Dawn', 'Noon', 'Dusk', 'Night']
+/** An edition as MusicBrainz tells it. @param {string} id @param {{ title?: string, artist?: string, group?: string, year?: string, songs?: [string, number][][], by?: string[], format?: string }} [how] */
+const edition = (id, { title = 'Hours', artist = 'Ana', group = `g-${title}-${artist}`, year = '1981-05-02', songs = [TITLES.map((t, i) => [t, LENGTHS[i]])], by } = {}) => ({
+  id, title, 'artist-credit': [{ name: artist }], 'track-count': songs.flat().length, 'cover-art-archive': { front: true },
+  'release-group': { id: group, title, 'first-release-date': year, 'artist-credit': [{ name: artist }] },
+  media: songs.map((list) => ({ format: 'CD', 'track-count': list.length, tracks: list.map(([t, s], i) => ({ title: t, length: s * 1000, 'artist-credit': [{ name: by?.[i] ?? artist }] })) }))
+})
+/** MusicBrainz with only these. @param {ReturnType<typeof edition>[]} editions */
+function pretend(editions) {
+  /** @type {string[]} */
+  const asked = []
+  /** @param {string} path @returns {Promise<any>} */
+  const ask = async (path) => {
+    asked.push(decodeURIComponent(path))
+    const one = /^release\/([^?]+)\?inc/.exec(path)
+    if (one) return editions.find((e) => e.id === one[1])
+    const query = decodeURIComponent(path)
+    const [, title] = /release(?:group)?:"([^"]+)"/.exec(query) ?? []
+    const artist = /artist:"([^"]+)"/.exec(query)?.[1]
+    const count = Number(/tracks:(\d+)/.exec(query)?.[1])
+    const found = editions.filter((e) => e.title.toLowerCase().includes(title.toLowerCase()) && (!artist || e['artist-credit'][0].name === artist) && (!count || e['track-count'] === count || e.media.some((m) => m['track-count'] === count)))
+    if (path.startsWith('release-group')) return { 'release-groups': [...new Map(found.map((e) => [e['release-group'].id, e['release-group']])).values()] }
+    return { releases: found }
+  }
+  return { ask, asked }
+}
+
+const R = 'D:\\Music'
+/** A disc out of files: name, length, tags. @param {[string, number, object?][]} files */
+const disc = (files) => buildModel(files.map(([path, seconds, tags]) => ({ path: `${R}\\${path}`, root: R, size: 1, mtime: 1, kind: 'audio', tags: { durationMs: seconds * 1000, ...tags } })))[0]
+const titles = (/** @type {import('../server/library/identify.mjs').Found | null} */ found) => found && Object.values(found.tracks).sort((a, b) => a.place - b.place).map((t) => t.title)
+
+test('files called “Track 01” in a folder get their names when every length agrees', async () => {
+  const { ask, asked } = pretend([edition('a')])
+  const files = LENGTHS.map((s, i) => /** @type {[string, number]} */ ([`Ana\\Hours\\Track 0${i + 1}.flac`, s + (i % 2 ? 1.4 : -1.1)]))
+  assert.deepEqual(disc(files).tracks.map((t) => [t.named, t.number]), [[false, 1], [false, 2], [false, 3], [false, 4]])
+  const found = await identify(disc(files), ask)
+  assert.deepEqual(titles(found), TITLES)
+  assert.equal(found?.year, 1981)
+  assert.ok(asked.every((q) => !/flac|track 0|music\\/i.test(q)), 'no name of a file is asked about')
+})
+
+test('one length that does not agree is enough to leave the names alone', async () => {
+  const { ask } = pretend([edition('a')])
+  const found = await identify(disc(LENGTHS.map((s, i) => [`Ana\\Hours\\Track 0${i + 1}.flac`, i === 2 ? s + 40 : s])), ask)
+  assert.deepEqual(found?.tracks, {}, 'the only disc of that artist with that title: its cover and year, not its names')
+})
+
+test('of two discs with one title, the one with these lengths; with neither, none', async () => {
+  const other = edition('b', { group: 'other', year: '1999', songs: [[['Red', 100], ['Blue', 110], ['Green', 120], ['Grey', 130]]] })
+  const { ask } = pretend([other, edition('a', { group: 'first' })])
+  const named = (/** @type {number[]} */ lengths) => disc(lengths.map((s, i) => [`Ana\\Hours\\0${i + 1} - Song ${'abcd'[i]}.flac`, s]))
+  assert.equal((await identify(named(LENGTHS), ask))?.group, 'first')
+  assert.equal((await identify(named([100, 110, 120, 130]), ask))?.group, 'other')
+  assert.equal(await identify(named([50, 60, 70, 80]), ask), null)
+})
+
+test('with no artist the lengths have to say it all, and few are too few', async () => {
+  const { ask } = pretend([edition('x', { artist: 'Beto', songs: [[['A', 10], ['B', 20], ['C', 30], ['D', 40]]] }), edition('a')])
+  assert.equal((await identify(disc(LENGTHS.map((s, i) => [`Hours\\Track ${i + 1}.flac`, s])), ask))?.artist, 'Ana')
+  const two = pretend([edition('a', { songs: [[['Dawn', 201], ['Noon', 184]]] })])
+  assert.equal(await identify(disc([['Hours\\Track 1.flac', 201], ['Hours\\Track 2.flac', 184]]), two.ask), null)
+})
+
+test('files that do not say their order are put in it, by name and by length', async () => {
+  const { ask } = pretend([edition('a')])
+  const found = await identify(disc([['Ana\\Hours\\Dusk.flac', 322], ['Ana\\Hours\\audio track.flac', 201], ['Ana\\Hours\\Noon.flac', 184], ['Ana\\Hours\\Untitled.flac', 95]]), ask)
+  assert.deepEqual(titles(found), TITLES)
+  // Two of the same length and no name: anybody's guess, so nobody's.
+  const twins = pretend([edition('a', { songs: [[['One', 200], ['Two', 200.5], ['Three', 300]]] })])
+  assert.deepEqual((await identify(disc([['Ana\\Hours\\audio.flac', 300], ['Ana\\Hours\\untitled.flac', 200], ['Ana\\Hours\\unknown.flac', 200]]), twins.ask))?.tracks, {})
+})
+
+test('disc 1 and 2, one disc of a box, a disc with some tracks missing, and one by several', async () => {
+  const box = edition('a', { songs: [[['A', 100], ['B', 210]], [['C', 320], ['D', 80]]] })
+  const { ask } = pretend([box])
+  assert.deepEqual(titles(await identify(disc([['Ana\\Hours\\CD1\\01.flac', 100], ['Ana\\Hours\\CD1\\02.flac', 210], ['Ana\\Hours\\CD2\\01.flac', 320], ['Ana\\Hours\\CD2\\02.flac', 80]]), ask)), ['A', 'B', 'C', 'D'])
+  assert.deepEqual(titles(await identify(disc([['Ana\\Hours\\01.flac', 320], ['Ana\\Hours\\02.flac', 80]]), ask)), ['C', 'D'])
+  assert.deepEqual(titles(await identify(disc([['Ana\\Hours\\Track 1.flac', 201], ['Ana\\Hours\\Track 3.flac', 322], ['Ana\\Hours\\Track 4.flac', 95]]), pretend([edition('a')]).ask)), ['Dawn', 'Dusk', 'Night'])
+  const several = pretend([edition('v', { artist: 'Various Artists', by: ['Ana', 'Beto', 'Caro', 'Dani'] })])
+  assert.deepEqual(titles(await identify(disc(LENGTHS.map((s, i) => [`Hours\\Track ${i + 1}.flac`, s])), several.ask)), ['Ana – Dawn', 'Beto – Noon', 'Caro – Dusk', 'Dani – Night'])
+})
+
+test('an edition is not part of a title', () => {
+  assert.equal(plain('Hours (Remastered 2011)'), 'Hours')
+  assert.equal(plain('Hours (Deluxe Edition) [24-96]'), 'Hours')
+  assert.equal(plain('Hours - 2009 Remaster'), 'Hours')
+  assert.equal(plain('Hours (Live at Home)'), 'Hours (Live at Home)')
+  assert.equal(plain('(What’s the Story) Morning Glory?'), '(What’s the Story) Morning Glory?')
+})
+
+test('it is asked at their pace, saying who asks; silence and refusals are not answers', async () => {
+  /** @type {number[]} */
+  const waits = []
+  /** @type {any[]} */
+  const calls = []
+  let status = 200
+  const { ask, picture } = createOnline({
+    wait: async (ms) => void waits.push(ms),
+    get: /** @type {any} */ (async (/** @type {string} */ url, /** @type {any} */ how) => (calls.push([url, how.headers['user-agent']]), url.includes('broken') ? Promise.reject(new Error('no internet')) : new Response(url.includes('page') ? 'not a picture' : url.includes('front') ? JPEG : '{"a":1}', { status })))
+  })
+  assert.deepEqual(await ask('release/?query=x'), { a: 1 })
+  await ask('release/y')
+  assert.deepEqual(calls.map((c) => c[0]), ['https://musicbrainz.org/ws/2/release/?query=x&fmt=json', 'https://musicbrainz.org/ws/2/release/y?fmt=json'])
+  assert.match(AGENT, /^Shelfworn\/\d+\.\d+\.\d+ \( https:\/\/shelfworn\.dev \)$/)
+  assert.ok(calls.every((c) => c[1] === AGENT))
+  assert.ok(waits[1] > 1000)
+  assert.deepEqual(await picture(['https://x/page', 'https://x/front-1200']), JPEG)
+  status = 503
+  await assert.rejects(ask('release/y'), Away)
+  await assert.rejects(ask('broken'), Away)
+  status = 404
+  assert.equal(await picture(['https://x/front']), null)
+})
+
+test('the collection is filled in on its own, its files untouched, and it can be switched off', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'shelfworn-online-'))
+  after(() => rm(dir, { recursive: true, force: true }))
+  const put = async (/** @type {string} */ name, /** @type {Buffer} */ body) => {
+    await mkdir(dirname(join(dir, name)), { recursive: true })
+    await writeFile(join(dir, name), body)
+  }
+  for (const [i, seconds] of LENGTHS.entries()) {
+    await put(`music/Ana/Hours/Track 0${i + 1}.flac`, flacFile({}, { seconds }))
+    await put(`music/Beto/Mine/${i + 1}.flac`, flacFile({ title: `My ${i}`, artist: 'Beto', album: 'Mine', number: i + 1, year: 2001, picture: JPEG }, { seconds }))
+    await put(`music/Caro/Half/${i + 1}.flac`, flacFile({ ...(i ? { title: `Own ${i}` } : {}), artist: 'Caro', album: 'Half', number: i + 1 }, { seconds }))
+  }
+  const was = await stat(join(dir, 'music/Ana/Hours/Track 01.flac'))
+  const mb = pretend([edition('a'), edition('c', { title: 'Half', artist: 'Caro', year: '1970' }), edition('m', { title: 'Mine', artist: 'Beto' })])
+  let reachable = false
+  let pictures = 0
+  const out = {
+    ask: (/** @type {string} */ path) => (reachable ? mb.ask(path) : Promise.reject(new Away('no internet'))),
+    picture: async (/** @type {string[]} */ urls) => (pictures++, urls[0].includes('Half') ? null : JPEG)
+  }
+  const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const quick = { wait: () => wait(5) }
+  const library = await openLibrary({ data: join(dir, 'data') })
+  await library.setFolders([join(dir, 'music')])
+  while (library.status().phase !== 'ready') await wait(5)
+  const of = (/** @type {string} */ title, from = library) => {
+    const album = from.albums.find((a) => a.title === title)
+    assert.ok(album)
+    return { ...album, names: from.tracks(album.id).map((t) => t.title) }
+  }
+  const before = library.albums
+  const stop = library.complete(out, quick)
+  await wait(60)
+  assert.deepEqual(library.albums, before, 'without internet it is as it was')
+  reachable = true
+  while (library.status().asking || !of('Hours').hasCover) await wait(5)
+  assert.deepEqual([of('Hours').names, of('Hours').year, of('Hours').hasCover], [TITLES, 1981, true])
+  assert.deepEqual((await library.cover(of('Hours').id))?.bytes, JPEG)
+  assert.deepEqual([of('Half').names, of('Half').year, of('Half').hasCover], [['Dawn', 'Own 1', 'Own 2', 'Own 3'], 1970, false], 'its own names stay')
+  assert.deepEqual([of('Mine').names[0], of('Mine').year], ['My 0', 2001])
+  assert.ok(!mb.asked.some((q) => /Mine/.test(q)), 'a disc that lacks nothing is not asked about')
+  assert.deepEqual(library.albums.map((a) => a.id).sort(), before.map((a) => a.id).sort(), 'the ids are the same')
+  const asked = mb.asked.length
+  await wait(40)
+  assert.equal(mb.asked.length, asked, 'nothing is asked twice')
+  stop()
+
+  const again = await openLibrary({ data: join(dir, 'data') })
+  assert.deepEqual(of('Hours', again).names, TITLES, 'it is there the next time, with no internet')
+  const stopAgain = again.complete(out, quick)
+  await wait(40)
+  assert.equal(mb.asked.length, asked)
+  await again.setOnline(false)
+  assert.deepEqual([of('Hours', again).names[0], of('Hours', again).hasCover], ['Track 01', false])
+  await put('music/Dani/Hours/Track 1.flac', flacFile({}, { seconds: 90 }))
+  await again.refresh()
+  await wait(40)
+  assert.equal(mb.asked.length, asked, 'switched off, nothing leaves')
+  assert.equal((await openLibrary({ data: join(dir, 'data') })).status().online, false)
+  stopAgain()
+  assert.equal((await stat(join(dir, 'music/Ana/Hours/Track 01.flac'))).mtimeMs, was.mtimeMs)
+  assert.deepEqual(await readdir(join(dir, 'music/Ana/Hours')), ['Track 01.flac', 'Track 02.flac', 'Track 03.flac', 'Track 04.flac'])
+  assert.equal(pictures, 2)
+})

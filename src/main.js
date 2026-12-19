@@ -942,15 +942,18 @@ function bringClose(album, pose) {
   const c = { album, print: null, list: null, yaw: 0, pitch: 0, dyaw: 0, dpitch: 0, open: 0, opening: false, ...pose }
   state.chosen = c
   controls()
-  // Close up, the print deserves every pixel the cover has.
-  const print = paint(album, { least: LIST_PRINT, most: CLOSE_PRINT, label: 0 }).then(async ({ print }) => {
-    const finer = skinTexture(print, stage.anisotropy)
-    if (state.chosen === c) await send(finer)
-    if (state.chosen !== c) return finer.dispose()
-    c.print = finer
-    wake()
-  })
-  return Promise.all([print, printList(c)])
+  return Promise.all([printClose(c), printList(c)])
+}
+
+/** Close up, the print deserves every pixel the cover has. @param {Chosen} c */
+async function printClose(c) {
+  const { print } = await paint(c.album, { least: LIST_PRINT, most: CLOSE_PRINT, label: 0 })
+  const finer = skinTexture(print, stage.anisotropy)
+  if (state.chosen === c) await send(finer)
+  if (state.chosen !== c) return finer.dispose()
+  c.print?.dispose()
+  c.print = finer
+  wake()
 }
 
 async function printList(/** @type {Chosen} */ c) {
@@ -1525,8 +1528,8 @@ async function askPace() {
 }
 document.addEventListener('visibilitychange', wake)
 
-/** A disk went or came back: the open disc says what will not sound, and what was drawn without its cover is drawn again. */
-async function disksChanged() {
+/** Covers and names were found, or the disk with them is back: what was drawn without them is drawn again. */
+async function drawAgain() {
   const c = state.chosen
   if (c?.list) {
     const tracks = await answer(`/api/tracks/${c.album.id}`).catch(() => [])
@@ -1534,6 +1537,15 @@ async function disksChanged() {
       Object.assign(c.list, { tracks, wide: 0 })
       void fineList()
     }
+  }
+  for (const { id, hasCover } of /** @type {Album[]} */ (await answer('/api/albums').catch(() => []))) {
+    const album = albums.find((a) => a.id === id)
+    if (!album || album.hasCover === hasCover) continue
+    album.hasCover = hasCover
+    const skin = skins.get(id)?.skin
+    if (skin) skin.blind = true
+    dropNear((other) => other !== id)
+    if (c && c === state.chosen && c.album.id === id) void printClose(c)
   }
   if (folders.away.size) return
   for (const [id, entry] of skins) {
@@ -1557,7 +1569,7 @@ function tellFolders(all) {
   folders.away = new Set(gone)
   if (left) say(() => fill(words.folder_gone, { path: left }), 8000)
   else say(() => fill(words.folder_back, { path: String(back) }))
-  void disksChanged()
+  void drawAgain()
 }
 
 /** The music's folders may have changed since the last time, and an external disk comes and goes: they are looked at for as long as the page is there. */
@@ -1566,10 +1578,13 @@ async function watchLibrary() {
   forVersion(atFirst.version)
   $('to-music').hidden = false
   const fresh = /** @type {HTMLButtonElement} */ ($('fresh'))
+  let { art } = atFirst
   for (let now = atFirst; ; now = await libraryNow().catch(() => now)) {
     const changed = now.version !== atFirst.version
     const reading = now.phase === 'reading' && now.total > 60
     if (now.phase === 'ready') tellFolders(now.folders)
+    if (now.art !== art) void drawAgain()
+    art = now.art
     const was = fresh.hidden
     fresh.hidden = !(changed || reading) || (reading && state.chosen !== null)
     if (was && !fresh.hidden) hud.come(FIRST)

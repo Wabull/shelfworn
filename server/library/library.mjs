@@ -5,7 +5,9 @@ import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, normalize } from 'node:path'
 import { imageType } from '../images.mjs'
 import { parseCue, textOf } from './cue.mjs'
+import { completed, identify, lacks, wants } from './identify.mjs'
 import { buildModel, pathKey } from './model.mjs'
+import { Away } from './online.mjs'
 import { PLAYS } from './same.mjs'
 import { findFolders, isThere, scanFolder } from './scan.mjs'
 import { readPicture, readTags } from './tags.mjs'
@@ -15,15 +17,21 @@ import { readPicture, readTags } from './tags.mjs'
  * @typedef {{ id: string, title: string, artist: string, year: number | null, tracks: number, hasCover: boolean }} Album
  * @typedef {'cloud_only' | 'away' | 'format' | 'empty_file' | 'unreadable' | null} Trouble why a track cannot sound
  * @typedef {{ id: string, title: string, seconds: number, codec: string, trouble: Trouble, from?: number, to?: number }} Track
- * @typedef {{ phase: 'new' | 'looking' | 'reading' | 'ready', files: number, read: number, total: number, discs: number, version: number,
+ * @typedef {{ phase: 'new' | 'looking' | 'reading' | 'ready', files: number, read: number, total: number, discs: number, version: number, art: number, online: boolean, asking: number,
  *   folders: { path: string, trouble: 'away' | 'closed' | 'empty' | null, closed: number }[] }} Status
- *   `new`: no folders chosen yet; `files`: found so far; `read` of `total`: how many were opened for their names; `version` changes with the discs
+ *   `new`: no folders chosen yet; `files`: found so far; `read` of `total`: how many were opened for their names; `version` changes with the discs;
+ *   `art`: changes when a cover or a track's name is found; `online`: whether they may be looked for; `asking`: how many discs are still to be asked about
+ * @typedef {{ asked: number, about: string, found: import('./identify.mjs').Found | null, cover: boolean }} Answer about one disc: when, what was known of it then, and whether its cover was saved
  */
 
 const READER = 2 // what the reader finds in a file; another number reads all again
 const AT_ONCE = 6 // files read at the same time
 /** @type {Record<string, string>} */
 const TYPES = { FLAC: 'audio/flac', MP3: 'audio/mpeg', AAC: 'audio/mp4', ALAC: 'audio/mp4', Vorbis: 'audio/ogg', Opus: 'audio/ogg', WAV: 'audio/wav', AIFF: 'audio/aiff' }
+
+const AGAIN = 30 * 86400000 // what was not found is asked about again after a month
+const REST = 30000 // the first wait when nobody answers; each one after it is twice as long
+const LONGEST = 30 * 60000
 
 export const dataFolder = (env = process.env) => env.SHELFWORN_DATA || join(env.LOCALAPPDATA || env.HOME || '.', 'Shelfworn')
 
@@ -58,15 +66,19 @@ export function cleanFolders(said) {
  *   `before`: an index of B-Side's, whose folders are taken when none were ever chosen
  */
 export async function openLibrary({ data = dataFolder(), before, scan = scanFolder, find = findFolders, read = readTags } = {}) {
-  const [SETTINGS, INDEX] = [join(data, 'settings.json'), join(data, 'library.json')]
+  const [SETTINGS, INDEX, FOUND, COVERS] = ['settings.json', 'library.json', 'found.json', 'covers'].map((name) => join(data, name))
   await mkdir(data, { recursive: true })
   const settings = await loadOr(SETTINGS)
   let folders = cleanFolders(settings?.folders)
+  let online = settings?.online !== false
+  const keepSettings = () => save(SETTINGS, { folders, online })
   if (!settings && before) {
     folders = cleanFolders((await loadOr(before))?.folders?.map?.((/** @type {any} */ f) => f?.path ?? f))
-    if (folders.length) await save(SETTINGS, { folders })
+    if (folders.length) await keepSettings()
   }
   const kept = await loadOr(INDEX)
+  /** What the internet said, by disc. @type {Map<string, Answer>} */
+  const answers = new Map(Object.entries((await loadOr(FOUND))?.discs ?? {}))
   const wanted = () => new Set(folders.map(pathKey))
   /** @type {FileRecord[]} */
   let files = kept?.reader === READER && Array.isArray(kept.files) ? kept.files.filter((/** @type {FileRecord} */ f) => wanted().has(pathKey(f.root))) : []
@@ -77,6 +89,8 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
   const count = { files: 0, read: 0, total: 0 }
   let turn = 0
   let version = 0
+  let art = 0
+  let asking = 0
 
   /** @type {Album[]} */
   let albums = []
@@ -85,12 +99,18 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
   /** @type {Map<string, import('./model.mjs').Track>} */
   let tracks = new Map()
   let seen = ''
+  /** The discs as their own files say they are. @type {Map<string, import('./model.mjs').Disc>} */
+  const own = new Map()
   function build() {
-    const all = buildModel(files)
+    const all = buildModel(files).map((d) => {
+      own.set(d.id, d)
+      return completed(d, online ? answers.get(d.id)?.found : null)
+    })
     discs = new Map(all.map((d) => [d.id, d]))
+    for (const id of own.keys()) if (!discs.has(id)) own.delete(id)
     tracks = new Map(all.flatMap((d) => d.tracks.map((t) => /** @type {const} */ ([t.id, t]))))
-    albums = all.map((d) => ({ id: d.id, title: d.title, artist: d.artist, year: d.year, tracks: d.tracks.length, hasCover: d.cover !== null }))
-    const now = JSON.stringify(albums)
+    albums = all.map((d) => ({ id: d.id, title: d.title, artist: d.artist, year: d.year, tracks: d.tracks.length, hasCover: d.cover !== null || Boolean(online && answers.get(d.id)?.cover) }))
+    const now = JSON.stringify(albums.map((a) => ({ ...a, hasCover: true }))) // a cover that arrives is shown without starting again
     if (now !== seen) version++
     seen = now
   }
@@ -214,6 +234,75 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
     }
   }
 
+  /** What a disc is asked about by: when it changes, the answer is another. @param {import('./model.mjs').Disc} d */
+  const aboutOf = (d) => `${d.artist}|${d.title}|${d.tracks.map((t) => Math.round(t.seconds)).join(' ')}|${Object.values(lacks(d)).map(Number).join('')}`
+  /** The discs to ask about, those without names first. */
+  function toAsk() {
+    const now = Date.now()
+    const some = [...own.values()].filter((d) => {
+      const was = answers.get(d.id)
+      if (!wants(d) || d.tracks.some((t) => t.file.unread)) return false
+      return !was || was.about !== aboutOf(d) || (now - was.asked > AGAIN && (!was.found || (!was.cover && lacks(d).cover)))
+    })
+    return some.sort((a, b) => Number(lacks(b).names) - Number(lacks(a).names))
+  }
+
+  /**
+   * Looks for what the files do not say, one disc after another, for as long as the program is open.
+   * @param {ReturnType<typeof import('./online.mjs').createOnline>} out @param {{ wait?: (ms: number) => Promise<void> }} [how] @returns {() => void} to stop
+   */
+  function complete(out, { wait = (ms) => new Promise((resolve) => void setTimeout(resolve, ms).unref()) } = {}) {
+    let on = true
+    void (async () => {
+      let rest = REST
+      while (on) {
+        const list = online && phase === 'ready' ? toAsk() : []
+        asking = list.length
+        if (!list.length) {
+          await wait(3000)
+          continue
+        }
+        let built = performance.now()
+        let news = false
+        const show = async () => {
+          if (news) {
+            build()
+            art++
+          }
+          news = false
+          built = performance.now()
+          await save(FOUND, { discs: Object.fromEntries(answers) })
+        }
+        for (const disc of list) {
+          if (!on || !online || phase !== 'ready') break
+          try {
+            const was = answers.get(disc.id)
+            const found = await identify(disc, out.ask)
+            const bytes = found && lacks(disc).cover ? await out.picture(found.art) : null
+            if (bytes) {
+              await mkdir(COVERS, { recursive: true })
+              await writeFile(join(COVERS, disc.id), bytes)
+            }
+            answers.set(disc.id, { asked: Date.now(), about: aboutOf(disc), found, cover: Boolean(bytes) || Boolean(was?.cover && found && found.group === was.found?.group) })
+            news ||= Boolean(found)
+            rest = REST
+          } catch (error) {
+            if (!(error instanceof Away)) console.error(error)
+            // Without internet the collection is the same as ever; it is tried again later.
+            await show()
+            await wait(rest)
+            rest = Math.min(LONGEST, rest * 2)
+            break
+          }
+          asking--
+          if (performance.now() - built > 3000) await show()
+        }
+        await show()
+      }
+    })().catch(console.error)
+    return () => void (on = false)
+  }
+
   return {
     get albums() {
       return albums
@@ -221,6 +310,11 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
     /** The cover's bytes, or null when there is none on this PC. @param {string} id */
     async cover(id) {
       const from = discs.get(id)?.cover
+      if (!from && online && answers.get(id)?.cover) {
+        const bytes = await readFile(join(COVERS, id)).catch(() => null)
+        const type = bytes && imageType(bytes)
+        return type ? { bytes, type } : null
+      }
       if (!from || (await place(from.file)).missing) return null
       const bytes = from.picture ? await readPicture(from.file.path, from.picture) : await readFile(from.file.path)
       const type = bytes && imageType(bytes)
@@ -236,11 +330,20 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
       return { path: track.file.path, size, type: TYPES[track.codec] ?? 'application/octet-stream', missing: missing ?? (PLAYS.has(track.codec) ? null : 'format') }
     },
     /** @returns {Status} */
-    status: () => ({ phase, ...count, discs: albums.length, version, folders: folders.map((path) => ({ path, trouble: null, closed: 0, ...troubles.get(path) })) }),
+    status: () => ({ phase, ...count, discs: albums.length, version, art, online, asking: online ? asking : 0, folders: folders.map((path) => ({ path, trouble: null, closed: 0, ...troubles.get(path) })) }),
     /** Where there may be music, to choose from. */
     find: () => find(),
     refresh,
     look,
+    complete,
+    /** Whether what is missing may be looked for on the internet. Off, what was found is not used either. @param {boolean} on */
+    async setOnline(on) {
+      if (on === online) return
+      online = on
+      await keepSettings()
+      build()
+      art++
+    },
     /** Keeps looking, for as long as the program is open. @param {number} [every] milliseconds @returns {() => void} to stop */
     watch(every = 3000) {
       let on = true
@@ -255,7 +358,7 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
     /** @param {unknown} said */
     async setFolders(said) {
       folders = cleanFolders(said)
-      await save(SETTINGS, { folders })
+      await keepSettings()
       const keeps = wanted()
       files = files.filter((f) => keeps.has(pathKey(f.root)))
       troubles = new Map()

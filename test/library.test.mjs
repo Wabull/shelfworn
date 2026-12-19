@@ -266,7 +266,7 @@ test('empty folders, broken indexes, and folders taken from B-Side', async () =>
   const heir = await openLibrary({ data: join(dir, 'data2'), before: join(dir, 'bside.json') })
   await heir.refresh()
   assert.equal(heir.albums.length, 1)
-  assert.deepEqual(JSON.parse(await readFile(join(dir, 'data2/settings.json'), 'utf8')), { folders: [join(dir, 'music')] })
+  assert.deepEqual(JSON.parse(await readFile(join(dir, 'data2/settings.json'), 'utf8')), { folders: [join(dir, 'music')], online: true })
   assert.equal((await openLibrary({ data: join(dir, 'bad') })).status().phase, 'new')
   assert.deepEqual(cleanFolders(['D:\\Music\\', 'd:\\music', 'D:\\Music\\Jazz', 'E:\\', 'relative', 7, '\\\\nas\\share\\x']), ['d:\\music', 'E:\\', '\\\\nas\\share\\x'])
 })
