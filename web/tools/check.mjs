@@ -156,13 +156,16 @@ const VISITS = {
       await v.wait(held) // as long as a hand takes: what moves while it is pressed has moved
       await page.mouse.up()
     }
-    const words = () => page.evaluate(() => [...document.querySelectorAll('#tabs [data-tab]')].map((b) => {
+    /** Each word of a row, and where the box is from its first letter, in letters' heights. @param {string} row */
+    const words = (row = '#tabs [data-tab]') => page.evaluate((row) => [...document.querySelectorAll(row)].filter((b) => b.clientWidth).map((b) => {
       const range = document.createRange()
       range.selectNodeContents(b)
-      const [word, box, mark] = [range.getBoundingClientRect(), b.getBoundingClientRect(), getComputedStyle(b, '::before')]
-      const marked = b.matches('[aria-current]') ? box.left + Number.parseFloat(mark.left) + Number.parseFloat(mark.marginLeft) + Number.parseFloat(mark.width) / 2 : null
+      const [word, box, mark, size] = [range.getBoundingClientRect(), b.getBoundingClientRect(), getComputedStyle(b, '::before'), Number.parseFloat(getComputedStyle(b).fontSize)]
+      const px = (/** @type {string} */ v) => Number.parseFloat(v)
+      const hangs = /** @type {Element} */ (getComputedStyle(b).position === 'static' ? /** @type {HTMLElement} */ (b).offsetParent : b).getBoundingClientRect()
+      const marked = b.matches('[aria-current], [aria-pressed=true]') ? [hangs.left + px(mark.left) + px(mark.marginLeft) - word.left, hangs.top + px(mark.top) + px(mark.marginTop) - word.top, px(mark.width), px(mark.height)].map((v) => v / size) : null
       return { tab: String(/** @type {HTMLElement} */ (b).dataset.tab), left: word.left, right: word.right, bottom: word.bottom, middle: (word.left + word.right) / 2, high: (word.top + word.bottom) / 2, from: box.left, to: box.right, marked }
-    }))
+    }), row)
     /** @type {string[]} */
     const wrong = []
     // The window of a television, as a browser sees it at each scale.
@@ -170,7 +173,15 @@ const VISITS = {
       await page.setViewport({ width: Math.round(3607 / scale), height: Math.round(1933 / scale), deviceScaleFactor: scale })
       const here = `${scale * 100}% ${language}`
       if ((await page.evaluate('document.documentElement.lang')) !== language) await page.click('#other')
-      for (const { tab } of await words()) {
+      await page.click('[data-tab=collection]')
+      await cds(v, '!state.chosen && !state.then')
+      const [below] = (await words('#views button')).flatMap((w) => (w.marked ? [w.marked] : []))
+      const icon = await page.evaluate(() => {
+        const r = /** @type {Element} */ (document.querySelector('#more svg')).getBoundingClientRect()
+        return (r.top + r.bottom) / 2
+      })
+      for (const { tab, high } of await words()) {
+        if (Math.abs(high - icon) > 1) wrong.push(`${here}, ${tab}: ${(high - icon).toFixed(1)} px under the line of the menu's icon`)
         const word = (await words()).find((w) => w.tab === tab)
         assert.ok(word)
         for (const [name, x, y] of /** @type {const} */ ([['its left edge', word.from + 2, word.high], ['its right edge', word.to - 2, word.high], ['the top of the window', word.middle, 1], ['just under it', word.middle, word.bottom + 13], ['its middle', word.middle, word.high]])) {
@@ -183,7 +194,7 @@ const VISITS = {
         await v.wait(60)
         const now = (await words()).filter((w) => w.marked !== null)
         if (now.length !== 1 || now[0].tab !== tab) wrong.push(`${here}, ${tab}: the mark is on ${now.map((w) => w.tab)}`)
-        else if (Math.abs(Number(now[0].marked) - now[0].middle) > 1) wrong.push(`${here}, ${tab}: the mark is ${Math.round(now[0].middle - Number(now[0].marked))} px left of its middle`)
+        else if (now[0].marked?.some((v, i) => Math.abs(v - below[i]) > 0.03)) wrong.push(`${here}, ${tab}: the mark is at ${now[0].marked.map((v) => v.toFixed(2))} of its first letter, and below at ${below.map((v) => v.toFixed(2))}`)
       }
     }
     const [, support, download] = await words()
@@ -193,7 +204,7 @@ const VISITS = {
     await press(download.middle, download.high, 10)
     await cds(v, `state.chosen?.album.id === 'download'`, 4000).catch(async () => wrong.push(`Support and at once Download: ${await open()} is open`))
     assert.deepEqual(wrong, [])
-    return 'at 100, 150 and 200%, in both languages, what is pressed is what opens, and the mark is over its word'
+    return 'at 100, 150 and 200%, in both languages, what is pressed is what opens, and the mark is on its first letter as in the row below'
   }],
   'nothing but the pile, until its moment': [{ screen: 'desk' }, async (v) => {
     const { page } = v
