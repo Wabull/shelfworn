@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
-import { ALL } from '../src/layouts.js'
 import { isDrawn } from '../web/app/drawings.js'
 import { ACTIONS, createFeedback, createSteps } from '../web/app/feedback.js'
 import { standing } from '../web/app/frame.js'
@@ -56,7 +55,7 @@ test('the goal of now is the first that is not done, and everything named in sup
 })
 
 test('every way of laying them out says how wide a window it needs', () => {
-  for (const { id } of [...ALL, ...VIEWS]) assert.ok(NEEDS[id] > 0, id)
+  for (const { id } of VIEWS) assert.ok(NEEDS[id] > 0, id)
 })
 
 test('on a telephone the case goes up with the words, and its lid still reaches the bottom', () => {

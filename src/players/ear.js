@@ -1,33 +1,55 @@
 // Listens to what sounds without touching it: a branch off the sound that ends here.
+import { delays, SILENT } from './bank.js'
 
-/** @typedef {import('../serpent.js').Heard} Heard */
+const SEEN = 0.018 // seconds a picture takes from being asked for to being seen
 
-/** @param {AudioContext} context @param {AudioNode} node what to listen to */
-export function createEar(context, node) {
-  const analyser = new AnalyserNode(context, { fftSize: 2048, smoothingTimeConstant: 0 })
-  node.connect(analyser)
-  const notes = new Float32Array(analyser.frequencyBinCount)
-  const wave = new Float32Array(analyser.fftSize)
-  const each = context.sampleRate / analyser.fftSize
-  const [from, to] = [Math.max(1, Math.round(30 / each)), Math.round(140 / each)]
-  /** What was heard and is still on its way to the speakers. @type {(Heard & { at: number })[]} */
-  const coming = []
+/** Keeps what was heard until it is time for it. @param {number} n bands */
+export function createWait(n) {
+  const late = delays(n)
+  /** @type {{ at: number, notes: Float32Array }[]} */
+  const kept = []
+  const out = new Float32Array(n).fill(SILENT)
   return {
-    /** What sounds now, for whoever is in front of the speakers. @returns {Heard} */
-    hear() {
-      analyser.getFloatFrequencyData(notes)
-      analyser.getFloatTimeDomainData(wave)
-      let low = 0
-      for (let i = from; i <= to; i++) low += 10 ** (notes[i] / 10)
-      let all = 0
-      for (const v of wave) all += v * v
-      const now = context.currentTime
-      coming.push({ at: now + (context.outputLatency || 0), bass: Math.sqrt(low) * 2.2, energy: Math.sqrt(all / wave.length) * 3.6 })
-      while (coming.length > 1 && coming[1].at <= now) coming.shift()
-      return coming[0]
+    /** @param {number} at the moment its last sample has @param {Float32Array} notes */
+    put(at, notes) {
+      kept.push({ at, notes })
+      while (kept.length > 2 && kept[0].at < at - 2) kept.shift()
     },
+    /** What each band was at a moment, in decibels: the low ones are told later than they sound, so they are looked for later. @param {number} at */
+    tell(at) {
+      for (let i = 0, k = kept.length - 1; i < n; i++) {
+        k = kept.length - 1
+        while (k > 0 && kept[k].at > at + late[i]) k--
+        if (k >= 0) out[i] = kept[k].at > at + late[i] ? SILENT : kept[k].notes[i]
+      }
+      return out
+    }
+  }
+}
+
+/** @param {AudioContext} context @param {AudioNode} node what to listen to @param {number} n bands */
+export function createEar(context, node, n) {
+  const wait = createWait(n)
+  /** @type {AudioWorkletNode | null} */
+  let tap = null
+  let stopped = false
+  context.audioWorklet.addModule('/src/players/listen.js').then(() => {
+    if (stopped) return
+    tap = new AudioWorkletNode(context, 'listen', { processorOptions: { n } })
+    tap.port.onmessage = ({ data }) => wait.put(data.at, data.notes)
+    node.connect(tap)
+  }, (error) => stopped || console.error(error)) // without it the discs rest, and the music goes on
+  return {
+    n,
+    /** Whether the output it listened to is gone: music of another rate needs another. */
+    over: () => context.state === 'closed',
+    /** What sounds now for whoever is in front of the speakers: the sound is on its way to them for a while. */
+    hear: () => wait.tell(context.currentTime - (context.outputLatency || 0) + SEEN),
     stop() {
-      node.disconnect(analyser)
+      stopped = true
+      if (!tap) return
+      node.disconnect(tap)
+      tap.port.postMessage('stop')
     }
   }
 }

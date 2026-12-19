@@ -2,4 +2,6 @@
 declare class AudioWorkletProcessor {
   readonly port: MessagePort
 }
-declare function registerProcessor(name: string, processor: typeof AudioWorkletProcessor): void
+declare const sampleRate: number
+declare const currentTime: number
+declare function registerProcessor(name: string, processor: new (options: any) => AudioWorkletProcessor): void

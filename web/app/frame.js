@@ -40,7 +40,7 @@ const lying = (w, h) => ({ x: 0, y: -FILLS.down, z: Math.min(FILLS.across * w, F
 export function frameFor(cds) {
   const { state } = cds
   framing.needs = () => {
-    if (state.chosen) return null
+    if (state.chosen || cds.serpent.here()) return null
     const mix = cds.mixAt(Math.round(state.goal))
     return Object.entries(mix).reduce((sum, [view, part]) => sum + /** @type {number} */ (part) * NEEDS[view], 0)
   }

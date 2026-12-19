@@ -69,9 +69,10 @@ const addresses = {
     b.onLoad({ filter: /\.(js|css)$/ }, async ({ path }) => (path.includes('node_modules') ? undefined : { contents: readdress(await readFile(path, 'utf8')), loader: path.endsWith('.css') ? 'css' : 'js' }))
   }
 }
-const [painter] = (await build({ ...shared, entryPoints: [join(ROOT, 'src/painter.js')], write: false, plugins: [addresses] })).outputFiles
+const [painter, listen] = await Promise.all(['src/painter.js', 'src/players/listen.js'].map(async (file) => (await build({ ...shared, entryPoints: [join(ROOT, file)], write: false, plugins: [addresses] })).outputFiles[0]))
 for (const [path, bytes] of /** @type {[string, Uint8Array][]} */ ([
   ['/src/painter.js', painter.contents],
+  ['/src/players/listen.js', listen.contents],
   ['/models/case.glb', await readFile(join(ROOT, 'public/models/case.glb'))],
   ['/static/share.jpg', await readFile(join(WEB, 'static/share.jpg'))],
   ['/static/icon-180.png', await readFile(join(WEB, 'static/icon-180.png'))],

@@ -137,7 +137,7 @@ export function directPlayer({ changed, trouble }, { far = false }) {
     async seek(at) {
       if (tape) void run(tape.albumId, tape.tracks, current(tape).index, at, tape.paused)
     },
-    ear: () => out && createEar(out.context, out.gain),
+    ear: (n) => out && createEar(out.context, out.gain, n),
     output: () => out
   }
 }

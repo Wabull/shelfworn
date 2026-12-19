@@ -1,16 +1,12 @@
 // Where each case goes in any of the views, and on the way from one to another. Pure: no WebGL here,
 // so node --test can check it.
 import { Quaternion, Vector3 } from 'three'
-import { serpent } from './serpent.js'
 import { VIEWS } from './views/index.js'
 import { DEG, easeOut, ENTER } from './views/pose.js'
 
 /** @typedef {import('./views/pose.js').View} View */
 /** @typedef {import('./views/pose.js').Pose} Pose */
 /** @typedef {import('./views/pose.js').Which} Which */
-
-/** The ones that can be in the picture: those of the selector, and Serpent. */
-export const ALL = [...VIEWS, serpent]
 
 /** The lens for one case close up. */
 export const CLOSE_UP = 42.7
@@ -42,10 +38,10 @@ export const lensFor = (fov, aspect, needs) => (aspect < needs ? (2 / DEG) * Mat
 /** How much of each view there is in the picture: one of them 1 at rest, shared while it changes. By the views' ids. @typedef {Record<string, number>} Mix */
 
 /** @param {string} [id] @returns {Mix} */
-export const only = (id) => Object.fromEntries(ALL.map((v) => [v.id, v.id === id ? 1 : 0]))
+export const only = (id) => Object.fromEntries(VIEWS.map((v) => [v.id, v.id === id ? 1 : 0]))
 
 /** How much of the picture has something, given how much each view has of it. @param {Mix} mix @param {(view: View) => number} much */
-export const share = (mix, much) => ALL.reduce((sum, v) => sum + mix[v.id] * much(v), 0)
+export const share = (mix, much) => VIEWS.reduce((sum, v) => sum + mix[v.id] * much(v), 0)
 
 /** The lens on the way between views. @param {Mix} mix */
 export const lensAt = (mix) => (2 / DEG) * Math.atan(Math.exp(share(mix, (v) => Math.log(halfTan(v.fov)))))
@@ -60,7 +56,7 @@ export function poseBetween(mix, o, t, fov, which) {
   const position = new Vector3(0, 0, -standBack(fov))
   const sum = { x: 0, y: 0, z: 0, w: 0 }
   let shared = 1
-  for (const view of ALL) {
+  for (const view of VIEWS) {
     const part = mix[view.id]
     if (part === 0) continue
     // Out of the picture it waits just outside, so it comes back from near.
