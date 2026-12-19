@@ -71,8 +71,12 @@ addEventListener('keyup', () => (hand.repeats = false), true)
 
 // --- The app, loaded in the dark --------------------------------------------------------------------
 
+/** What the recordings are decoded for, and sounded at. */
+const RATE = 48000
 /** Stopped with its first five cases in a pile. */
 const app = (async () => {
+  // Now, and once for the signature and for what is done: decoding them stops the picture, and later there is one moving.
+  const sounds = loadSounds(/** @type {any} */ (new OfflineAudioContext(1, 1, RATE)))
   await import('../../src/main.js')
   const { cds } = /** @type {any} */ (window)
   cds.freeze(true)
@@ -113,10 +117,11 @@ const app = (async () => {
     cds.still({ view: 'pile', since: 60 })
   }
   addEventListener('click', (e) => e.target instanceof Element && e.target.closest('button, a.main') && !hand.repeats && did('button'), true)
+  const files = /** @type {Record<string, { data: Float32Array<ArrayBuffer>, start: number, gain: number }>} */ (await sounds)
   return {
-    cds, pages,
-    hear: async (/** @type {AudioContext} */ context) => {
-      const play = playIn(context, /** @type {any} */ (await loadSounds(context)), cds.now, cds.sound)
+    cds, pages, sounds: files,
+    hear: (/** @type {AudioContext} */ context) => {
+      const play = playIn(context, /** @type {any} */ (files), cds.now, cds.sound)
       return (did = createFeedback({ play, vibrate: phone && navigator.vibrate ? (ms) => navigator.vibrate(ms) : null, still: () => still.matches }))
     }
   }
@@ -163,19 +168,20 @@ $('other').addEventListener('click', () => {
 // --- Coming in --------------------------------------------------------------------------------------
 
 $('enter').addEventListener('click', async () => {
-  const context = new AudioContext()
+  const context = new AudioContext({ sampleRate: RATE })
   void context.resume() // the tap is what lets it
   $('enter').classList.add('gone')
   $('enter').setAttribute('tabindex', '-1')
-  const { cds, pages, hear } = await app
+  const { cds, pages, sounds, hear } = await app
   const host = document.createElement('div')
   $('signature').append(host)
-  const intro = createIntro(host, { version: 'stack', theme: 'dark', sound: true, audioContext: context })
+  const intro = createIntro(host, { version: 'stack', theme: 'dark', sound: true, audioContext: context, sounds: Object.fromEntries(Object.entries(sounds).map(([name, { data, start, gain }]) => [name, { src: data, start, gain }])) })
   await enterBy({ intro, host, cds, still: still.matches, pieces: /** @type {any} */ ($('pieces')), piles: () => pileOf(cds), first: query.get('view') ?? FIRST })
   for (const id of ['enter', 'signature', 'pieces']) $(id).remove()
   $('stage').focus({ preventScroll: true })
   // With no pieces to see falling, the door still makes the sound it promised.
-  void hear(context).then((did) => still.matches && did('take'))
+  const did = hear(context)
+  if (still.matches) did('take')
   cds.hud.come(NEW)
   const asked = location.hash.slice(1)
   history.replaceState(null, '', location.pathname + location.search)
