@@ -12,6 +12,9 @@ import { bringHere } from './https.mjs'
 
 export const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 
+/** Refuses every address but this PC's. @param {string} [rule] for a name that has to lead here */
+export const onlyHere = (rule) => `--host-resolver-rules=${rule ? `${rule}, ` : ''}MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`
+
 /** What asks Chrome for the fast card. */
 export const FAST_CARD = ['--use-angle=d3d11', '--force_high_performance_gpu', '--enable-gpu', '--ignore-gpu-blocklist']
 
@@ -70,7 +73,7 @@ export async function openPage({ width, height, gpu, query = '', ask = silentDj,
     headless: true,
     userDataDir: profile,
     defaultViewport: { width, height, deviceScaleFactor: scale, isMobile: Boolean(outside), hasTouch: Boolean(outside) },
-    args: [...more, ...(way ? [`--host-resolver-rules=MAP ${outside} 127.0.0.1:${way.port}`, `--ignore-certificate-errors-spki-list=${way.key}`] : []), '--lang=en-US', '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(gpu ? FAST_CARD.map((a) => (gpu === 'integrated' ? a.replace('high_performance', 'low_power') : a)) : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'])]
+    args: [...more, onlyHere(way ? `MAP ${outside} 127.0.0.1:${way.port}` : ''), ...(way ? [`--ignore-certificate-errors-spki-list=${way.key}`] : []), '--lang=en-US', '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(gpu ? FAST_CARD.map((a) => (gpu === 'integrated' ? a.replace('high_performance', 'low_power') : a)) : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'])]
   })
   const page = await browser.newPage()
   if (hz) await page.evaluateOnNewDocument(atPaceOf, hz)

@@ -79,7 +79,7 @@ const COVERS = {
 
 const wanted = process.argv.slice(2)
 await mkdir(OUT, { recursive: true })
-const browser = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--disable-gpu', '--hide-scrollbars'] })
+const browser = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--disable-gpu', '--hide-scrollbars', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] })
 try {
   await Promise.all(Object.entries(COVERS).filter(([id]) => !wanted.length || wanted.includes(id)).map(async ([id, draw]) => {
     const page = await browser.newPage()
