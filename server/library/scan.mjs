@@ -43,7 +43,7 @@ export function powershell(script, { input = '', ms = 60000, sta = false } = {})
 /** Windows' own marks on some files, without opening them: null where it does not say. @param {string[]} paths @returns {Promise<(number | null)[]>} */
 async function marksOf(paths) {
   if (process.platform !== 'win32') return paths.map(() => 0)
-  const { text } = await powershell('while ($null -ne ($p = [Console]::In.ReadLine())) { try { [int][IO.File]::GetAttributes($p) } catch { "x" } }', { input: paths.join('\n') + '\n', ms: 30000 + paths.length * 20 })
+  const { text } = await powershell('while ($null -ne ($p = [Console]::In.ReadLine())) { try { [int][IO.File]::GetAttributes($p) } catch { "x" } }', { input: paths.join('\n') + '\n', ms: 120000 + paths.length * 20 })
   const lines = text.split(/\r?\n/)
   return paths.map((_, i) => (/^\d+$/.test(lines[i] ?? '') ? Number(lines[i]) : null))
 }

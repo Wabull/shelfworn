@@ -29,7 +29,8 @@ win:
   target: [{ target: nsis, arch: [x64] }]
   icon: desktop/icon.ico
 nsis:
-  artifactName: Shelfworn-Setup-${version}.exe
+  # Without the version: the address of the last one, releases/latest/download/Shelfworn-Setup.exe, is always the same.
+  artifactName: Shelfworn-Setup.exe
   oneClick: true
   perMachine: false
   createDesktopShortcut: always

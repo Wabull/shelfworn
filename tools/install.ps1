@@ -1,7 +1,7 @@
 # What somebody does with the installer, from the first time to the last: installs it, opens it, puts
 # a newer one over it, and takes it away keeping what it knows, and then for good.
 #
-#   powershell -File tools/install.ps1 dist\Shelfworn-Setup-0.1.0.exe
+#   powershell -File tools/install.ps1 dist\Shelfworn-Setup.exe
 #
 # It is for a Windows where Shelfworn never was, like the one GitHub lends: it says no to any other.
 param([Parameter(Mandatory)] [string] $Installer)

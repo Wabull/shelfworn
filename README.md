@@ -8,7 +8,7 @@ Shelfworn shows the music on your PC as CDs in 3D. Browse them, pick one, turn t
 
 You need Windows 10 or 11, 64 bits. Nothing else: no account, no administrator.
 
-1. Download `Shelfworn-Setup-….exe` from the [releases page](https://github.com/icacerescai/shelfworn/releases).
+1. Download [`Shelfworn-Setup.exe`](https://github.com/icacerescai/shelfworn/releases/latest/download/Shelfworn-Setup.exe).
 2. Open it. Shelfworn is not signed, which costs money every year, so Windows says **“Windows protected your PC”**. Choose **More info**, and then **Run anyway**.
 3. It installs by itself, leaves an icon on the desktop and in the Start menu, and opens.
 4. It shows the folders where it found music. Tick yours, or choose another one. An external disk or a network folder works too.
@@ -79,7 +79,7 @@ It needs Node 24, and Chrome or Edge.
 npm install
 npm start          # the server and a window of the browser
 npm run app        # the program, as it is installed
-npm run installer  # dist/Shelfworn-Setup-….exe
+npm run installer  # dist/Shelfworn-Setup.exe
 ```
 
 `npm run shortcut` makes a shortcut in this folder that does what `npm start` does. With `?n=20` in the address, twenty discs by different artists. The sound can come out of AIMP, through [B-Side](https://github.com/icacerescai/b-side), with `{ "output": "aimp" }` in a `config.json` in this folder.
