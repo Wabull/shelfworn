@@ -49,6 +49,8 @@ const soon = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms))
 test('taking a case, opening it, closing it and coming to another are heard; a picture with nothing new is not', async () => {
   const { heard, touches, see } = app()
   see()
+  touches.prepare()
+  await soon()
   touches.wake()
   await soon()
   see({ id: 'a' })
@@ -62,6 +64,8 @@ test('taking a case, opening it, closing it and coming to another are heard; a p
 
 test('quieter still while a disc sounds, and none when it is muted or turned off', async () => {
   const { heard, sound, now, touches, turn } = app()
+  touches.prepare()
+  await soon()
   touches.wake()
   await soon()
   touches.did('open')
@@ -78,9 +82,16 @@ test('quieter still while a disc sounds, and none when it is muted or turned off
   assert.equal(levelUnder({ level: 0, muted: false }, false), 0)
 })
 
+test('until something is touched the audio sleeps, and bringing it sounds nothing', async () => {
+  const { heard, context, touches } = app()
+  touches.prepare()
+  await soon()
+  assert.deepEqual([context.state, heard.length], ['suspended', 0])
+})
+
 test('asleep, it wakes for the next touch, and what would be heard late is not heard', async () => {
   const quick = app({ state: 'suspended', wakes: 20 })
-  quick.touches.wake()
+  quick.touches.prepare()
   await soon()
   quick.touches.did('open')
   await soon()
@@ -89,7 +100,7 @@ test('asleep, it wakes for the next touch, and what would be heard late is not h
   assert.equal(quick.context.state, 'suspended', 'nobody touches anything: it goes back to sleep')
 
   const slow = app({ state: 'suspended', wakes: 180 })
-  slow.touches.wake()
+  slow.touches.prepare()
   await soon()
   slow.touches.did('open')
   await soon()

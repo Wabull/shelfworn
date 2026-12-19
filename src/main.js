@@ -1052,7 +1052,7 @@ addEventListener('keyup', () => {
 function turnTouches() {
   const on = remember('touches') === 'off'
   remember('touches', on ? 'on' : 'off')
-  if (on) touches.did('button')
+  if (on) void bringTouches()
   return on
 }
 
@@ -1572,6 +1572,12 @@ async function askPace() {
   quality.screen(times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b)[6])
 }
 document.addEventListener('visibilitychange', wake)
+/** The sounds of the hand, once nothing moves. */
+async function bringTouches() {
+  do await new Promise((resolve) => setTimeout(resolve, 400))
+  while (running)
+  touches.prepare()
+}
 
 /** Covers and names were found, or the disk with them is back: what was drawn without them is drawn again. */
 async function drawAgain() {
@@ -1684,6 +1690,7 @@ wake()
 void signature?.over.then(() => {
   state.since = 0
   wake()
+  void bringTouches()
 })
 signature?.ready()
 // Another program can come and take what was free.

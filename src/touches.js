@@ -16,7 +16,7 @@ export const levelUnder = ({ level, muted }, playing) => (muted ? 0 : level * (p
  *   sound: { level: number, muted: boolean }, now: { playing: boolean }, on: () => boolean,
  *   open: () => Promise<{ context: AudioContext, files: Parameters<typeof playIn>[1] }>,
  *   vibrate?: ((ms: number) => unknown) | null, still?: () => boolean, rest?: number, clock?: () => number
- * }} app `open`: the audio and the recordings, asked for at the first touch; `rest`: milliseconds without one after which the audio sleeps
+ * }} app `open`: the audio and the recordings; `rest`: milliseconds without one after which the audio sleeps
  */
 export function createTouches({ sound, now, on, open, vibrate, still, rest = 15000, clock = () => performance.now() }) {
   /** @type {{ context: AudioContext, feel: ReturnType<typeof createFeedback> } | null} */
@@ -28,14 +28,19 @@ export function createTouches({ sound, now, on, open, vibrate, still, rest = 150
   /** @type {{ id: string | null, opened: boolean }} */
   const was = { id: null, opened: false }
 
-  /** Ready for what the hand is about to do: no browser gives audio before it touches something. */
-  function wake() {
+  /** Brings the audio and leaves it asleep. It stops the page for some 40 ms, so it is for when nothing moves. */
+  function prepare() {
     if (!on()) return
     opening ??= open().then(({ context, files }) => {
       const play = playIn(context, files, { playing: false }, { muted: false, get level() { return levelUnder(sound, now.playing) } })
       ears = { context, feel: createFeedback({ play, vibrate, still }) }
+      void context.suspend()
     }).catch((error) => console.warn('No sounds for what the hand does:', error))
-    if (ears && ears.context.state !== 'running') void ears.context.resume()
+  }
+  /** Ready for what the hand is about to do: no browser gives audio before it touches something. */
+  function wake() {
+    if (!on() || !ears) return
+    if (ears.context.state !== 'running') void ears.context.resume()
     clearTimeout(sleep)
     sleep = setTimeout(() => void ears?.context.suspend(), rest)
   }
@@ -52,7 +57,7 @@ export function createTouches({ sound, now, on, open, vibrate, still, rest = 150
   }
 
   return {
-    wake, did,
+    prepare, wake, did,
     /** Called before each picture: says what changed in it. @param {{ id: string | null, opened: boolean, goal: number, busy: boolean }} is */
     look({ id, opened, goal, busy }) {
       if (id !== was.id) {
