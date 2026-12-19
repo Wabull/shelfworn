@@ -8,7 +8,7 @@ import { openPage } from './browser.mjs'
 import { pretendCollection } from './pretend.mjs'
 
 const gpu = process.argv.includes('--gpu')
-const size = gpu ? { width: 1600, height: 900 } : { width: 960, height: 540, query: 'light&sharp=0.6' }
+const size = gpu ? { width: 1600, height: 900, query: 'auto' } : { width: 960, height: 540, query: 'light&sharp=0.6' }
 await mkdir('shots', { recursive: true })
 const up = () => document.getElementById('signature') !== null
 const usable = () => /** @type {any} */ (window).cds && !document.getElementById('signature')
