@@ -43,15 +43,15 @@ public static class Boxes {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int most);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int most);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint what, IntPtr w, IntPtr l);
-  // Presses "Yes" in the question of the uninstaller, and gives what it asked.
-  public static string Yes(string about) {
+  // Presses a button (1 is OK, 6 is Yes) in the question that has it, and gives what was asked.
+  public static string Press(int button, string about) {
     string asked = null;
     EnumWindows((window, p) => {
       var name = new StringBuilder(64); GetClassName(window, name, 64);
       var text = new StringBuilder(2000); GetWindowText(GetDlgItem(window, 0xFFFF), text, 2000);
-      if (name.ToString() != "#32770" || GetDlgItem(window, 6) == IntPtr.Zero || !text.ToString().Contains(about)) return true;
+      if (name.ToString() != "#32770" || GetDlgItem(window, button) == IntPtr.Zero || !text.ToString().Contains(about)) return true;
       asked = text.ToString();
-      PostMessage(window, 0x0111, (IntPtr)6, GetDlgItem(window, 6));
+      PostMessage(window, 0x0111, (IntPtr)button, GetDlgItem(window, button));
       return false;
     }, IntPtr.Zero);
     return asked;
@@ -61,13 +61,14 @@ public static class Boxes {
 function Remove-It([switch] $Forever) {
   $uninstaller = $entry.UninstallString -replace '^"([^"]+)".*$', '$1'
   if ($Forever) { Start-Process $uninstaller } else { Start-Process $uninstaller '/S' }
-  $asked = $null
+  $sure = $asked = $null
   # It goes on from a copy of itself: what tells it is over is that nothing is left.
   for ($i = 0; $i -lt 240 -and ((Test-Path $program) -or (Get-Entry)); $i++) {
-    if ($Forever -and -not $asked) { $asked = [Boxes]::Yes('Shelfworn') }
+    if ($Forever -and -not $sure) { $sure = [Boxes]::Press(1, 'Shelfworn') }
+    elseif ($Forever -and -not $asked) { $asked = [Boxes]::Press(6, 'Shelfworn') }
     Start-Sleep -Milliseconds 250
   }
-  if ($Forever) { Assert-That $asked 'it asks whether to forget the discs too' }
+  if ($Forever) { Assert-That $sure 'it asks whether it is to go'; Assert-That $asked "it asks whether to forget the discs too: $($asked -replace '\s+', ' ')" }
   Assert-That (-not (Test-Path $program) -and -not (Get-Entry) -and -not ($shortcuts | Where-Object { Test-Path $_ })) 'it goes, with its icons and its place in Windows'' list'
 }
 Remove-It
