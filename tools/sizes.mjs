@@ -5,7 +5,7 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { link, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { openPage } from './browser.mjs'
 import { flacFile } from './made.mjs'
@@ -13,7 +13,7 @@ import { cover } from './pretend.mjs'
 
 const { values } = parseArgs({ options: { discs: { type: 'string', default: '0,1,500,3000' }, tracks: { type: 'string', default: '12' }, keep: { type: 'string' } } })
 const tracks = Number(values.tracks)
-const root = values.keep ?? (await mkdtemp(join(tmpdir(), 'shelfworn-sizes-')))
+const root = values.keep ? resolve(values.keep) : (await mkdtemp(join(tmpdir(), 'shelfworn-sizes-')))
 await mkdir(root, { recursive: true })
 const PORT = 47811
 const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))

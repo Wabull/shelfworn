@@ -15,7 +15,7 @@ const HIDDEN = Boolean(process.env.SHELFWORN_HIDDEN)
 app.setAppUserModelId('dev.shelfworn.app')
 app.setPath('userData', join(DATA, 'window'))
 // On a laptop with two cards pages are drawn by the slow one unless they ask.
-app.commandLine.appendSwitch('force_high_performance_gpu')
+if (!app.commandLine.hasSwitch('force_low_power_gpu')) app.commandLine.appendSwitch('force_high_performance_gpu')
 if (HIDDEN) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 Menu.setApplicationMenu(null)
 

@@ -45,8 +45,6 @@ if (!albums.length) {
   await new Promise(() => {})
 }
 for (const album of albums) Object.assign(album, { title: album.title || words.loose, artist: album.artist || words.unknown_artist })
-/** The pixels of a print in a row, and of one close up. Away from the PC they come over a telephone's connection, to a small screen. */
-const [LIST_PRINT, CLOSE_PRINT] = away ? [512, 1024] : [768, 1400]
 /** What is remembered from one day to the next: the volume and the language. @param {string} key @param {string} [value] */
 function remember(key, value) {
   try {
@@ -75,6 +73,8 @@ const stage = await createStage(canvas, {
   }
 })
 const { light } = stage
+/** The pixels of a print in a row, and of one close up. A telephone's screen is small, and graphics without a card of their own take the PC's memory. */
+const [LIST_PRINT, CLOSE_PRINT] = light ? [512, 1024] : [768, 1400]
 const levels = light ? LIGHT : LEVELS
 /** For the tools: `?sharp=1.25` draws always the same. */
 const fixed = query.has('sharp') ? { ...levels[0], sharp: Number(query.get('sharp')) } : null

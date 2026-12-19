@@ -76,6 +76,8 @@ export function createQuality(levels = LEVELS.length, first = 0) {
   /** The finest there is memory for, and the level it would be at with no such limit. */
   let most = 0
   let wished = first
+  /** The finest tried once it is the screen that seems slow: perhaps it is not. */
+  let highest = 0
   /** The levels come down from since the last good frames, and how slow each was. @type {{ level: number, usual: number }[]} */
   let down = []
 
@@ -110,9 +112,9 @@ export function createQuality(levels = LEVELS.length, first = 0) {
         // Twice coarser and no faster: it is the screen that is slow, not the card.
         if (down.length > 1 && usual > down[0].usual * 0.92) {
           pace = usual
-          const { level: first } = down[0]
+          highest = down[0].level
           down = []
-          return move(first, now)
+          return move(highest, now)
         }
         down.push({ level, usual })
         return move(level + 1, now)
@@ -120,7 +122,7 @@ export function createQuality(levels = LEVELS.length, first = 0) {
       down = []
       if (recent.length > LOOK * 3) recent.shift()
       if (rose === changed && now - changed > 60000) patience = PATIENCE // the finer level held
-      return recent.length > LOOK * 2 && now - changed > patience && level > most && usual < pace * 1.15 && move(level - 1, now)
+      return recent.length > LOOK * 2 && now - changed > patience && level > Math.max(most, highest) && usual < pace * 1.15 && move(level - 1, now)
     },
     /** The card could not do it: too little memory, or it was taken away. @param {number} now */
     worse: (now) => move(level + 1, now),
@@ -138,6 +140,7 @@ export function createQuality(levels = LEVELS.length, first = 0) {
     /** Another screen. @param {number} ms what one of its frames takes */
     screen(ms) {
       pace = Math.max(4, Math.min(50, ms))
+      highest = 0
       recent = []
     }
   }
