@@ -99,7 +99,7 @@ The server stays on 127.0.0.1. Something has to bring the telephone here over HT
 - `blender/case.py` models the case and the disc and writes `public/models/case.glb` (`npm run model`, with Blender).
 - `src/views/` has a view in each file, and `index.js` puts them in order. `src/layouts.js` takes the cases from one to another.
 - `src/shaders.js` has the materials. `src/stage.js` draws the cases from the farthest to the nearest, so that each is seen through the next.
-- `src/glass.js` is the glass of the controls. So that they can be read over any cover, the discs with letters over them lose their light while the controls are there. `src/hud.js` says when they come and go.
+- `src/glass.js` is the glass of the controls. It is smoked glass that darkens only what is inside its shape, and the letters have a thin shadow, so they can be read over any cover. The discs never change. `src/hud.js` says when they come and go.
 - `src/art.js` paints the disc and the worn spine out of the cover.
 - `src/words.js` has all the texts, in English and in Spanish.
 - `src/players/` has the two ways for the sound to come out. `src/sounds/` can open each format.
@@ -110,7 +110,7 @@ The server stays on 127.0.0.1. Something has to bring the telephone here over HT
 - `src/layers.js` is the copy of what is behind, shared by the cases that do not touch. `src/waking.js` makes the first pictures of a movement lighter, while the card wakes up.
 - `src/quality.js` chooses how sharp it is. The 3D picture is drawn with the pixels of 1920x1080 at most; on a larger screen `STRETCH`, in `src/shaders.js`, stretches it along its edges.
 
-`npm run check` runs types, style and tests. The files in `tools/` use the app as a person would, in a hidden browser and without sound, and each says at its top what it looks at. `tools/install.ps1` does the same with the installer, on a Windows where it never was; GitHub runs it with each change. What they leave in `shots/` and `stages/` is ignored by git, because it can show covers.
+`npm run check` runs types, style and tests. The files in `tools/` use the app as a person would, in a hidden browser and without sound, and each says at its top what it looks at. `tools/install.ps1` does the same with the installer, on a Windows where it never was; GitHub runs it for each version. What they leave in `shots/` and `stages/` is ignored by git, because it can show covers.
 
 ## Licence
 

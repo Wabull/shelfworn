@@ -3,8 +3,8 @@
 
 /**
  * How things are. `sounds`: something sounds or is paused, and what it is; `place`: seconds of its track.
- * @typedef {{ playing: boolean, sounds: string, place: { at: number, of: number } | null, seeks: boolean, level: number, muted: boolean, zoomed: boolean, full: boolean, canFill: boolean, order: string, guides: boolean, folders: boolean, language: string }} Now
- * @typedef {'before' | 'play' | 'after' | 'locate' | 'mute' | 'closer' | 'farther' | 'normal' | 'full' | 'first' | 'last' | 'guides' | 'folders' | 'keys'} Act
+ * @typedef {{ playing: boolean, sounds: string, place: { at: number, of: number } | null, seeks: boolean, level: number, muted: boolean, zoomed: boolean, full: boolean, canFill: boolean, order: string, guides: boolean, touches: boolean, folders: boolean, reports: boolean, language: string }} Now
+ * @typedef {'before' | 'play' | 'after' | 'locate' | 'mute' | 'closer' | 'farther' | 'normal' | 'full' | 'first' | 'last' | 'guides' | 'folders' | 'keys' | 'touches' | 'report'} Act
  * @typedef {{ act: Record<Act, () => void>, seek: (at: number) => void, volume: (level: number) => void, order: (by: string) => void, speak: (language: string) => void, now: () => Now }} Page
  */
 /** @typedef {typeof import('./words.js').WORDS.en} Words */
@@ -20,7 +20,9 @@ const ICONS = {
   full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', small: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5',
   first: 'M19 6l-7 6 7 6M12 12H20M6 5v14', last: 'M5 6l7 6-7 6M12 12H4M18 5v14',
   guides: 'M4 18l4.5-12L13 18M5.6 14h5.8M16 8h4M16 12h4M16 16h4',
-  folders: 'M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4l2 2.5h8A1.5 1.5 0 0 1 20.5 9.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z', keys: 'M3.5 7h17v10h-17zM7 10.5h.01M10.3 10.5h.01M13.7 10.5h.01M17 10.5h.01M8 14h8'
+  folders: 'M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4l2 2.5h8A1.5 1.5 0 0 1 20.5 9.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z', keys: 'M3.5 7h17v10h-17zM7 10.5h.01M10.3 10.5h.01M13.7 10.5h.01M17 10.5h.01M8 14h8',
+  touches: 'M9 20l-3-5.5a1.5 1.5 0 0 1 2.5-1.6L10 15V7.5a1.5 1.5 0 0 1 3 0V12l4.5 1a2 2 0 0 1 1.5 2v5M7.2 9.5a4.8 4.8 0 1 1 8.6 0', still: 'M9 20l-3-5.5a1.5 1.5 0 0 1 2.5-1.6L10 15V7.5a1.5 1.5 0 0 1 3 0V12l4.5 1a2 2 0 0 1 1.5 2v5M16 4l4 4M20 4l-4 4',
+  report: 'M4 5.5h16v11h-9l-4 3.5v-3.5H4zM12 8.5v3M12 13.8h.01'
 }
 const SOLID = ['play', 'before', 'after']
 /** @param {string} name */
@@ -103,7 +105,7 @@ export function createMenu(opener, panel, page) {
     make('section', '', title, seek, make('div', 'tiles', button('before'), button('play'), button('after'), button('locate')), make('div', 'line', button('mute', 'round'), level)),
     make('section', '', make('div', 'tiles', button('closer'), button('farther'), button('normal'), button('full'))),
     make('section', '', make('div', 'tiles three', button('first'), button('guides'), button('last')), order),
-    make('section', 'ends', button('folders', 'wide'), button('keys', 'wide'), language)
+    make('section', 'ends', button('folders', 'wide'), button('keys', 'wide'), button('touches', 'wide'), button('report', 'wide'), language)
   )
   opener.append(icon('menu'))
 
@@ -121,15 +123,18 @@ export function createMenu(opener, panel, page) {
   function draw() {
     const now = page.now()
     const b = (/** @type {string} */ act) => /** @type {NonNullable<ReturnType<typeof buttons.get>>} */ (buttons.get(act)).e
-    for (const act of /** @type {const} */ (['before', 'after', 'locate', 'closer', 'farther', 'normal', 'first', 'last', 'guides', 'folders', 'keys'])) shape(act, act, words[/** @type {'menu_before'} */ (`menu_${act}`)])
+    for (const act of /** @type {const} */ (['before', 'after', 'locate', 'closer', 'farther', 'normal', 'first', 'last', 'guides', 'folders', 'keys', 'report'])) shape(act, act, words[/** @type {'menu_before'} */ (`menu_${act}`)])
     shape('play', now.playing ? 'pause' : 'play', now.playing ? words.pause : words.play)
     shape('mute', now.muted || !now.level ? 'mute' : 'loud', now.muted ? words.menu_unmute : words.menu_mute)
     shape('full', now.full ? 'small' : 'full', now.full ? words.menu_small : words.menu_full)
+    shape('touches', now.touches ? 'touches' : 'still', words.menu_touches)
     for (const act of ['before', 'after', 'locate']) b(act).toggleAttribute('disabled', !now.sounds)
     for (const act of ['farther', 'normal']) b(act).toggleAttribute('disabled', !now.zoomed)
     b('full').hidden = !now.canFill
     b('folders').hidden = !now.folders
+    b('report').hidden = !now.reports
     b('guides').setAttribute('aria-pressed', String(now.guides))
+    b('touches').setAttribute('aria-pressed', String(now.touches))
     title.textContent = now.sounds
     title.hidden = !now.sounds
     seek.hidden = !now.place || !now.seeks

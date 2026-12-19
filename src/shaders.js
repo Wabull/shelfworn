@@ -42,8 +42,9 @@ void main() { vec3 d = normalize(vWay); gl_FragColor = vec4(room(d, uWide), lamp
 
 const VERTEX = /* glsl */ `
 varying vec3 vLocal;
-varying vec3 vNormalLocal;
-varying vec3 vNormalWorld;
+centroid varying vec3 vNormalLocal;
+centroid varying vec3 vNormalWorld;
+varying vec3 vTurns;
 varying vec3 vWorld;
 varying vec2 vUv;
 varying vec3 vEye;
@@ -51,7 +52,7 @@ void main() {
   vLocal = position;
   vUv = uv;
   vNormalLocal = normal;
-  vNormalWorld = normalize(mat3(modelMatrix) * normal);
+  vTurns = vNormalWorld = normalize(mat3(modelMatrix) * normal);
   vec4 world = modelMatrix * vec4(position, 1.0);
   vWorld = world.xyz;
   vEye = (cameraPosition - vWorld) * mat3(modelMatrix); // the viewer's side, along the case's own axes
@@ -60,14 +61,14 @@ void main() {
 
 const COMMON = /* glsl */ `
 varying vec3 vLocal;
-varying vec3 vNormalLocal;
-varying vec3 vNormalWorld;
+// Where the piece really is in a pixel: at the pixel's middle, a bevel that only touches it would be facing anywhere, and shine.
+centroid varying vec3 vNormalLocal;
+centroid varying vec3 vNormalWorld;
+varying vec3 vTurns;    // the normal at the pixel's middle: only to know how much it turns from one to the next
 varying vec3 vWorld;
 varying vec2 vUv;
 varying vec3 vEye;
 uniform float uClose;   // 0 in the four views, 1 with one case close up
-uniform float uHouse;   // the light of the house on this case: going down, it turns to the night of the brand, and the plastic keeps a little more
-vec3 house() { return uHouse * mix(vec3(1), vec3(1.05, 0.79, 1.75), (1.0 - uHouse) * (1.0 - uHouse)); }
 
 // How much of [from, to] a soft window around x sees. Widening it keeps the total light.
 float band(float x, float from, float to, float soft) {
@@ -104,7 +105,7 @@ void main() {
   // The moulded lip at the rim and the faint ring around the clear centre.
   col *= 1.0 - 0.35 * smoothstep(0.988, 1.0, r);
   col += 0.12 * band(r, 0.302, 0.306, 0.0015);
-  gl_FragColor = vec4(col * house(), 1.0);
+  gl_FragColor = vec4(col, 1.0);
 }`,
   mirror: COMMON + /* glsl */ `
 uniform vec2 uDisc;
@@ -168,7 +169,7 @@ void main() {
   vec3 n = normalize(vNormalWorld);
   vec3 v = toEye();
   if (!gl_FrontFacing) n = -n;
-  float wide = min(1.2, length(fwidth(n)));
+  float wide = min(1.2, length(fwidth(vTurns)));
   float l = room(reflect(-v, n), wide) * 0.28 + room(refract(-v, n, 0.67), wide) * 0.08;
   gl_FragColor = vec4(vec3(0.05) + vec3(0.92, 0.96, 1.0) * l * mix(0.55, 0.35, uClose), 1.0);
 }`,
@@ -186,7 +187,7 @@ void main() {
   float light = 0.62 + 0.42 * max(dot(n, normalize(vec3(-0.25, 0.35, 0.9))), 0.0);
   if (!printed) light *= smoothstep(-0.1, 0.75, dot(n, toEye()));
   if (!gl_FrontFacing) light *= 0.3; // the inside of the folded strip
-  gl_FragColor = vec4(col * light * mix(1.0, 0.80, uClose) * house(), 1.0);
+  gl_FragColor = vec4(col * light * mix(1.0, 0.80, uClose), 1.0);
 }`,
   // The track list: ink on the inside of the lid, drawn after the plastic it lies on.
   list: COMMON + /* glsl */ `
@@ -257,9 +258,11 @@ void main() {
   vec3 local = normalize(vNormalLocal);
   if (!gl_FrontFacing) { n = -n; local = -local; }
 #ifndef FACE
+  vec3 turns = vTurns;
   float hub = 1.0 - smoothstep(0.80, 0.86, length(vLocal.xy - uDisc));
   vec3 crooked = sin(vLocal.yzx * vec3(9.0, 14.0, 11.0) + vLocal.zxy * 12.0) * 0.6 * hub * (1.0 - smoothstep(0.9, 1.0, abs(local.z)));
   n = normalize(n + crooked);
+  turns += crooked;
 #endif
   vec3 v = toEye();
   float facing = clamp(dot(n, v), 0.0, 1.0);
@@ -268,7 +271,7 @@ void main() {
 #ifdef FACE
   const float wide = 0.0, thin = 0.0, flatness = 1.0, plate = 1.0;
 #else
-  float wide = min(1.2, length(fwidth(n)));
+  float wide = min(1.2, length(fwidth(turns)));
   float thin = smoothstep(0.15, 0.7, wide);
   float flatness = smoothstep(0.965, 0.998, max(abs(local.x), max(abs(local.y), abs(local.z))));
   flatness = mix(flatness, 0.25, thin);
@@ -287,7 +290,7 @@ void main() {
   l += lamps(refl, wide) * fresnel * wall * smoothstep(0.9, 0.99, abs(local.y));
   l = l * (1.0 + 0.9 * uFocus) + uFocus * (0.16 * curve + 0.10 * thin) * (1.0 - hub);
   l *= 1.0 - uDim * smoothstep(0.9, 0.99, abs(local.y)) * (1.0 - thin);
-  gl_FragColor = vec4(vec3(0.95, 0.98, 1.0) * l * mix(1.0, 0.45, uClose) * mix(0.16, 1.0, uHouse), 1.0);
+  gl_FragColor = vec4(vec3(0.95, 0.98, 1.0) * l * mix(1.0, 0.45, uClose), 1.0);
 #else
 #ifndef PLAIN
   vec2 at = gl_FragCoord.xy / uSize;
@@ -333,7 +336,6 @@ void main() {
     float caught = room(reflect(-v, leaned), 0.15) + 0.10;
     col += plate * hair.b * caught * mix(0.16, 0.10, uClose);
   }
-  col *= mix(0.16, 1.0, uHouse);
 #ifdef PLAIN
   gl_FragColor = vec4(col, through);
 #else

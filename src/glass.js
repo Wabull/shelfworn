@@ -1,18 +1,19 @@
 // The glass the controls are made of: a thin sheet, as the lid of a case. It is drawn on the finished
 // picture, only where there is a control. Along its edge it bends what is behind and catches the lights
-// of the room the cases stand in; its middle only keeps some light for itself, so over black there is
-// nothing to see. What is read on it is the page's. To be read over any cover, it is the room that
-// yields: the cases behind it lose their light, and come back when it leaves.
+// of the room the cases stand in; its middle is smoked, and only keeps some light for itself, so over black
+// there is nothing to see. What is read on it is the page's, with a fine shadow of its own (style.css), so
+// that the glass can stay light. Nothing outside its shape changes: the discs are what is looked at.
 import { ROOM } from './shaders.js'
 
 const PIECES = '#views, #close-up button, #fresh, #more, #note, dialog'
 const SIDE = 2 // pixels of the picture that one of the copy has, each way
 const AROUND = 24 // pixels around a piece that its bend can reach
 const SETTLES = 400 // milliseconds a piece can take to come, go or change
-const BEHIND = 0.018 // the light of the cases behind what has to be read
 
-/** How wide the edge is, in the page's pixels; how far it takes what is behind, in edges; how much of the room it gives back; how much light its middle keeps. */
-const [DEEP, BEND, SHINE, SMOKE] = [5, 1.5, 1.2, 0.48]
+/** How wide the edge is, in the page's pixels; how far it takes what is behind, in edges; how much of the room it gives back. */
+const [DEEP, BEND, SHINE] = [5, 1.5, 1.2]
+/** How much light the middle keeps: of a few words over the discs, and of a panel full of them. */
+const SMOKE = { bar: 0.48, panel: 0.5 }
 
 const VERTEX = `#version 300 es
 void main() { gl_Position = vec4(vec2(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1), 0, 1); }`
@@ -25,7 +26,7 @@ ${ROOM.fragmentShader.split('void main')[0].replace('varying vec3 vWay;', '')}
 uniform sampler2D uNear;
 uniform vec2 uSize;    // of the picture, in pixels
 uniform vec4 uBox;     // middle and half size
-uniform vec3 uShape;   // radius, how wide the edge is, how much there is of the piece
+uniform vec4 uShape;   // radius, how wide the edge is, how much there is of the piece, how smoked it is
 uniform vec2 uLean;
 out vec4 colour;
 void main() {
@@ -45,8 +46,8 @@ void main() {
     c = texture(uNear, (gl_FragCoord.xy - off) / uSize).rgb * there;
   }
 #endif
-  c *= ${(1 - SMOKE).toFixed(2)};
-  there += (1.0 - there) * ${SMOKE.toFixed(2)};
+  c *= 1.0 - uShape.w;
+  there += (1.0 - there) * uShape.w;
   if (t > 0.0) {
     vec3 eye = normalize(vec3((gl_FragCoord.xy / uSize - 0.5) * vec2(0.5, 0.3), -1.0));
     float s = min(0.985, t * t * t);
@@ -64,24 +65,9 @@ void main() {
   colour = vec4(c, there) * clamp(0.5 - d, 0.0, 1.0) * uShape.z;
 }`
 
-/** @typedef {{ x: number, y: number, w: number, h: number }} Box middle and half size */
-/**
- * Whether a case and a box share any of the picture: they do not when some line between them, along a side of either, keeps them apart.
- * @param {[number, number][]} corners of the case, the first four those of one face, two by two @param {Box} box
- */
-export function under(corners, { x, y, w, h }) {
-  const [a, b, c, d] = corners
-  const sides = [[0, 1], [1, 0], ...[[a, b], [c, d], [a, c], [b, d]].map(([p, q]) => [q[0] - p[0], q[1] - p[1]])]
-  return sides.every(([sx, sy]) => {
-    const along = corners.map(([px, py]) => (py - y) * sx - (px - x) * sy)
-    const reach = Math.abs(h * sx) + Math.abs(w * sy)
-    return Math.min(...along) < reach && Math.max(...along) > -reach
-  })
-}
-
 /**
  * @param {import('three').WebGLRenderer} renderer whose picture it is drawn on, once it is finished
- * @param {(whole: boolean) => void} wake asks for pictures, for as long as `changing` says; `whole`: the light of the cases may change too
+ * @param {() => void} wake asks for pictures, for as long as `changing` says
  * @param {{ clear?: boolean }} [how] `clear`: without looking through it, for a modest card
  */
 export function createGlass(renderer, wake, { clear = false } = {}) {
@@ -95,10 +81,7 @@ export function createGlass(renderer, wake, { clear = false } = {}) {
   const still = matchMedia('(prefers-reduced-motion: reduce)')
   /** The hand turns the light on it a little. */
   const lean = { x: 0, y: 0, toX: 0, toY: 0 }
-  /** How much light each case has, by its place. @type {Map<number, number>} */
-  const lights = new Map()
-  let dimming = false
-  let [last, gone] = [0, 0.016]
+  let last = 0
 
   /** @returns {Copy} */
   function copy() {
@@ -134,7 +117,7 @@ export function createGlass(renderer, wake, { clear = false } = {}) {
   function stir() {
     until = performance.now() + SETTLES
     placed = null
-    wake(true)
+    wake()
   }
   /** Whether something is on its way, or has come and was not looked at since: a slow card can take longer for a picture than it takes to come. */
   const coming = () => performance.now() < until || (placed !== null && placed.at < until && !hidden())
@@ -147,72 +130,34 @@ export function createGlass(renderer, wake, { clear = false } = {}) {
   addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse' || still.matches || hidden()) return
     Object.assign(lean, { toX: (e.clientX / innerWidth - 0.5) * 0.16, toY: (0.5 - e.clientY / innerHeight) * 0.12 })
-    wake(false)
+    wake()
   }, { passive: true })
   document.body.classList.add('glass')
 
-  /** Where what is read in a piece is, letters and drawings, without the room round them. @param {Element} piece */
-  function lettersOf(piece) {
-    const walker = document.createTreeWalker(piece, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
-    const range = document.createRange()
-    const found = []
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (node instanceof Element && !node.matches('svg, input, img, progress')) continue
-      range.selectNode(node)
-      found.push(range.getBoundingClientRect())
-    }
-    return found.filter((r) => r.width)
-  }
-  /** The pieces that are seen now, in the picture's pixels. `read`: where there is something to read in it. */
+  /** The pieces that are seen now, in the picture's pixels. */
   function measure() {
     const k = gl.drawingBufferWidth / innerWidth
-    const box = (/** @type {number} */ left, /** @type {number} */ top, /** @type {number} */ right, /** @type {number} */ bottom) => ({ x: ((left + right) / 2) * k, y: gl.drawingBufferHeight - ((top + bottom) / 2) * k, w: ((right - left) / 2) * k, h: ((bottom - top) / 2) * k })
     const pieces = [...document.querySelectorAll(PIECES)].flatMap((e) => {
       const r = e.classList.contains('word') ? null : e.getBoundingClientRect()
       if (!r?.width) return []
       const { opacity, borderTopLeftRadius } = getComputedStyle(e)
       const there = Number(opacity) * (e.parentElement?.id === 'close-up' ? Number(getComputedStyle(e.parentElement).opacity) : 1)
       if (there < 0.004) return []
-      const whole = box(r.left, r.top, r.right, r.bottom)
-      const inside = lettersOf(e)
-      const ends = (/** @type {'left' | 'top' | 'right' | 'bottom'} */ side) => inside.map((one) => one[side])
-      const read = box(Math.max(r.left, Math.min(...ends('left'))), Math.max(r.top, Math.min(...ends('top'))), Math.min(r.right, Math.max(...ends('right'))), Math.min(r.bottom, Math.max(...ends('bottom'))))
-      return { ...whole, read, there, round: Math.min(parseFloat(borderTopLeftRadius) * k || 0, whole.w, whole.h), deep: Math.min(whole.w, whole.h, DEEP * k) }
+      const [w, h] = [(r.width / 2) * k, (r.height / 2) * k]
+      return { x: r.left * k + w, y: gl.drawingBufferHeight - r.top * k - h, w, h, there, round: Math.min(parseFloat(borderTopLeftRadius) * k || 0, w, h), deep: Math.min(w, h, DEEP * k), smoke: e instanceof HTMLDialogElement ? SMOKE.panel : SMOKE.bar }
     })
     return { pieces, at: performance.now() }
-  }
-
-  /**
-   * The light of a case: behind what has to be read it goes out.
-   * @param {{ slot?: number }} one @param {[number, number][] | null} corners where it is in the picture, from 0 to 1; null when it is all round the eye
-   */
-  function lit(one, corners) {
-    const pieces = hidden() ? [] : (placed ??= measure()).pieces
-    const there = corners?.map(([x, y]) => /** @type {[number, number]} */ ([x * gl.drawingBufferWidth, y * gl.drawingBufferHeight]))
-    const goal = pieces.some(({ read }) => !there || under(there, read)) ? BEHIND : 1
-    const id = one.slot ?? NaN // an album can be twice on a wall, and each has its own light
-    const was = lights.get(id) ?? goal
-    // It goes out faster than it comes back, as a lamp does.
-    const now = still.matches ? goal : was + (goal - was) * (1 - Math.exp(-gone * (goal < was ? 45 : 6)))
-    const is = Math.abs(goal - now) < 0.004 ? goal : now
-    if (is !== goal) dimming = true
-    if (lights.size > 400) lights.clear() // long gone by
-    lights.set(id, is)
-    return is
   }
 
   /** Over the finished picture. With nothing to show it does nothing. @param {number} [travel] how far the collection still has to go, in discs @returns {number} how many pieces */
   function draw(travel = 0) {
     const now = performance.now()
-    gone = Math.min(0.05, (now - last) / 1000)
+    const near = 1 - Math.exp(-Math.min(0.05, (now - last) / 1000) * 9)
     last = now
     if (gl.isContextLost() || hidden()) return 0
-    const near = 1 - Math.exp(-gone * 9)
     Object.assign(lean, { x: lean.x + (lean.toX - lean.x) * near, y: lean.y + (lean.toY - lean.y) * near })
     const [width, height] = [gl.drawingBufferWidth, gl.drawingBufferHeight]
-    const late = coming()
-    if (late || !placed || made?.width !== width || made.height !== height) placed = measure()
-    dimming ||= late // the light of the cases was set by where things were before
+    if (coming() || !placed || made?.width !== width || made.height !== height) placed = measure()
     const { pieces } = placed
     if (!pieces.length) return 0
     made ??= make()
@@ -250,10 +195,10 @@ export function createGlass(renderer, wake, { clear = false } = {}) {
     const swing = still.matches ? 0 : Math.max(-1, Math.min(1, travel / 4)) * 0.12
     gl.uniform2f(at.uLean, lean.x + swing, lean.y)
     gl.enable(gl.SCISSOR_TEST)
-    for (const { x, y, w, h, round, there, deep } of pieces) {
+    for (const { x, y, w, h, round, there, deep, smoke } of pieces) {
       gl.scissor(Math.floor(x - w), Math.floor(y - h), Math.ceil(2 * w) + 1, Math.ceil(2 * h) + 1)
       gl.uniform4f(at.uBox, x, y, w, h)
-      gl.uniform3f(at.uShape, round, deep, there)
+      gl.uniform4f(at.uShape, round, deep, there, smoke)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     }
     gl.disable(gl.SCISSOR_TEST)
@@ -261,14 +206,5 @@ export function createGlass(renderer, wake, { clear = false } = {}) {
     return pieces.length
   }
   const turning = () => Math.abs(lean.toX - lean.x) + Math.abs(lean.toY - lean.y) > 0.002
-  return {
-    draw, lit,
-    /** Whether the light of a case is on its way: the whole picture has to be drawn. */
-    dimming() {
-      const was = dimming || coming() // a piece that comes is not there from its first picture
-      dimming = false
-      return was
-    },
-    changing: () => coming() || (turning() && !hidden())
-  }
+  return { draw, changing: () => coming() || (turning() && !hidden()) }
 }

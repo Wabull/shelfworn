@@ -7,15 +7,15 @@ import { turn } from './views/pose.js'
 /** The most discs that dance, whatever the size of the collection: the head is the one that sounds, and these follow it in the row. */
 export const MOST = 60
 
-const PRESSES = 6
-const APART = 0.6 // seconds between one press and the next, at most
-/** Going back and forth between the first two views, quickly and several times, wakes it. */
+const PRESSES = 4
+const APART = 0.8 // seconds between one press and the next, at most
+/** Going to the first view and the second, and to both again, quickly, wakes it. */
 export function createGesture() {
   let [last, at, times] = ['', -Infinity, 0]
   /** @param {string} key @param {number} now seconds @returns {boolean} whether this press completes it */
   return (key, now) => {
     const one = key === '1' || key === '2'
-    times = !one ? 0 : key !== last && now - at < APART ? times + 1 : 1
+    times = !one ? 0 : key !== last && now - at <= APART ? times + 1 : 1
     ;[last, at] = [key, now]
     if (times < PRESSES) return false
     times = 0

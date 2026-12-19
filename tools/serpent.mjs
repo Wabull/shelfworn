@@ -73,18 +73,43 @@ const play = async (/** @type {string} */ name) => {
 try {
   await page.evaluate(() => /** @type {any} */ (window).cds.freeze(false))
   await page.waitForFunction(() => /** @type {any} */ (window).cds.ready(), { timeout: 60000 })
-  await press('121212')
-  assert.equal((await look()).on, false, 'in silence it sleeps')
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
+  await press('1212')
+  await wait(1500)
+  assert.deepEqual([(await look()).on, (await look()).playing], [false, false], 'nor does it put on music for who asks for less motion')
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }])
+  for (const keys of ['1234561', '121', '1122', '12621']) {
+    await press(keys)
+    assert.deepEqual([(await look()).on, (await look()).playing], [false, false], keys)
+    await wait(850)
+  }
+  step('going from view to view it goes on sleeping, and nothing sounds')
+
+  await press('1212')
+  await press('x') // called, and let go before it sounds
+  await wait(2500)
+  assert.equal((await look()).on, false, 'another key sends it away')
+  if ((await look()).playing) await press(' ')
+  await page.waitForFunction(() => !(/** @type {any} */ (window).cds.now.playing))
+  await wait(850)
+  await press('1212')
+  await page.waitForFunction(() => /** @type {any} */ (window).cds.snake.on, { timeout: 15000 })
+  const front = await page.evaluate(() => { const { now, rows, state } = /** @type {any} */ (window).cds; return [now.playing, now.albumId === rows.album(Math.round(state.goal)).id] })
+  assert.deepEqual(front, [true, true])
+  step('in silence it puts on the disc in front, and wakes when it sounds')
+  await press('x')
+  await back()
+
   await play('drum')
   await wait(1500)
   const before = await look()
   await press('12')
   assert.equal((await look()).on, false)
   await press('1')
-  step('in silence, or with 1 and 2 pressed once, it goes on sleeping')
+  step('with music, 1 and 2 pressed once do nothing else either')
 
-  await wait(800)
-  await press('121212')
+  await wait(1000)
+  await press('1212')
   let s = await look()
   assert.ok(s.on && s.ear && s.n === 60, JSON.stringify({ ...s, places: 0 }))
   await wait(gpu ? 2500 : 5000)
@@ -151,7 +176,7 @@ try {
   step('a click calms it, the music goes on, and every disc is back where it was')
 
   for (const [key, what] of [['x', 'any key'], ['Escape', 'Escape'], [' ', 'a pause']]) {
-    await press('121212')
+    await press('1212')
     assert.equal((await look()).on, true, `awake before ${what}`)
     await press(key)
     assert.equal((await look()).on, false, what)
@@ -161,7 +186,7 @@ try {
   step('so do any other key, Escape and a pause')
 
   await play('calm')
-  await press('121212')
+  await press('1212')
   await wait(gpu ? 3000 : 6000)
   s = await look()
   assert.ok(s.on && s.dance.beat < 0.1 && s.dance.energy < heard.energy * 0.75, JSON.stringify([s.dance, heard.energy]))
@@ -169,7 +194,7 @@ try {
   await press('x')
   await back()
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
-  await press('121212')
+  await press('1212')
   assert.equal((await look()).on, false)
   step('for whoever asks for less motion it never wakes')
 } finally {

@@ -40,7 +40,7 @@ const SWEEP = new Box3(new Vector3(-21.4, -6.3, -0.7), new Vector3(7.2, 6.3, 14.
  * @typedef {{ ink: Texture, vivid: [number, number, number], lit: { rect: Row | null, amount: number }[], mark: number }} List its lines that stand out: `lit`, three at most; `mark` underlines the third
  * @typedef {{ z: number, x: number, y: number }} Zoom how many times closer, and how far the picture moved, in half pictures
  * @typedef {{ track: number, trackShows: number, volume: number, volumeShows: number }} Gauge
- * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number, list?: List | null, tall?: boolean, gauge?: Gauge, focus?: number, fade?: number, seen?: boolean, slot?: number, lit?: number }} Placed `slot`: its place in the collection, where an album can be twice; `tall`: it opens on its side, and its list is read that way; `focus`: lit as the one the keyboard is on; `fade`: how much of it there is, 1 if nothing is said; `seen`: filled in by draw
+ * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number, list?: List | null, tall?: boolean, gauge?: Gauge, focus?: number, fade?: number, seen?: boolean }} Placed `tall`: it opens on its side, and its list is read that way; `focus`: lit as the one the keyboard is on; `fade`: how much of it there is, 1 if nothing is said; `seen`: filled in by draw
  */
 
 const full = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))
@@ -149,7 +149,6 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     uFocus: { value: 0 },
     uDim: { value: 0 },
     uRoom: { value: roomMap.texture },
-    uHouse: { value: 1 },
     uPrint: { value: /** @type {Texture | null} */ (null) },
     uLabel: { value: /** @type {Texture | null} */ (null) },
     uBehind: { value: /** @type {Texture | null} */ (null) },
@@ -335,6 +334,8 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
   lightRoom()
   const camera = new PerspectiveCamera(42.7, 1, 1, 400)
 
+  /** The most samples a pixel can have on this card. */
+  const most = /** @type {Int32Array} */ (gl.getInternalformatParameter(gl.RENDERBUFFER, light ? gl.R11F_G11F_B10F : gl.RGBA16F, gl.SAMPLES))[0]
   /** What the buffers were made for. */
   let made = ''
   /** The most samples the card has said there was room for. */
@@ -352,7 +353,8 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
    * Makes the buffers for the window as it is now, unless they already are. Heavy: once the window is still.
    * @param {import('./quality.js').Level} level @returns {boolean} false when the card has no room for them
    */
-  function resize({ sharp, samples, clear = false }) {
+  function resize({ sharp, samples: wished, clear = false }) {
+    const samples = Math.min(wished, most)
     reshape()
     unbent = clear
     const ratio = light ? Math.min(2, window.devicePixelRatio || 1) : window.devicePixelRatio || 1
@@ -430,19 +432,6 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     const [ax, ay] = [px(x0 - pad, size.x), px(y0 - pad, size.y)].map(Math.floor)
     const [bx, by] = [px(x1 + pad, size.x), px(y1 + pad, size.y)].map(Math.ceil)
     return bx > ax && by > ay ? [ax, ay, bx - ax, by - ay] : null
-  }
-
-  /** Where the corners of a box of the case are in the picture, from 0 to 1, or null when it is too near the eye to project. @param {Box3} box */
-  function cornersOf({ min, max }) {
-    /** @type {[number, number][]} */
-    const corners = []
-    for (let i = 0; i < 8; i++) {
-      corner.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).applyMatrix4(caseMatrix)
-      if (corner.z > -camera.near) return null
-      corner.project(camera)
-      corners.push([corner.x * 0.5 + 0.5, corner.y * 0.5 + 0.5])
-    }
-    return corners
   }
 
   /** What the plastic bends in from outside its case, in half pictures. */
@@ -527,7 +516,7 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
 
   /**
    * @param {Placed[]} cases
-   * @param {{ fov: number, wide: number, fade: number, close: number, dim: number, flat: number, zoom: Zoom, live?: boolean, lit?: (one: Placed, corners: [number, number][] | null) => number }} view `lit`: how much light a case has, 0 to 1; `live`: one of many, in movement: it may be light while the card wakes; `wide`: the narrowest window it fits in, by its width over its height; `flat`: how much the cases lie at their own depths on one plane, instead of around the viewer
+   * @param {{ fov: number, wide: number, fade: number, close: number, dim: number, flat: number, zoom: Zoom, live?: boolean }} view `live`: one of many, in movement: it may be light while the card wakes; `wide`: the narrowest window it fits in, by its width over its height; `flat`: how much the cases lie at their own depths on one plane, instead of around the viewer
    * @param {Placed[]} [turned] when nothing but these discs moved since the last picture, only they are drawn again
    */
   function draw(cases, view, turned) {
@@ -577,16 +566,13 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
       c.seen = Boolean(rect)
       const fade = c.fade ?? 1
       if (!rect || fade < 0.004 || (part && !touch(rect, part))) continue
-      const own = coverage(box) ?? rect
-      c.lit = view.lit?.(c, cornersOf(box)) ?? 1
-      seen.push({ c, rect, own, fade, alone: fade < 1, small: clear || (rect[3] < SMALL * size.y && c.open === 0) })
+      seen.push({ c, rect, own: coverage(box) ?? rect, fade, alone: fade < 1, small: clear || (rect[3] < SMALL * size.y && c.open === 0) })
     }
     drawn = seen.length
     // With nothing to bend, discs and papers can go first, the nearest before: the card skips what they cover.
     const first = clear && seen.every((s) => !s.alone) // what goes away has to show what is behind it
     if (first) for (const { c } of [...seen].reverse()) {
       setMatrices(c)
-      shared.uHouse.value = c.lit ?? 1
       printed(c)
     }
     for (const layer of inLayers(seen)) {
@@ -596,7 +582,6 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
         going = going.filter(({ s, steps }) => {
           setMatrices(s.c)
           shared.uFocus.value = s.c.focus ?? 0
-          shared.uHouse.value = s.c.lit ?? 1
           return !steps.next().done
         })
         if (!going.length) break

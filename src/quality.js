@@ -4,12 +4,13 @@
 /** @typedef {{ sharp: number, samples: number, clear?: boolean }} Level */
 /**
  * From the finest down. `sharp`: pixels drawn for each of the screen's, each way, up to as many as a 1080p
- * screen has; `samples`: of each of those, for the bevels.
+ * screen has; `samples`: of each of those, for the bevels: many of
+ * them are thinner than a pixel, and with fewer than eight their lines come out as rows of dots.
  */
 export const LEVELS = [
-  { sharp: 1.25, samples: 4 },
+  { sharp: 1.25, samples: 8 },
+  { sharp: 1, samples: 8 },
   { sharp: 1, samples: 4 },
-  { sharp: 1, samples: 2 },
   { sharp: 0.8, samples: 2 },
   { sharp: 0.62, samples: 2 }
 ]

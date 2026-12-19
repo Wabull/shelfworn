@@ -147,6 +147,27 @@ try {
   assert.equal((await press('English')).lang, 'en')
   step('full screen in and out, and the language')
 
+  const sounds = () => page.evaluate(() => [localStorage.getItem('touches'), [...document.querySelectorAll('#menu button')].find((b) => b.textContent === 'Sounds as you move')?.getAttribute('aria-pressed')])
+  await press('Sounds as you move')
+  assert.deepEqual(await sounds(), ['off', 'false'])
+  await press('Sounds as you move')
+  assert.deepEqual(await sounds(), ['on', 'true'])
+  await page.evaluate(() => void (window.open = (address) => (Object.assign(window, { opened: String(address) }), null)))
+  await press('Report a problem')
+  assert.match(await page.evaluate(() => /** @type {any} */ (window).opened), /^https:\/\/github\.com\/icacerescai\/shelfworn\/issues\/new\?/)
+  step('the sounds of moving off and on, and a report of a problem')
+
+  // The window of a browser on a laptop, and ever smaller ones.
+  for (const [width, height] of [[1536, 730], [1366, 650], [1280, 720], [1024, 600], [800, 500]]) {
+    await page.setViewport({ width, height })
+    await wait(500)
+    const [all, seen] = await page.$eval('#menu', (e) => [e.scrollHeight, e.clientHeight])
+    console.log(`    in ${width}x${height} ${all > seen ? `${all - seen} of its ${all} pixels are further down` : 'all of it is seen'}`)
+    await picture(`fit-${width}x${height}`)
+  }
+  await page.setViewport({ width: 1280, height: 720, deviceScaleFactor: values.shots ? 1.5 : 1 })
+  await wait(500)
+
   await wait(5000)
   assert.equal(await page.evaluate(() => /** @type {any} */ (window).cds.hud.shown()), true)
   // Where a disc is: the click that closes the menu is for nothing else.
