@@ -37,6 +37,7 @@ void freeOnCard() // wakes the card, so the page has its answer sooner
 const library = await openLibrary({ before: join(process.env.LOCALAPPDATA || '', 'B-Side', 'cache', 'library.json') })
 const app = createApp(library, { output, onWindows, outside, shrink, library, choose: chooseFolder })
 void library.refresh().catch(console.error)
+library.watch()
 app.on('error', (/** @type {NodeJS.ErrnoException} */ error) => {
   if (error.code !== 'EADDRINUSE') throw error
   console.log(`Already open at ${address}`)

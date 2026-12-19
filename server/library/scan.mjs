@@ -112,6 +112,9 @@ export async function scanFolder(root, { onFolder = () => {}, stopped = () => fa
     // Without an answer it counts as in the cloud: the worst is a track that does not sound, never a download.
     some.forEach((f, k) => Object.assign(f, said[k] === null || Number(said[k]) & IN_CLOUD ? { cloud: true } : { sure: true }))
   }
+  // Its cable was pulled half way: half a disk is not what there is.
+  if (!away && !(await isThere(root))) away = true
+  if (away) return { files: [], closed: [], away }
   files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
   return { files, closed, away }
 }

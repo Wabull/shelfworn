@@ -7,7 +7,8 @@ import { createEar } from './ear.js'
 /**
  * What the reel has been given: `starts` is where each track begins on it, and from which of its
  * samples; `played` counts samples; `at` is the second of the first track that was asked for.
- * @typedef {{ albumId: string, tracks: Track[], first: number, at: number, starts: { at: number, index: number, from: number, seconds?: number }[], played: number, sounding: boolean, paused: boolean }} Tape
+ * `lost`: its disk went and nothing more will come, so to go on it has to be read again.
+ * @typedef {{ albumId: string, tracks: Track[], first: number, at: number, starts: { at: number, index: number, from: number, seconds?: number }[], played: number, sounding: boolean, paused: boolean, lost?: boolean }} Tape
  */
 
 const FADE = 0.012 // so stopping and starting never click
@@ -71,6 +72,11 @@ export function directPlayer({ changed, trouble }, { far = false }) {
       void fade(1)
     }
     if (data.broken) trouble(data.broken, tape.tracks[data.index ?? 0].title, tape.tracks[data.index ?? 0].codec)
+    if (data.waits) trouble('away_wait', tape.tracks[current(tape).index].title)
+    if (data.lost) {
+      Object.assign(tape, { lost: true, paused: true })
+      tell()
+    }
     if (data.over) {
       tape = null
       tell()
@@ -86,6 +92,13 @@ export function directPlayer({ changed, trouble }, { far = false }) {
     tell()
     await fade(0)
     if (mine === session) ask({ run: mine, tracks: tracks.map(({ id, from, to }) => ({ id, from, to })), first, at, ahead: far ? 30 : 12 })
+  }
+
+  function position() {
+    if (!tape) return null
+    const now = current(tape)
+    const began = tape.starts.length > 0 && out
+    return { at: began ? (now.from + tape.played - now.at) / began.context.sampleRate : tape.at, of: now.seconds ?? tape.tracks[now.index].seconds }
   }
 
   return {
@@ -110,6 +123,7 @@ export function directPlayer({ changed, trouble }, { far = false }) {
     },
     async resume() {
       if (!tape?.paused) return
+      if (tape.lost) return run(tape.albumId, tape.tracks, current(tape).index, position()?.at)
       tape.paused = false
       await out?.context.resume()
       void fade(1)
@@ -128,12 +142,7 @@ export function directPlayer({ changed, trouble }, { far = false }) {
       level = to
       if (out) out.loud.gain.setTargetAtTime(loudness(), out.context.currentTime, 0.02)
     },
-    position() {
-      if (!tape) return null
-      const now = current(tape)
-      const began = tape.starts.length > 0 && out
-      return { at: began ? (now.from + tape.played - now.at) / began.context.sampleRate : tape.at, of: now.seconds ?? tape.tracks[now.index].seconds }
-    },
+    position,
     async seek(at) {
       if (tape) void run(tape.albumId, tape.tracks, current(tape).index, at, tape.paused)
     },

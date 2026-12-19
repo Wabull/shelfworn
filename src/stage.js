@@ -30,7 +30,7 @@ const SWEEP = new Box3(new Vector3(-21.4, -6.3, -0.7), new Vector3(7.2, 6.3, 14.
 
 /**
  * @typedef {import('three').Texture} Texture
- * @typedef {{ print: Texture, label: Texture, native: number }} Skin `native`: the pixels the cover really has
+ * @typedef {{ print: Texture, label: Texture, native: number, blind?: boolean }} Skin `native`: the pixels the cover really has; `blind`: it has one that could not be seen when this was made
  * @typedef {{ x: number, y: number, width: number, height: number }} Rect
  * @typedef {{ ink: Texture, vivid: [number, number, number], lit: { rect: Rect | null, amount: number }[], mark: number }} List its lines that stand out: `lit`, three at most; `mark` underlines the third
  * @typedef {{ z: number, x: number, y: number }} Zoom how many times closer, and how far the picture moved, in half pictures

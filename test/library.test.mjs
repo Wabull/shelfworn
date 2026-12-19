@@ -206,6 +206,34 @@ test('the next time it opens with what it knew, and reads only what changed', as
   assert.deepEqual((await readdir(data)).sort(), ['library.json', 'settings.json'])
 })
 
+test('a disk that goes and comes back while it is open', async () => {
+  const dir = await folder({ 'music/Ana/Uno/1.flac': flacFile({ title: 'One' }), 'other/Beto/Dos/1.flac': flacFile({ title: 'Two' }) })
+  const [music, other] = [join(dir, 'music'), join(dir, 'other')]
+  const library = await openLibrary({ data: join(dir, 'data') })
+  await library.setFolders([music, other])
+  await until(library)
+  const ids = library.albums.map((a) => a.id)
+  const troubles = () => ids.map((id) => library.tracks(id)[0].trouble)
+  await rename(music, `${music}-gone`)
+  await library.look()
+  assert.deepEqual(troubles(), ['away', null])
+  assert.deepEqual(library.status().folders.map((f) => f.trouble), ['away', null])
+  // While it was away somebody put another disc in it.
+  await mkdir(join(`${music}-gone`, 'Ana/Tres'), { recursive: true })
+  await writeFile(join(`${music}-gone`, 'Ana/Tres/1.flac'), flacFile({ title: 'Three' }))
+  await library.look()
+  assert.equal(library.albums.length, 2)
+  await rename(`${music}-gone`, music)
+  await library.look()
+  await until(library)
+  assert.deepEqual(troubles(), [null, null])
+  assert.equal(library.albums.length, 3)
+
+  // It goes in the middle of being gone through: what was seen until then is not all there is.
+  await rename(music, `${music}-gone`)
+  assert.deepEqual(await scanFolder(music), { files: [], closed: [], away: true })
+})
+
 test('a reading cut half way goes on where it was', async () => {
   const dir = await folder(Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`music/A/B/${i + 1}.flac`, flacFile({ title: `T${i + 1}` })])))
   const data = join(dir, 'data')

@@ -56,6 +56,8 @@ function remember(key, value) {
     return null // a browser that keeps nothing
   }
 }
+/** The music's folders that are not connected now. */
+const folders = { away: /** @type {Set<string>} */ (new Set()) }
 const KEEP = 72 // skins kept on the graphics card; the ones not seen for longest go first
 
 const rows = createRows(albums, orderFor(remember('order')))
@@ -125,7 +127,7 @@ const order = (/** @type {Album} */ album, /** @type {object} */ how) =>
     jobs.set(++lastJob, resolve)
     painter.postMessage({ job: lastJob, album, small: away, ...how })
   })
-/** @type {(album: Album, how: { least: number, most: number, label: number }) => Promise<{ print: Pixels, spine: Pixels | null, native: number }>} */
+/** @type {(album: Album, how: { least: number, most: number, label: number }) => Promise<{ print: Pixels, spine: Pixels | null, native: number, blind: boolean }>} */
 const paint = order
 /** @type {(album: Album, tracks: List['tracks'], wide?: number) => Promise<{ ink: Pixels, lengths: number[], vivid: [number, number, number] }>} */
 const paintList = (album, tracks, wide) => order(album, { least: 48, most: 48, label: 0, titles: tracks.map((t) => t.title), quiet: tracks.flatMap((t, i) => (isQuiet(t) ? [i] : [])), wide })
@@ -161,8 +163,8 @@ function send(texture) {
 
 /** @param {Album} album @param {number} size the print's pixels @param {number} spineWide @returns {Promise<Skin>} */
 async function makeSkin(album, size, spineWide) {
-  const { print, spine, native } = await paint(album, { least: size, most: size, label: spineWide })
-  const skin = { print: skinTexture(print, stage.anisotropy), label: skinTexture(/** @type {Pixels} */ (spine), stage.anisotropy), native }
+  const { print, spine, native, blind } = await paint(album, { least: size, most: size, label: spineWide })
+  const skin = { print: skinTexture(print, stage.anisotropy), label: skinTexture(/** @type {Pixels} */ (spine), stage.anisotropy), native, blind }
   await Promise.all([send(skin.print), send(skin.label)])
   return skin
 }
@@ -1523,26 +1525,57 @@ async function askPace() {
 }
 document.addEventListener('visibilitychange', wake)
 
-/** The music's folders may have changed since the last time: they are looked at while the page is already there. */
+/** A disk went or came back: the open disc says what will not sound, and what was drawn without its cover is drawn again. */
+async function disksChanged() {
+  const c = state.chosen
+  if (c?.list) {
+    const tracks = await answer(`/api/tracks/${c.album.id}`).catch(() => [])
+    if (c.list && tracks.length === c.list.tracks.length) {
+      Object.assign(c.list, { tracks, wide: 0 })
+      void fineList()
+    }
+  }
+  if (folders.away.size) return
+  for (const [id, entry] of skins) {
+    const [old, album] = [entry.skin, albums.find((a) => a.id === id)]
+    if (!old?.blind || !album) continue
+    const skin = await makeSkin(album, LIST_PRINT, 128)
+    const leaves = skins.get(id) === entry ? old : skin
+    if (leaves === old) entry.skin = skin
+    leaves.print.dispose()
+    leaves.label.dispose()
+    wake()
+  }
+}
+
+/** Says which folders went and which are back. @param {import('../server/library/library.mjs').Status['folders']} all */
+function tellFolders(all) {
+  const gone = all.filter((f) => f.trouble === 'away').map((f) => f.path)
+  const left = gone.find((path) => !folders.away.has(path))
+  const back = [...folders.away].find((path) => !gone.includes(path))
+  if (!left && !back) return
+  folders.away = new Set(gone)
+  if (left) say(() => fill(words.folder_gone, { path: left }), 8000)
+  else say(() => fill(words.folder_back, { path: String(back) }))
+  void disksChanged()
+}
+
+/** The music's folders may have changed since the last time, and an external disk comes and goes: they are looked at for as long as the page is there. */
 async function watchLibrary() {
   if (!atFirst) return
   forVersion(atFirst.version)
   $('to-music').hidden = false
   const fresh = /** @type {HTMLButtonElement} */ ($('fresh'))
-  for (let now = atFirst; ; now = await libraryNow()) {
+  for (let now = atFirst; ; now = await libraryNow().catch(() => now)) {
     const changed = now.version !== atFirst.version
     const reading = now.phase === 'reading' && now.total > 60
-    if (now.phase === 'ready') {
-      const gone = now.folders.find((f) => f.trouble === 'away')
-      if (gone) say(() => fill(words.folder_gone, { path: gone.path }), 8000)
-    }
+    if (now.phase === 'ready') tellFolders(now.folders)
     const was = fresh.hidden
     fresh.hidden = !(changed || reading) || (reading && state.chosen !== null)
     if (was && !fresh.hidden) hud.come(FIRST)
     fresh.disabled = reading
     fresh.textContent = reading ? fill(words.still_reading, { percent: Math.floor((now.read / now.total) * 100) }) : words.new_discs
-    if (now.phase === 'ready') return
-    await new Promise((resolve) => setTimeout(resolve, 1500))
+    await new Promise((resolve) => setTimeout(resolve, now.phase === 'ready' ? 3000 : 1500))
   }
 }
 $('fresh').addEventListener('click', () => location.reload())

@@ -7,11 +7,14 @@ import { openSound } from '../sounds/open.js'
  * back as `reel`; `ahead`: seconds kept decoded; `start`: a track's first sample is on the tape; `over`: nothing could be played.
  * @typedef {{ id: string, from?: number, to?: number }} Wanted a track; `from` and `to` are its part of a file that has more
  * @typedef {{ run: number, tracks: Wanted[], first: number, at: number, ahead: number } | { quit: true } | { reel: MessagePort, rate: number }} Ask
- * @typedef {{ session: number, rate?: number, begin?: true, start?: { at: number, index: number, from: number, seconds?: number }, broken?: string, index?: number, over?: true }} Told
+ * `waits`: the disk went, and it will go on if it comes back soon; `lost`: it did not.
+ * @typedef {{ session: number, rate?: number, begin?: true, start?: { at: number, index: number, from: number, seconds?: number }, broken?: string, index?: number, waits?: true, lost?: true, over?: true }} Told
  */
 
 const PIECE = 1 << 20 // bytes asked for at a time
 const PATIENCE = 15 // times a piece is asked for again when the connection fails, a minute and a half in all
+const CUT = 4 // times it is when it comes cut short: a damaged disk does that always
+const DISK = 60000 // how long a disk that went is waited for: later, music that starts by itself is a fright
 
 let session = 0
 let ahead = 12
@@ -28,14 +31,41 @@ const wake = () => {
 }
 const tell = (/** @type {Told} */ told) => postMessage(told)
 
-/** Asks until somebody answers: a telephone loses its connection in a lift, and that is no reason to leave a track. @param {string} url @param {RequestInit} how */
+const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
+/** What the server said was wrong. @param {Uint8Array} body @returns {string} */
+const wrong = (body) => {
+  try {
+    return JSON.parse(new TextDecoder().decode(body)).error
+  } catch {
+    return 'unreadable'
+  }
+}
+
+/**
+ * Asks until somebody answers: a telephone loses its connection in a lift, and an external disk its
+ * cable, and that is no reason to leave a track.
+ * @param {string} url @param {RequestInit} how
+ */
 async function ask(url, how) {
   const mine = session
-  for (let tries = 0; ; tries++) {
+  let gone = 0
+  for (let [tries, cut] = [0, 0]; ; tries++) {
     const res = await fetch(url, how).catch(() => null)
-    if (res && res.status < 502) return res
-    if (tries >= PATIENCE || mine !== session) throw new Error('unreadable')
-    await new Promise((resolve) => setTimeout(resolve, Math.min(8000, 250 * 2 ** tries)))
+    const body = await res?.arrayBuffer().then((b) => new Uint8Array(b), () => null)
+    if (mine !== session) throw new Error('unreadable')
+    if (res && res.status < 502 && body) {
+      if (res.status < 400 || res.status === 416) return { status: res.status, headers: res.headers, body }
+      const error = wrong(body)
+      if (error !== 'away') throw new Error(error)
+      if (!gone) tell({ session: mine, waits: true })
+      gone ||= performance.now()
+      if (performance.now() - gone > DISK) throw new Error('away')
+      tries = cut = 0
+      await wait(1000)
+      continue
+    }
+    if (tries >= PATIENCE || (res && ++cut > CUT)) throw new Error('unreadable')
+    await wait(Math.min(8000, 250 * 2 ** tries))
   }
 }
 
@@ -43,11 +73,10 @@ async function ask(url, how) {
 async function openFile(id) {
   let total = Infinity
   const read = async (/** @type {number} */ from, size = PIECE) => {
-    const res = await ask(`/api/audio/${id}`, { headers: { range: `bytes=${from}-${from + size - 1}` } })
-    if (res.status === 416) return new Uint8Array(0)
-    if (res.status !== 206) throw new Error((await res.json().catch(() => null))?.error ?? 'unreadable')
-    total = Number(res.headers.get('content-range')?.split('/')[1])
-    return new Uint8Array(await res.arrayBuffer())
+    const { status, headers, body } = await ask(`/api/audio/${id}`, { headers: { range: `bytes=${from}-${from + size - 1}` } })
+    if (status === 416) return new Uint8Array(0)
+    total = Number(headers.get('content-range')?.split('/')[1])
+    return body
   }
   const head = await read(0)
   if (!head.length) throw new Error('empty_file')
@@ -151,12 +180,15 @@ async function feed({ id, from = 0, to }, index, at, mine, tape) {
 /** @param {Wanted[]} tracks @param {number} first @param {number} at @param {number} mine */
 async function run(tracks, first, at, mine) {
   const tape = { begun: false }
-  for (let i = first; i < tracks.length && mine === session; i++) {
+  let lost = false
+  for (let i = first; i < tracks.length && mine === session && !lost; i++) {
     await feed(tracks[i], i, i === first ? at : 0, mine, tape).catch((error) => {
-      if (mine === session) tell({ session: mine, broken: error.message, index: i })
+      lost = error.message === 'away' // and the rest of the disc with it
+      if (mine === session && !lost) tell({ session: mine, broken: error.message, index: i })
     })
   }
   if (mine !== session) return
+  if (lost) return tell({ session: mine, lost: true })
   if (tape.begun) reel?.port.postMessage({ session: mine, end: true })
   else tell({ session: mine, over: true })
 }

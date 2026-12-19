@@ -45,6 +45,7 @@ async function start() {
   const library = await openLibrary({ data: DATA, before: join(process.env.LOCALAPPDATA || '', 'B-Side', 'cache', 'library.json') })
   const address = await listen(createApp(library, { library, choose }))
   void library.refresh().catch(console.error)
+  library.watch()
 
   const pages = session.defaultSession
   pages.setPermissionRequestHandler((_, what, answer) => answer(what === 'fullscreen'))

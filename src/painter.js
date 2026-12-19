@@ -4,10 +4,10 @@ import { blankCover, discPrint, spineLabel, trackList } from './art.js'
 
 /** @typedef {import('./art.js').Album} Album */
 
-/** @param {Album} album @param {number} size its shorter side, at most @param {boolean} reduced whether to ask for one already made small @returns {Promise<{ image: ImageBitmap | OffscreenCanvas, native: number }>} */
+/** @param {Album} album @param {number} size its shorter side, at most @param {boolean} reduced whether to ask for one already made small @returns {Promise<{ image: ImageBitmap | OffscreenCanvas, native: number, blind?: boolean }>} `blind`: it has a cover that cannot be seen now */
 async function cover(album, size, reduced) {
   const res = album.hasCover ? await fetch(`/api/cover/${album.id}${reduced ? `?size=${size > 512 ? 1024 : 512}` : ''}`) : null
-  if (!res?.ok) return { image: blankCover(album), native: 4096 } // drawn here, so never coarse
+  if (!res?.ok) return { image: blankCover(album), native: 4096, blind: album.hasCover } // drawn here, so never coarse
   const image = await createImageBitmap(await res.blob())
   const native = Math.min(image.width, image.height)
   const k = size / native
@@ -26,7 +26,7 @@ function still(c) {
 
 addEventListener('message', async (/** @type {MessageEvent<{ job: number, album: Album, least: number, most: number, label: number, titles?: string[], quiet?: number[], wide?: number, small?: boolean }>} */ { data }) => {
   const { job, album, least, most, label, titles, quiet, wide, small = false } = data
-  const { image, native } = await cover(album, most, small).catch(() => ({ image: blankCover(album), native: 4096 }))
+  const { image, native, blind = false } = await cover(album, most, small).catch(() => ({ image: blankCover(album), native: 4096, blind: false }))
   if (titles) {
     const { list, lengths, vivid } = trackList(image, album, titles, wide, quiet)
     const ink = still(list)
@@ -34,5 +34,5 @@ addEventListener('message', async (/** @type {MessageEvent<{ job: number, album:
   }
   const print = still(discPrint(image, album, Math.max(least, Math.min(most, image.width, image.height))))
   const spine = label ? still(spineLabel(image, album, label)) : null
-  postMessage({ job, print, spine, native }, { transfer: [print, spine].flatMap((p) => (p ? [p.data.buffer] : [])) })
+  postMessage({ job, print, spine, native, blind }, { transfer: [print, spine].flatMap((p) => (p ? [p.data.buffer] : [])) })
 })

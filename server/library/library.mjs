@@ -200,6 +200,20 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
     return { size: info.size, missing: null }
   }
 
+  /** Looks whether each folder is still there: one that went says so at once, and one that is back is gone through again. */
+  async function look() {
+    for (const root of folders) {
+      const there = await isThere(root) // a network folder can take long to say no
+      if (phase !== 'ready' || !folders.includes(root)) return
+      const was = troubles.get(root)
+      if (!there && was?.trouble !== 'away') troubles.set(root, { trouble: 'away', closed: 0 })
+      if (there && was?.trouble === 'away') {
+        troubles.delete(root)
+        return refresh()
+      }
+    }
+  }
+
   return {
     get albums() {
       return albums
@@ -226,6 +240,18 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
     /** Where there may be music, to choose from. */
     find: () => find(),
     refresh,
+    look,
+    /** Keeps looking, for as long as the program is open. @param {number} [every] milliseconds @returns {() => void} to stop */
+    watch(every = 3000) {
+      let on = true
+      const next = () => void setTimeout(async () => {
+        if (!on) return
+        await look().catch(console.error)
+        next()
+      }, every).unref()
+      next()
+      return () => void (on = false)
+    },
     /** @param {unknown} said */
     async setFolders(said) {
       folders = cleanFolders(said)
