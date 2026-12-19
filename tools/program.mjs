@@ -1,10 +1,11 @@
 // The program itself, as a person gets it: opened with made-up music and a data folder of its own,
 // hidden and silent, and looked at from outside.
 //
-//   node tools/program.mjs [path to Shelfworn.exe] [--here] [--software]
+//   node tools/program.mjs [path to Shelfworn.exe] [--here] [--software | --integrated]
 //
 // With --here it keeps its data where a person's goes, and only if there is none. With --software it
-// draws without the graphics card, with what Windows has for a PC whose card is of no use.
+// draws without the graphics card, with what Windows has for a PC whose card is of no use; with
+// --integrated, with the processor's own graphics, as on a PC without a card.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -17,6 +18,7 @@ import { flacFile, JPEG } from './made.mjs'
 
 const here = process.argv.includes('--here')
 const software = process.argv.includes('--software')
+const integrated = process.argv.includes('--integrated')
 const program = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'dist/win-unpacked/Shelfworn.exe'
 const dir = await mkdtemp(join(tmpdir(), 'shelfworn-program-'))
 const [data, music] = [here ? join(process.env.LOCALAPPDATA ?? '', 'Shelfworn') : join(dir, 'data'), join(dir, 'music')]
@@ -41,7 +43,7 @@ const PORT = 9300 + Math.floor(Math.random() * 500)
 /** Opens it, and gives its page. */
 async function open() {
   const began = performance.now()
-  const child = spawn(program, [`--remote-debugging-port=${PORT}`, ...(software ? ['--disable-gpu', '--enable-logging=stderr'] : []), ...(process.env.CI ? ['--enable-unsafe-swiftshader'] : [])], { env: { ...process.env, SHELFWORN_HIDDEN: '1', ...(here ? {} : { SHELFWORN_DATA: data, LOCALAPPDATA: join(dir, 'local') }) }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(program, [`--remote-debugging-port=${PORT}`, ...(software ? ['--disable-gpu', '--enable-logging=stderr'] : []), ...(integrated ? ['--force_low_power_gpu'] : []), ...(process.env.CI ? ['--enable-unsafe-swiftshader'] : [])], { env: { ...process.env, SHELFWORN_HIDDEN: '1', ...(here ? {} : { SHELFWORN_DATA: data, LOCALAPPDATA: join(dir, 'local') }) }, stdio: ['ignore', 'pipe', 'pipe'] })
   said = ''
   for (const from of [child.stdout, child.stderr]) from.on('data', (d) => (said += d))
   /** @type {import('puppeteer-core').Browser | null} */
@@ -77,10 +79,11 @@ try {
   await it.page.waitForFunction((path) => [...document.querySelectorAll('#folders label')].some((l) => l.textContent?.includes(path)), {}, music)
   await it.page.click('#done')
   await ready
-  const seen = await it.page.evaluate(() => ({ discs: /** @type {any} */ (window).cds.albums.length, light: /** @type {any} */ (window).cds.stage.modest, drawn: /** @type {any} */ (window).cds.stage.drawn() }))
+  const seen = await it.page.evaluate(() => ({ discs: /** @type {any} */ (window).cds.albums.length, light: /** @type {any} */ (window).cds.stage.modest, card: /** @type {any} */ (window).cds.stage.card, drawn: /** @type {any} */ (window).cds.stage.drawn() }))
   assert.equal(seen.discs, 13)
   assert.ok(seen.drawn > 3)
-  step(`the ${seen.discs} discs of the folder appear, ${seen.drawn} in the picture, ${seen.light ? 'light' : 'full'} drawing`)
+  step(`the ${seen.discs} discs of the folder appear, ${seen.drawn} in the picture, ${seen.light ? 'light' : 'full'} drawing on ${seen.card}`)
+  if (software || integrated) assert.ok(seen.light && !/NVIDIA/.test(seen.card), 'without a card of its own the PC draws lightly')
 
   const safe = await it.page.evaluate(async () => {
     const w = /** @type {any} */ (window)
