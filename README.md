@@ -73,7 +73,7 @@ La PC puede dejar que un celular vea la colección y la escuche desde afuera. Vi
 { "outside": "la-pc.ejemplo.ts.net" }
 ```
 
-El servidor sigue en 127.0.0.1. Hace falta algo que traiga el celular hasta acá por HTTPS y conserve ese nombre, como `tailscale serve` hacia el puerto 47800. `npm run serve` lo deja andando sin ventana en la PC.
+El servidor sigue en 127.0.0.1. Hace falta algo que traiga el celular hasta acá por HTTPS y conserve ese nombre, como `tailscale serve --bg 47801`. El puerto 47801 es solo para lo que llega de afuera: deja mirar y escuchar, y nada más. El 47800 es el de esta PC y no hay que compartirlo. `npm run serve` lo deja andando sin ventana en la PC.
 
 Desde afuera solo se mira y se escucha: las órdenes a AIMP, la placa de la PC y el apagado quedan cerrados. Las carátulas llegan en chico y quedan guardadas en el navegador; la música llega de a partes, medio minuto por delante, y si se corta la conexión espera en lugar de saltear temas. El plástico se dibuja más simple, sin deformar lo que tiene detrás: es el modo que en la PC se prueba con `?light`.
 

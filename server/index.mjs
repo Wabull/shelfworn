@@ -28,7 +28,8 @@ function onWindows(/** @type {number} */ windows) {
 
 // Optional: { "output": "aimp" } lets AIMP make the sound, through B-Side, instead of the page.
 // And { "outside": "the-pc.example.ts.net" }: the one name a telephone may come by, through something
-// that brings it here over HTTPS. It can look and listen; AIMP and the rest of the PC stay closed to it.
+// that brings it over HTTPS to the next port, which is only for that: there it can look and listen, and
+// nothing it says of itself opens AIMP or the rest of the PC.
 const { output = 'direct', outside = '' } = JSON.parse(await readFile(new URL('../config.json', import.meta.url), 'utf8').catch(() => '{}'))
 if (typeof outside !== 'string' || !/^([a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?)?$/.test(outside)) throw new Error('config.json: "outside" is one whole name in small letters, like the-pc.example.ts.net')
 const { shrink } = outside ? await import('./shrink.mjs') : { shrink: undefined }
@@ -36,7 +37,12 @@ const { shrink } = outside ? await import('./shrink.mjs') : { shrink: undefined 
 void freeOnCard() // wakes the card, so the page has its answer sooner
 // Somebody who had B-Side already said where the music is.
 const library = await openLibrary({ before: join(process.env.LOCALAPPDATA || '', 'B-Side', 'cache', 'library.json') })
-const app = createApp(library, { output, onWindows, outside, shrink, library, choose: chooseFolder })
+const app = createApp(library, { output, onWindows, library, choose: chooseFolder })
+if (outside) {
+  const away = createApp(library, { outside, shrink })
+  away.on('error', (error) => console.error(`Nobody can come from outside: ${error.message}`))
+  away.listen(PORT + 1, '127.0.0.1', () => console.log(`For ${outside}: http://127.0.0.1:${PORT + 1}/`))
+}
 void library.refresh().catch(console.error)
 library.watch()
 library.complete(createOnline())

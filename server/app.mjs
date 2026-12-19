@@ -10,17 +10,20 @@ import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { freeOnCard } from './card.mjs'
 import { askDj, djCall } from './dj.mjs'
+import { createKeep, createTurns } from './limits.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const MOUNTS = { '/src/': 'src', '/vendor/three/': 'node_modules/three', '/': 'public' }
 /** @type {Record<string, string>} */
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.glb': 'model/gltf-binary', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
 
-/** What only this PC's own page is for: orders to AIMP, the music's folders, its graphics card, and how the server knows when to stop. */
-const HERE_ONLY = /^\/api\/(dj\/|library|card$|alive$)/
+/** All there is for the page outside, besides its own files: orders to AIMP, the music's folders, this PC's card and whatever comes later are not. */
+const OUTSIDE = /^\/api\/(albums$|config$|(cover|tracks|audio)\/)/
 /** The sides a cover is made smaller to for the page outside, in pixels. */
 const SIZES = ['512', '1024']
 const WEEK = 'private, max-age=604800'
+const KEPT = 64 << 20 // bytes of small covers and squeezed files
+const SLOW = 30000 // milliseconds without taking a byte of a cover
 const squeeze = { br: promisify(brotliCompress), gzip: promisify(gzip) }
 
 /**
@@ -70,38 +73,30 @@ export function rangeOf(range, size) {
  *   audio: (id: string) => Promise<{ path: string, size: number, missing: string | null, type?: string } | null> }} collection
  * @param {object} [options]
  * @param {typeof askDj} [options.ask] @param {string} [options.output] @param {typeof freeOnCard} [options.card] @param {(open: number) => void} [options.onWindows]
- * @param {string} [options.outside] the one name, besides this PC's own, the page answers to; only to look and listen
+ * @param {string} [options.outside] this server is the one for outside: it answers only to this name, and only to look and listen. Anyone can write any name on what they send, so who is at this PC is told by the port, never by the name
  * @param {(bytes: Buffer, side: number) => Promise<{ bytes: Buffer, type: string }>} [options.shrink]
  * @param {Pick<Library, 'status' | 'find' | 'refresh' | 'setFolders' | 'setOnline'>} [options.library] @param {(title: string) => Promise<string | null>} [options.choose] Windows' window to choose a folder
  */
 export function createApp(collection, { ask = askDj, output = 'direct', card = freeOnCard, onWindows = () => {}, outside = '', shrink, library, choose = async () => null } = {}) {
   let windows = 0
-  /** Squeezed files and small covers, as they were sent. @type {Map<string, Promise<any>>} */
-  const made = new Map()
-  const once = (/** @type {string} */ key, /** @type {() => Promise<any>} */ make) => {
-    const was = made.get(key)
-    if (was) return was
-    const is = make()
-    made.set(key, is)
-    is.catch(() => made.delete(key))
-    if (made.size > 400) made.delete(/** @type {string} */ (made.keys().next().value))
-    return is
-  }
+  const away = outside !== ''
+  /** Squeezed files and small covers, as they were sent. */
+  const once = createKeep(KEPT, (made) => (made?.bytes ?? made)?.length ?? 0)
+  const turns = createTurns(4, 400)
   return createServer(async (req, res) => {
     const send = (/** @type {number} */ status, /** @type {any} */ body, type = 'application/json; charset=utf-8', cache = 'no-store') => {
       res.writeHead(status, { 'content-type': type, 'cache-control': cache, 'x-content-type-options': 'nosniff' })
       res.end(type.startsWith('application/json') ? JSON.stringify(body) : body)
     }
     try {
-      // Only this PC's own page, and the one name allowed outside: no other site, and no other name that resolves here.
+      // Only this server's own page: no other site, and no other name that resolves here.
       const host = req.headers.host ?? ''
       const origin = req.headers.origin
-      const away = outside !== '' && host === outside
-      if (!(away || /^(127\.0\.0\.1|localhost):\d+$/.test(host)) || (origin !== undefined && origin !== `${away ? 'https' : 'http'}://${host}`)) return send(403, { error: 'forbidden' })
+      if (!(away ? host === outside : /^(127\.0\.0\.1|localhost):\d+$/.test(host)) || (origin !== undefined && origin !== `${away ? 'https' : 'http'}://${host}`)) return send(403, { error: 'forbidden' })
       const url = new URL(req.url ?? '/', `http://${host}`)
       const path = decodeURIComponent(url.pathname)
 
-      if (away && HERE_ONLY.test(path)) return send(403, { error: 'only_here' })
+      if (away && path.startsWith('/api/') && !OUTSIDE.test(path)) return send(403, { error: 'only_here' })
       /** Over a telephone's connection every byte counts. @param {Buffer | string} body @param {string} type @param {string} tag what it is, and which version */
       const squeezed = async (body, type, tag) => {
         const how = away ? /** @type {const} */ (['br', 'gzip']).find((h) => new RegExp(`\\b${h}\\b`).test(String(req.headers['accept-encoding']))) : undefined
@@ -159,6 +154,11 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
         const id = path.slice('/api/cover/'.length)
         const size = url.searchParams.get('size')
         if (size && !(shrink && SIZES.includes(size))) return send(400, { error: 'no such size' })
+        // Each can be large, and stays in memory until it has been taken.
+        const done = await turns.take()
+        if (!done) return send(503, { error: 'busy' })
+        res.on('close', done).setTimeout(SLOW, () => void res.destroy())
+        if (res.destroyed) return done()
         const cover = await (size && shrink ? once(`${size} ${id}`, async () => {
           const whole = await collection.cover(id)
           return whole && shrink(whole.bytes, Number(size))

@@ -155,13 +155,13 @@ test('outside it answers to one name, over HTTPS, and only to look and listen', 
     }
     assert.deepEqual([asked.length, counts.length], [orders, windows], 'nothing was asked of AIMP and no window was counted')
     assert.deepEqual(JSON.parse((await get('/api/config', { headers: from })).bytes), { output: 'direct', away: true, library: false })
-    assert.deepEqual(JSON.parse((await get('/api/config')).bytes), { output: 'aimp', away: false, library: false }, 'the PC goes on as it was')
+    assert.equal((await get('/api/config')).status, 403, 'this PC has its own port')
     for (let i = 0; i < 2; i++) assert.equal(String((await get('/api/cover/a1?size=512', { headers: from })).bytes), 'small whole')
     assert.deepEqual(sides, [512], 'made small once')
     assert.equal((await get('/api/cover/a1?size=513', { headers: from })).status, 400)
     assert.equal((await get('/api/cover/b1?size=512', { headers: from })).status, 404)
     const page = { ...from, 'accept-encoding': 'gzip, br' }
-    assert.ok((await get('/src/main.js', { headers: page })).bytes.length < 0.4 * (await get('/src/main.js')).bytes.length)
+    assert.ok((await get('/src/main.js', { headers: page })).bytes.length < 0.4 * (await get('/src/main.js', { headers: from })).bytes.length)
     assert.deepEqual(JSON.parse(String(brotliDecompressSync((await get('/api/albums', { headers: page })).bytes))), albums)
   } finally {
     port = was
@@ -186,4 +186,63 @@ test('unless it is asked for, no name is let in from outside', async () => {
     })
     assert.equal(said, 'HTTP/1.1 403', line)
   }
+})
+
+/** Another server for a while, asked at its own port. @param {Parameters<typeof createApp>} how @param {() => Promise<void>} then */
+async function withServer(how, then) {
+  const other = createApp(...how)
+  await new Promise((resolve) => other.listen(0, '127.0.0.1', () => resolve(undefined)))
+  const was = port
+  port = /** @type {import('node:net').AddressInfo} */ (other.address()).port
+  try {
+    await then()
+  } finally {
+    port = was
+    other.close()
+    other.closeAllConnections()
+  }
+}
+const nothing = { albums, tracks: () => [], audio: async () => null, cover: async () => null }
+
+test('who comes from outside does not become this PC by saying so', async () => {
+  /** @type {any[]} */
+  const done = []
+  const library = /** @type {any} */ ({ status: () => ({ folders: ['secret'] }), find: async () => done.push('find'), refresh: async () => done.push('refresh'), setFolders: async () => done.push('folders'), setOnline: async () => done.push('online') })
+  await withServer([nothing, { outside: 'the-pc.example.ts.net', library, ask: async (call) => (done.push(call), { status: 200, body: {} }) }], async () => {
+    for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, 'localhost:47800', 'the-pc.example.ts.net']) {
+      for (const path of ['/api/library', '/api/library/folders', '/api/library/refresh', '/api/dj/play', '/api/card', '/api/something-new']) {
+        for (const method of ['GET', 'POST']) assert.equal((await get(path, { method, headers: { host }, body: method === 'POST' ? '{}' : undefined })).status, 403, `${method} ${path} as ${host}`)
+      }
+    }
+    assert.deepEqual(done, [])
+    assert.equal((await get('/api/albums', { headers: { host: 'the-pc.example.ts.net' } })).status, 200)
+  })
+})
+
+test('few covers are read at once, however many are asked for, and all of them come', async () => {
+  let [now, most] = [0, 0]
+  const cover = async () => {
+    most = Math.max(most, ++now)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    now--
+    return { bytes: Buffer.from([0xff, 0xd8, 1]), type: 'image/jpeg' }
+  }
+  await withServer([{ ...nothing, cover }, {}], async () => {
+    const all = await Promise.all(Array.from({ length: 60 }, (_, i) => get(`/api/cover/a${i}`)))
+    assert.ok(all.every((r) => r.status === 200))
+    assert.ok(most <= 4, `${most} at once`)
+  })
+})
+
+test('the small covers kept take no more memory than they may', async () => {
+  let made = 0
+  const how = { outside: 'the-pc.example.ts.net', shrink: async () => (made++, { bytes: Buffer.alloc(1 << 20), type: 'image/webp' }) }
+  await withServer([{ ...nothing, cover: async () => ({ bytes: Buffer.from('whole'), type: 'image/jpeg' }) }, how], async () => {
+    const ask = (/** @type {number} */ i) => get(`/api/cover/a${i}?size=512`, { headers: { host: 'the-pc.example.ts.net' } })
+    for (let i = 0; i < 100; i++) await ask(i)
+    await ask(99)
+    assert.equal(made, 100, 'the last ones are still there')
+    await ask(0)
+    assert.equal(made, 101, 'the first ones made room')
+  })
 })
