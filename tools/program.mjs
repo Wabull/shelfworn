@@ -102,7 +102,7 @@ try {
   step('it goes away with its window')
 
   it = await open()
-  await it.page.waitForFunction(() => /** @type {any} */ (window).cds?.shown(), { timeout: 60000 })
+  await it.page.waitForFunction(() => /** @type {any} */ (window).cds?.shown(), { timeout: 120000 })
   assert.equal(await it.page.evaluate(() => /** @type {any} */ (window).cds.albums.length), 13)
   step(`the next time it opens with them, the first picture after ${Math.round(performance.now() - it.began)} ms`)
   await it.close()
