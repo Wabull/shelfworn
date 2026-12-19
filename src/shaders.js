@@ -368,6 +368,10 @@ void main() {
 }`
 }
 
+/** Half a step of noise on the screen's own pixels, so a dark gradient does not band. */
+const GRAIN = /* glsl */ `
+float grain() { return (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0; }`
+
 /** Last pass: the edges of the picture go soft and milky, over a near-black room with a blue heart. */
 export const FINISH = {
   vertexShader: FULL,
@@ -379,6 +383,7 @@ uniform vec2 uTexel;
 uniform float uFade;
 uniform float uMist;
 uniform vec3 uZoom;      // how much closer, and how far the picture has moved
+${GRAIN}
 vec3 toScreen(vec3 c) {
   vec3 rolled = 0.75 + 0.25 * (1.0 - exp(-(c - 0.75) * 2.2));
   c = mix(c, rolled, step(0.75, c));
@@ -400,8 +405,72 @@ void main() {
   col *= uFade;
   vec2 q = (whole * 0.5 + 0.5 - vec2(0.5, 0.54)) / vec2(0.42, 0.36);
   col += vec3(0.00004, 0.00010, 0.0017) * exp(-dot(q, q) * 1.6);
-  // Half a step of noise, so the dark gradient does not band.
-  float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-  gl_FragColor = vec4(toScreen(col) + grain / 255.0, 1.0);
+  gl_FragColor = vec4(toScreen(col) + grain(), 1.0);
+}`
+}
+
+/**
+ * The finished picture on a screen with more pixels than were drawn. Each pixel looks at the twelve round
+ * it, finds which way the edge there runs, and mixes them along it and not across: a thin line stays a
+ * line, without steps. It is never past the four nearest, so no edge gets a halo and nothing glitters when
+ * it moves. It works on the colours as the eye has them. The way of doing it is AMD's: the EASU pass of
+ * FidelityFX Super Resolution 1, whose licence is in licenses/fsr1.txt.
+ */
+export const STRETCH = {
+  vertexShader: FULL,
+  fragmentShader: /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D uFrom;
+uniform vec2 uDrawn;     // the pixels that were drawn
+uniform float uEdge;     // how much of the edge that stretching takes is given back
+uniform bool uSimply;    // only mixed, for a card that is waking
+${GRAIN}
+vec2 way = vec2(0.0);
+float sure = 0.0;
+// What a drawn pixel says of the edge, from the light of the ones above, left, right and below, with its share w.
+void ask(float w, float above, float left, float here, float right, float below) {
+  vec2 rise = vec2(right - left, below - above);
+  vec2 most = max(abs(vec2(right, below) - here), abs(here - vec2(left, above)));
+  vec2 k = clamp(abs(rise) / max(most, 1e-5), 0.0, 1.0);
+  way += rise * w;
+  sure += dot(k, k) * w;
+}
+float light(vec3 c) { return dot(c, vec3(0.5, 1.0, 0.5)); }
+void main() {
+  if (uSimply) {
+    gl_FragColor = vec4(texture2D(uFrom, vUv).rgb + grain(), 1.0);
+    return;
+  }
+  vec2 p = vUv * uDrawn - 0.5;
+  vec2 f = fract(p);
+  ivec2 at = ivec2(floor(p)), last = ivec2(uDrawn) - 1;
+  // Four by four, without the corners.
+  #define LOOK(x, y) texelFetch(uFrom, clamp(at + ivec2(x, y), ivec2(0), last), 0).rgb
+  vec3 b = LOOK(0, -1), c = LOOK(1, -1);
+  vec3 e = LOOK(-1, 0), g0 = LOOK(0, 0), g1 = LOOK(1, 0), h = LOOK(2, 0);
+  vec3 i = LOOK(-1, 1), g2 = LOOK(0, 1), g3 = LOOK(1, 1), l = LOOK(2, 1);
+  vec3 n = LOOK(0, 2), o = LOOK(1, 2);
+  float l0 = light(g0), l1 = light(g1), l2 = light(g2), l3 = light(g3);
+  ask((1.0 - f.x) * (1.0 - f.y), light(b), light(e), l0, l1, l2);
+  ask(f.x * (1.0 - f.y), light(c), l0, l1, light(h), l3);
+  ask((1.0 - f.x) * f.y, l0, light(i), l2, l3, light(n));
+  ask(f.x * f.y, l1, l2, l3, light(l), light(o));
+  float size = dot(way, way);
+  way = size < 3e-5 ? vec2(1.0, 0.0) : way / sqrt(size);
+  sure *= 0.5;
+  sure *= sure;
+  // The surer the edge, the longer the mix along it and the narrower across.
+  vec2 reach = vec2(1.0 + (1.0 / max(abs(way.x), abs(way.y)) - 1.0) * sure, 1.0 - 0.5 * sure);
+  float lobe = 0.5 - 0.29 * sure;
+  vec4 sum = vec4(0.0);
+  #define MIX(colour, right, up) { vec2 d = vec2(right, up) - f; d = vec2(dot(d, way), dot(d, vec2(-way.y, way.x))) * reach; \
+    float r = min(dot(d, d), 1.0 / lobe), inner = 0.4 * r - 1.0, outer = lobe * r - 1.0; \
+    sum += vec4(colour, 1.0) * (1.5625 * inner * inner - 0.5625) * outer * outer; }
+  MIX(b, 0.0, -1.0) MIX(c, 1.0, -1.0) MIX(e, -1.0, 0.0) MIX(g0, 0.0, 0.0) MIX(g1, 1.0, 0.0) MIX(h, 2.0, 0.0)
+  MIX(i, -1.0, 1.0) MIX(g2, 0.0, 1.0) MIX(g3, 1.0, 1.0) MIX(l, 2.0, 1.0) MIX(n, 0.0, 2.0) MIX(o, 1.0, 2.0)
+  vec3 col = sum.rgb / sum.a;
+  col += uEdge * (col - mix(mix(g0, g1, f.x), mix(g2, g3, f.x), f.y));
+  col = clamp(col, min(min(g0, g1), min(g2, g3)), max(max(g0, g1), max(g2, g3)));
+  gl_FragColor = vec4(col + grain(), 1.0);
 }`
 }

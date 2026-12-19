@@ -8,16 +8,20 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { hairlines } from './art.js'
+import { around, inLayers, touch } from './layers.js'
 import { lensFor, standBack } from './layouts.js'
-import { fineness } from './quality.js'
-import { ROOM, BEFORE, BLUR, FINISH, GLASS, SOLID } from './shaders.js'
+import { fineness, shownOf } from './quality.js'
+import { ROOM, BEFORE, BLUR, FINISH, GLASS, SOLID, STRETCH } from './shaders.js'
 import { onItsSide, PRINT } from './tracklist.js'
+import { createWaking, SOON } from './waking.js'
 
 /** Where the disc lies in the model, in centimetres (blender/case.py). */
 const DISC = new Vector2(0.73, 0)
 const DISC_RADIUS = 5.65
 /** Cases less tall than this, in picture heights, are drawn the cheap way. */
 const SMALL = 0.2
+/** Copies of the picture that wake the card: about as much work as half a light picture. */
+const CALLS = 6
 /** The lid turns about the middle of the spine column, so its edge ends against the spine. */
 const HINGE_X = -6.35
 const DISC_BOX = new Box3(new Vector3(DISC.x - 5.7, -5.7, -0.1), new Vector3(DISC.x + 5.7, 5.7, 0.35))
@@ -31,8 +35,9 @@ const SWEEP = new Box3(new Vector3(-21.4, -6.3, -0.7), new Vector3(7.2, 6.3, 14.
 /**
  * @typedef {import('three').Texture} Texture
  * @typedef {{ print: Texture, label: Texture, native: number, blind?: boolean }} Skin `native`: the pixels the cover really has; `blind`: it has one that could not be seen when this was made
- * @typedef {{ x: number, y: number, width: number, height: number }} Rect
- * @typedef {{ ink: Texture, vivid: [number, number, number], lit: { rect: Rect | null, amount: number }[], mark: number }} List its lines that stand out: `lit`, three at most; `mark` underlines the third
+ * @typedef {{ x: number, y: number, width: number, height: number }} Row
+ * @typedef {import('./layers.js').Rect} Rect
+ * @typedef {{ ink: Texture, vivid: [number, number, number], lit: { rect: Row | null, amount: number }[], mark: number }} List its lines that stand out: `lit`, three at most; `mark` underlines the third
  * @typedef {{ z: number, x: number, y: number }} Zoom how many times closer, and how far the picture moved, in half pictures
  * @typedef {{ track: number, trackShows: number, volume: number, volumeShows: number }} Gauge
  * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number, list?: List | null, tall?: boolean, gauge?: Gauge, focus?: number, fade?: number, seen?: boolean }} Placed `tall`: it opens on its side, and its list is read that way; `focus`: lit as the one the keyboard is on; `fade`: how much of it there is, 1 if nothing is said; `seen`: filled in by draw
@@ -265,22 +270,50 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     caseMatrix
   )
 
-  // Half the weight for light drawing. Its dark tones are coarser, and the last pass's noise hides it.
-  const picture = { ...(light ? { type: UnsignedInt101111Type, format: RGBFormat } : { type: HalfFloatType }), minFilter: LinearFilter, magFilter: LinearFilter }
-  // The cases are drawn with several samples a pixel: their bevels are thinner than one. `copy` is that
-  // picture with the samples averaged, which the plastic bends and the last pass shows.
-  const target = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
-  let many = gl.createFramebuffer()
-  let [manyColour, manyDepth] = [gl.createRenderbuffer(), gl.createRenderbuffer()]
-  // Missing from three's types; made for headsets, which bring their own framebuffer too.
-  const adopt = () => /** @type {any} */ (renderer).setRenderTargetFramebuffer(target, many)
-  const copy = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
-  // What the last pass shows. Apart from `copy`, which is in use while only part of the picture is drawn.
-  const shown = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
+  /** Half the weight, for light drawing: its dark tones are coarser, and the last pass's noise hides it. */
+  const LIGHTER = { type: UnsignedInt101111Type, format: RGBFormat }
+  const picture = { ...(light ? LIGHTER : { type: HalfFloatType }), minFilter: LinearFilter, magFilter: LinearFilter }
+  /**
+   * Where the cases are drawn, with several samples a pixel: their bevels are thinner than one. `copy` is
+   * that picture with the samples averaged, for the plastic to bend; `shown`, for the last pass, is apart
+   * from it because `copy` is in use while only part of the picture is drawn.
+   */
+  function createCanvas(lighter = light) {
+    const how = { ...picture, ...(lighter ? LIGHTER : {}), depthBuffer: false }
+    const [target, copy, shown] = [0, 1, 2].map(() => new WebGLRenderTarget(1, 1, how))
+    const own = () => ({ many: gl.createFramebuffer(), colour: gl.createRenderbuffer(), depth: gl.createRenderbuffer() })
+    const made = {
+      target, copy, shown, ...own(),
+      /** After the card was taken away. */
+      again: () => void Object.assign(made, own()),
+      /** @param {number} w @param {number} h @param {number} samples @param {boolean} asks whether the card has to say if there was room @returns {boolean} false when it says there was not */
+      resize(w, h, samples, asks) {
+        for (const t of [target, copy, shown]) t.setSize(w, h)
+        // Missing from three's types; made for headsets, which bring their own framebuffer too. A new size forgets it.
+        ;/** @type {any} */ (renderer).setRenderTargetFramebuffer(target, made.many)
+        renderer.state.bindFramebuffer(gl.FRAMEBUFFER, made.many)
+        for (const [buffer, format, at] of /** @type {const} */ ([[made.colour, lighter ? gl.R11F_G11F_B10F : gl.RGBA16F, gl.COLOR_ATTACHMENT0], [made.depth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]])) {
+          gl.bindRenderbuffer(gl.RENDERBUFFER, buffer)
+          gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, w, h)
+          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, buffer)
+        }
+        gl.bindRenderbuffer(gl.RENDERBUFFER, null)
+        const whole = !asks || gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+        renderer.initRenderTarget(copy)
+        renderer.initRenderTarget(shown)
+        return whole
+      }
+    }
+    return made
+  }
+  const fine = createCanvas()
+  /** For the first pictures of a movement, while the card wakes. */
+  const quick = light ? null : createCanvas(true)
+  /** The one being drawn on. */
+  let on = fine
   const softA = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
   const half = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
   const softB = new WebGLRenderTarget(1, 1, { ...picture, depthBuffer: false })
-  shared.uBehind.value = copy.texture
 
   const pass = (/** @type {{ vertexShader: string, fragmentShader: string }} */ shader, /** @type {Record<string, { value: any }>} */ uniforms) => {
     const mesh = new Mesh(full, new ShaderMaterial({ ...shader, uniforms, depthTest: false, depthWrite: false, blending: NoBlending }))
@@ -288,10 +321,14 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     return { scene: new Scene().add(mesh), uniforms }
   }
   const blur = pass(BLUR, { uFrom: { value: null }, uStep: { value: new Vector2() } })
-  const finish = pass(FINISH, { uSharp: { value: shown.texture }, uSoft: { value: softA.texture }, uTexel: { value: new Vector2() }, uFade: { value: 1 }, uMist: { value: 1 }, uZoom: { value: new Vector3(1, 0, 0) } })
+  const finish = pass(FINISH, { uSharp: { value: fine.shown.texture }, uSoft: { value: softA.texture }, uTexel: { value: new Vector2() }, uFade: { value: 1 }, uMist: { value: 1 }, uZoom: { value: new Vector3(1, 0, 0) } })
+  // The finished picture, where the screen has more pixels than are drawn.
+  const finished = new WebGLRenderTarget(1, 1, { depthBuffer: false })
+  const stretch = pass(STRETCH, { uFrom: { value: finished.texture }, uDrawn: { value: size }, uEdge: { value: 0.5 }, uSimply: { value: false } })
+  let stretched = false
 
   // Puts back what was behind a case, as much as the case is gone.
-  const before = new ShaderMaterial({ ...BEFORE, uniforms: { uBefore: { value: shown.texture }, uSize: { value: size }, uGone: { value: 0 } }, depthTest: false, depthWrite: false, transparent: true, blending: NormalBlending })
+  const before = new ShaderMaterial({ ...BEFORE, uniforms: { uBefore: { value: fine.shown.texture }, uSize: { value: size }, uGone: { value: 0 } }, depthTest: false, depthWrite: false, transparent: true, blending: NormalBlending })
   const veil = new Scene().add(Object.assign(new Mesh(full, before), { frustumCulled: false }))
 
   lightRoom()
@@ -317,44 +354,34 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
   function resize({ sharp, samples, clear = false }) {
     reshape()
     unbent = clear
-    const ratio = Math.min(2, window.devicePixelRatio || 1)
+    const ratio = light ? Math.min(2, window.devicePixelRatio || 1) : window.devicePixelRatio || 1
     const w = canvas.clientWidth || 1
     const h = canvas.clientHeight || 1
     const wanted = [w, h, ratio, sharp, samples].join()
     if (lost || wanted === made) return true
     made = wanted
-    const k = fineness((w * h * ratio * ratio) / 1e6, sharp)
-    // Pixels nobody has drawn are not worth the card's time either: the page stretches the canvas.
-    const own = ratio * Math.min(1, k)
-    if (renderer.domElement.width !== Math.floor(w * own) || renderer.domElement.height !== Math.floor(h * own)) {
-      renderer.setPixelRatio(own)
+    const own = (w * h * ratio * ratio) / 1e6
+    const k = fineness(own, sharp)
+    size.set(Math.round(w * ratio * k), Math.round(h * ratio * k))
+    // The canvas has the screen's pixels whatever the level. On a weak card the page itself stretches it.
+    const shows = ratio * (light ? Math.min(1, k) : shownOf(own))
+    stretched = !light && k < shownOf(own)
+    if (renderer.domElement.width !== Math.floor(w * shows) || renderer.domElement.height !== Math.floor(h * shows)) {
+      renderer.setPixelRatio(shows)
       renderer.setSize(w, h, false)
     }
-    size.set(Math.round(w * ratio * k), Math.round(h * ratio * k))
+    finished.setSize(stretched ? size.x : 1, stretched ? size.y : 1)
     // Asking the card waits for all it has been given to do, half a second when it is slow. What has fitted once is not asked again.
     const asks = size.x * size.y * samples > room
     if (asks) while (gl.getError() !== gl.NO_ERROR); // not ours
-    target.setSize(size.x, size.y)
-    copy.setSize(size.x, size.y)
-    shown.setSize(size.x, size.y)
-    adopt() // a new size forgets it
-    renderer.state.bindFramebuffer(gl.FRAMEBUFFER, many)
-    for (const [buffer, format, at] of /** @type {const} */ ([[manyColour, light ? gl.R11F_G11F_B10F : gl.RGBA16F, gl.COLOR_ATTACHMENT0], [manyDepth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]])) {
-      gl.bindRenderbuffer(gl.RENDERBUFFER, buffer)
-      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, size.x, size.y)
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, buffer)
-    }
-    gl.bindRenderbuffer(gl.RENDERBUFFER, null)
-    const whole = !asks || gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
-    renderer.initRenderTarget(copy)
-    renderer.initRenderTarget(shown)
+    let full = !fine.resize(size.x, size.y, samples, asks)
+    if (quick && !quick.resize(size.x, size.y, 2, asks)) full = true
     half.setSize(Math.round((540 * w) / h), 540)
     softA.setSize(Math.round((270 * w) / h), 270)
     softB.setSize(Math.round((270 * w) / h), 270)
     // With a pixel for each of the canvas's, there is nothing to average.
     finish.uniforms.uTexel.value.set(1 / size.x, 1 / size.y).multiplyScalar(k > 1 ? 1 : 0)
     // Only the lack of memory counts: after the card comes back, letting go of what it had is an error too.
-    let full = !whole
     if (asks) for (let e = gl.getError(); e !== gl.NO_ERROR; e = gl.getError()) full ||= e === gl.OUT_OF_MEMORY
     room = full ? 0 : Math.max(room, size.x * size.y * samples)
     return !full
@@ -370,24 +397,24 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     lost = false
     made = ''
     room = 0
-    many = gl.createFramebuffer()
-    ;[manyColour, manyDepth] = [gl.createRenderbuffer(), gl.createRenderbuffer()]
+    fine.again()
+    quick?.again()
     lightRoom()
     given?.()
   })
 
-  /** Averages part of the picture: into `copy`, for a case's plastic to bend, or to be shown. @param {[number, number, number, number]} rect */
-  function keepBehind([x, y, w, h], into = copy) {
+  /** Averages part of the picture: into `copy`, for a case's plastic to bend, or to be shown. @param {Rect} rect */
+  function keepBehind([x, y, w, h], into = on.copy) {
     const averaged = /** @type {{ __webglFramebuffer: WebGLFramebuffer }} */ (renderer.properties.get(into)).__webglFramebuffer
-    renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, many)
+    renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, on.many)
     renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, averaged)
     gl.blitFramebuffer(x, y, x + w, y + h, x, y, x + w, y + h, gl.COLOR_BUFFER_BIT, gl.NEAREST)
-    renderer.setRenderTarget(target)
+    renderer.setRenderTarget(on.target)
   }
 
   const corner = new Vector3()
-  /** The pixels a case can touch, or null when it is off screen. @param {Box3} box @returns {[number, number, number, number] | null} */
-  function coverage(box) {
+  /** The pixels a case can touch, and `pad` half pictures more, or null when it is off screen. @param {Box3} box @param {number} [pad] @returns {Rect | null} */
+  function coverage(box, pad = 0) {
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
     for (let i = 0; i < 8; i++) {
       corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(caseMatrix)
@@ -398,24 +425,22 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
       y0 = Math.min(y0, corner.y)
       y1 = Math.max(y1, corner.y)
     }
-    const pad = 0.04 * scale // what the plastic bends in from outside the case
-    const px = (/** @type {number} */ v, /** @type {number} */ s) => Math.round(Math.min(1, Math.max(0, v * 0.5 + 0.5)) * s)
-    const [ax, ay, bx, by] = [px(x0 - pad, size.x), px(y0 - pad, size.y), px(x1 + pad, size.x), px(y1 + pad, size.y)]
+    const px = (/** @type {number} */ v, /** @type {number} */ s) => Math.min(1, Math.max(0, v * 0.5 + 0.5)) * s
+    const [ax, ay] = [px(x0 - pad, size.x), px(y0 - pad, size.y)].map(Math.floor)
+    const [bx, by] = [px(x1 + pad, size.x), px(y1 + pad, size.y)].map(Math.ceil)
     return bx > ax && by > ay ? [ax, ay, bx - ax, by - ay] : null
   }
 
-  const touch = (/** @type {number[]} */ a, /** @type {number[]} */ b) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
-  /** The pixels some discs cover, and `pad` picture heights more. @param {Placed[]} cases @param {number} pad @returns {[number, number, number, number]} */
-  function around(cases, pad) {
-    let [x0, y0, x1, y1] = [size.x, size.y, 0, 0]
-    for (const c of cases) {
-      setMatrices(c)
-      const [x, y, w, h] = coverage(DISC_BOX) ?? [size.x, size.y, 0, 0]
-      ;[x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x + w), Math.max(y1, y + h)]
-    }
+  /** What the plastic bends in from outside its case, in half pictures. */
+  const BENT = 0.04
+  /** The pixels some discs cover, and `pad` picture heights more. @param {Placed[]} cases @param {number} pad @returns {Rect} */
+  function aroundDiscs(cases, pad) {
+    const rects = cases.map((c) => (setMatrices(c), coverage(DISC_BOX, BENT * scale))).filter((rect) => rect !== null)
+    if (!rects.length) return [0, 0, 0, 0]
+    const [x, y, w, h] = around(rects)
     const more = Math.round(pad * size.y)
-    ;[x0, y0, x1, y1] = [Math.max(0, x0 - more), Math.max(0, y0 - more), Math.min(size.x, x1 + more), Math.min(size.y, y1 + more)]
-    return [x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0)]
+    const [x0, y0] = [Math.max(0, x - more), Math.max(0, y - more)]
+    return [x0, y0, Math.min(size.x, x + w + more) - x0, Math.min(size.y, y + h + more) - y0]
   }
 
   const one = new Vector3(1, 1, 1)
@@ -435,9 +460,60 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
   let drawn = 0
   let scale = 1
 
+  /** The disc and the papers of the case the matrices are set for. @param {Placed} c */
+  function printed(c) {
+    shared.uPrint.value = c.skin.print
+    shared.uLabel.value = c.skin.label
+    shared.uSpin.value = c.spin
+    renderer.render(solids, camera)
+  }
+
+  /** A case in the picture. @typedef {import('./layers.js').Covers & { c: Placed, fade: number, small: boolean }} Seen */
+  /**
+   * Draws a case, the matrices set for it. It stops where its plastic bends what is behind: the picture so
+   * far has to be in `copy`, and the matrices its own again. @param {Seen} seen @param {boolean} close @param {boolean} clear @param {boolean} printedFirst
+   */
+  function* drawCase({ c, rect, fade, small }, close, clear, printedFirst) {
+    // `shown` is free until the end: the picture without this case waits there.
+    if (fade < 1) keepBehind(rect, on.shown)
+    if (!printedFirst) printed(c)
+    const fromFront = eye.set(0, 0, 0).applyMatrix4(inverse.copy(caseMatrix).invert()).z > 0
+    // Seen from inside, the ink lies on the plastic; from outside, the plastic covers it.
+    const inside = eye.set(0, 0, 0).applyMatrix4(inverse.copy(lidMatrix).invert()).z < LIST.z
+    for (const piece of fromFront ? [pieces.body, pieces.lid] : [pieces.lid, pieces.body]) {
+      renderer.render(unbent && !close && piece === pieces.body ? pieces.body.few : piece.lines, camera)
+      const list = piece === pieces.lid && c.open > 0.55 ? c.list : null
+      if (list) inkList(list, c.open)
+      const print = c.tall ? listOnItsSide : listPrint
+      if (list && !inside) renderer.render(print, camera)
+      if (small || (piece === pieces.lid && !close)) {
+        renderer.render(piece.hollow, camera)
+        renderer.render(piece.plain, camera)
+      } else {
+        yield
+        renderer.render(piece.surface, camera)
+      }
+      if (list && inside) renderer.render(print, camera)
+      if (piece === pieces.body && fromFront && c.gauge && c.gauge.trackShows + c.gauge.volumeShows > 0) {
+        uRoll.value = c.tall ? (Math.PI / 2) * c.open : 0
+        uGauge.value.set(c.gauge.track, c.gauge.trackShows, c.gauge.volume, c.gauge.volumeShows)
+        renderer.render(gaugePrint, camera)
+      }
+    }
+    if (fade < 1) {
+      before.uniforms.uGone.value = 1 - fade
+      on.target.scissorTest = true
+      on.target.scissor.set(...rect)
+      renderer.setRenderTarget(on.target)
+      renderer.render(veil, flat)
+      on.target.scissorTest = false
+      renderer.setRenderTarget(on.target)
+    }
+  }
+
   /**
    * @param {Placed[]} cases
-   * @param {{ fov: number, wide: number, fade: number, close: number, dim: number, flat: number, zoom: Zoom }} view `wide`: the narrowest window it fits in, by its width over its height; `flat`: how much the cases lie at their own depths on one plane, instead of around the viewer
+   * @param {{ fov: number, wide: number, fade: number, close: number, dim: number, flat: number, zoom: Zoom, live?: boolean }} view `live`: one of many, in movement: it may be light while the card wakes; `wide`: the narrowest window it fits in, by its width over its height; `flat`: how much the cases lie at their own depths on one plane, instead of around the viewer
    * @param {Placed[]} [turned] when nothing but these discs moved since the last picture, only they are drawn again
    */
   function draw(cases, view, turned) {
@@ -458,79 +534,60 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     shared.uClose.value = view.close
     shared.uDim.value = view.dim
     shared.uBend.value = (view.close ? 0.0035 : 0.006) * z
-    const changed = turned ? around(turned, 0.02 * z) : null
+    // Only what moves can be light: nobody sees it then. What stands still is always whole.
+    const moved = hasMoved(cases, view.zoom)
+    lightness = view.live && quick && !turned && moved ? waking.next(performance.now()) : 0
+    on = lightness > 1 && quick ? quick : fine
+    shared.uBehind.value = on.copy.texture
+    finish.uniforms.uSharp.value = before.uniforms.uBefore.value = on.shown.texture
+    stretch.uniforms.uSimply.value = lightness > 0
+    const changed = turned ? aroundDiscs(turned, 0.02 * z) : null
     // Near the edge of what is drawn the plastic bends in an old picture: that rim is not shown.
-    const part = turned ? around(turned, 0.08 * z) : null
-    target.scissorTest = Boolean(part)
-    if (part) target.scissor.set(...part)
-    renderer.setRenderTarget(target)
+    const part = turned ? aroundDiscs(turned, 0.08 * z) : null
+    on.target.scissorTest = Boolean(part)
+    if (part) on.target.scissor.set(...part)
+    renderer.setRenderTarget(on.target)
     renderer.setClearColor(new Color(0, 0, 0), 1)
     renderer.clear()
     drawn = 0
     const depth = (/** @type {Vector3} */ p) => (p.x * p.x + p.y * p.y) * (1 - view.flat) + p.z * p.z
     const order = [...cases].sort((a, b) => depth(b.position) - depth(a.position))
-    const printed = (/** @type {Placed} */ c) => {
-      shared.uPrint.value = c.skin.print
-      shared.uLabel.value = c.skin.label
-      shared.uSpin.value = c.spin
-      renderer.render(solids, camera)
-    }
     // One case close up is cheap, and the whole picture: that one always bends what is behind.
-    const clear = unbent && !view.close
-    // With nothing to bend, discs and papers can go first, the nearest before: the card skips what they cover.
-    const first = clear && order.every((c) => (c.fade ?? 1) === 1) // what goes away has to show what is behind it
-    if (first) for (let i = order.length - 1; i >= 0; i--) {
-      setMatrices(order[i])
-      const rect = coverage(BOX)
-      if (rect && (!part || touch(rect, part))) printed(order[i])
-    }
+    const clear = (unbent || on === quick) && !view.close
+    /** @type {Seen[]} */
+    const seen = []
     for (const c of order) {
       setMatrices(c)
-      const rect = coverage(c.open > 0.01 ? SWEEP : BOX)
+      const box = c.open > 0.01 ? SWEEP : BOX
+      const rect = coverage(box, BENT * z)
       c.seen = Boolean(rect)
       const fade = c.fade ?? 1
       if (!rect || fade < 0.004 || (part && !touch(rect, part))) continue
-      drawn++
-      const small = clear || (rect[3] < SMALL * size.y && c.open === 0)
-      // `shown` is free until the end: the picture without this case waits there.
-      if (fade < 1) keepBehind(rect, shown)
-      shared.uFocus.value = c.focus ?? 0
-      if (!first) printed(c)
-      const fromFront = eye.set(0, 0, 0).applyMatrix4(inverse.copy(caseMatrix).invert()).z > 0
-      for (const piece of fromFront ? [pieces.body, pieces.lid] : [pieces.lid, pieces.body]) {
-        renderer.render(clear && piece === pieces.body ? pieces.body.few : piece.lines, camera)
-        const list = piece === pieces.lid && c.open > 0.55 ? c.list : null
-        // Seen from inside, the ink lies on the plastic; from outside, the plastic covers it.
-        const inside = eye.set(0, 0, 0).applyMatrix4(inverse.copy(lidMatrix).invert()).z < LIST.z
-        if (list) inkList(list, c.open)
-        const print = c.tall ? listOnItsSide : listPrint
-        if (list && !inside) renderer.render(print, camera)
-        if (small || (piece === pieces.lid && !view.close)) {
-          renderer.render(piece.hollow, camera)
-          renderer.render(piece.plain, camera)
-        } else {
-          // The copy is what costs most of a picture: in the views there is one for each case, for its tray.
-          keepBehind(rect)
-          renderer.render(piece.surface, camera)
-        }
-        if (list && inside) renderer.render(print, camera)
-        if (piece === pieces.body && fromFront && c.gauge && c.gauge.trackShows + c.gauge.volumeShows > 0) {
-          uRoll.value = c.tall ? (Math.PI / 2) * c.open : 0
-          uGauge.value.set(c.gauge.track, c.gauge.trackShows, c.gauge.volume, c.gauge.volumeShows)
-          renderer.render(gaugePrint, camera)
-        }
-      }
-      if (fade < 1) {
-        before.uniforms.uGone.value = 1 - fade
-        target.scissorTest = true
-        target.scissor.set(...rect)
-        renderer.setRenderTarget(target)
-        renderer.render(veil, flat)
-        target.scissorTest = false
-        renderer.setRenderTarget(target)
+      seen.push({ c, rect, own: coverage(box) ?? rect, fade, alone: fade < 1, small: clear || (rect[3] < SMALL * size.y && c.open === 0) })
+    }
+    drawn = seen.length
+    // With nothing to bend, discs and papers can go first, the nearest before: the card skips what they cover.
+    const first = clear && seen.every((s) => !s.alone) // what goes away has to show what is behind it
+    if (first) for (const { c } of [...seen].reverse()) {
+      setMatrices(c)
+      printed(c)
+    }
+    for (const layer of inLayers(seen)) {
+      // All of them up to where their plastic needs the picture so far, which is copied once for all; and on.
+      let going = layer.map((s) => ({ s, steps: drawCase(s, view.close === 1, clear, first) }))
+      for (;;) {
+        going = going.filter(({ s, steps }) => {
+          setMatrices(s.c)
+          shared.uFocus.value = s.c.focus ?? 0
+          return !steps.next().done
+        })
+        if (!going.length) break
+        keepBehind(around(going.map(({ s }) => s.rect)))
       }
     }
-    keepBehind(changed ?? [0, 0, size.x, size.y], shown)
+    // With time to spare but not yet awake: work for nothing, or the card stays as it is, too slow for a whole picture.
+    if (lightness === 2) for (let i = 0; i < CALLS; i++) keepBehind([0, 0, size.x, size.y])
+    keepBehind(changed ?? [0, 0, size.x, size.y], on.shown)
     if (!view.close) {
       const { uFrom, uStep } = blur.uniforms
       const run = (/** @type {WebGLRenderTarget} */ from, /** @type {WebGLRenderTarget} */ to, /** @type {number} */ x, /** @type {number} */ y) => {
@@ -539,24 +596,59 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
         renderer.setRenderTarget(to)
         renderer.render(blur.scene, flat)
       }
-      run(shown, half, 0.4, 0.4) // a step of its own, or thin bright lines break up
+      run(on.shown, half, 0.4, 0.4) // a step of its own, or thin bright lines break up
       run(half, softB, 1, 0)
       run(softB, softA, 0, 1)
     }
     finish.uniforms.uMist.value = view.close ? 0 : 1
     finish.uniforms.uFade.value = view.fade
-    renderer.setRenderTarget(null)
-    renderer.render(finish.scene, flat)
+    show()
+    if (lightness) watch(lightness)
   }
 
-  const groups = [solids, pieces.body.lines, pieces.body.few, pieces.body.surface, pieces.body.plain, pieces.body.hollow, pieces.lid.lines, pieces.lid.surface, listPrint, gaugePrint]
+  const waking = createWaking()
+  /** Of the last picture. @type {import('./waking.js').Step} */
+  let lightness = 0
+  /** Sees whether the picture just asked for is done soon. @param {import('./waking.js').Step} step */
+  function watch(step) {
+    const sync = /** @type {WebGLSync} */ (gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0))
+    gl.flush()
+    setTimeout(() => {
+      if (lost) return
+      waking.done(step, gl.clientWaitSync(sync, 0, 0) !== gl.TIMEOUT_EXPIRED)
+      gl.deleteSync(sync)
+    }, SOON)
+  }
+
+  /** Where everything was in the last picture. @type {{ position: Vector3, quaternion: import('three').Quaternion, open: number }[]} */
+  let were = []
+  let wasZoom = [1, 0, 0]
+  /** Whether anything is far enough from where it was for the eye to follow it and not look at it: about a pixel. @param {Placed[]} cases @param {Zoom} zoom */
+  function hasMoved(cases, { z, x, y }) {
+    const moved = cases.length !== were.length || Math.abs(z / wasZoom[0] - 1) + Math.abs(x - wasZoom[1]) + Math.abs(y - wasZoom[2]) > 0.002 ||
+      cases.some((c, i) => c.position.distanceToSquared(were[i].position) > 0.002 || c.quaternion.angleTo(were[i].quaternion) > 0.003 || Math.abs(c.open - were[i].open) > 0.002)
+    were = cases.map(({ position, quaternion, open }) => ({ position, quaternion, open }))
+    wasZoom = [z, x, y]
+    return moved
+  }
+
+  /** The finished picture on the canvas. */
+  function show() {
+    renderer.setRenderTarget(stretched ? finished : null)
+    renderer.render(finish.scene, flat)
+    if (!stretched) return
+    renderer.setRenderTarget(null)
+    renderer.render(stretch.scene, flat)
+  }
+
+  const groups = [solids, pieces.body.lines, pieces.body.few, pieces.body.surface, pieces.body.plain, pieces.body.hollow, pieces.lid.lines, pieces.lid.surface, pieces.lid.plain, pieces.lid.hollow, listPrint, gaugePrint]
   /** The card's programs, made while the covers load: made when first needed, one stops the picture for a tenth of a second. */
   function compile() {
-    renderer.setRenderTarget(target)
+    renderer.setRenderTarget(on.target)
     const all = groups.map((scene) => renderer.compileAsync(scene, camera))
     all.push(renderer.compileAsync(blur.scene, flat), renderer.compileAsync(veil, flat))
     renderer.setRenderTarget(null)
-    all.push(renderer.compileAsync(finish.scene, flat))
+    all.push(renderer.compileAsync(finish.scene, flat), renderer.compileAsync(stretch.scene, flat))
     return Promise.all(all)
   }
   /** Draws a case with each, from near and from far, under the first picture: the card's driver finishes a program when something is first drawn with it. */
@@ -567,11 +659,13 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     for (const close of [1, 0]) {
       shared.uClose.value = close
       finish.uniforms.uMist.value = 1 - close
-      renderer.setRenderTarget(target)
-      for (const scene of groups) renderer.render(scene, camera)
-      renderer.render(veil, flat)
-      renderer.setRenderTarget(null)
-      renderer.render(finish.scene, flat)
+      for (const canvas of quick ? [quick, fine] : [fine]) {
+        on = canvas
+        renderer.setRenderTarget(on.target)
+        for (const scene of groups) renderer.render(scene, camera)
+        renderer.render(veil, flat)
+        show()
+      }
     }
   }
 
@@ -666,21 +760,21 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
   }
 
   /**
-   * Where a case's disc is in the picture, and how many of the screen's pixels it would take without the zoom.
+   * Where a case's disc is in the picture, and how many of the pixels drawn it would take without the zoom.
    * @param {Placed} c @returns {{ x: number, y: number, size: number }}
    */
   function discAt(c) {
     setMatrices(c)
     const at = (/** @type {number} */ dx, /** @type {number} */ dy) => new Vector3(DISC.x + dx, DISC.y + dy, 0.16).applyMatrix4(caseMatrix).project(camera)
-    const [w, h] = [renderer.domElement.width / 2, renderer.domElement.height / 2]
-    let size = 0
+    const [w, h] = [Math.min(renderer.domElement.width, size.x) / 2, Math.min(renderer.domElement.height, size.y) / 2]
+    let widest = 0
     for (let a = 0; a < Math.PI; a += Math.PI / 8) {
       const [dx, dy] = [Math.cos(a) * DISC_RADIUS, Math.sin(a) * DISC_RADIUS]
       const [p, q] = [at(dx, dy), at(-dx, -dy)]
-      size = Math.max(size, Math.hypot((p.x - q.x) * w, (p.y - q.y) * h))
+      widest = Math.max(widest, Math.hypot((p.x - q.x) * w, (p.y - q.y) * h))
     }
     const { x, y } = at(0, 0)
-    return { x, y, size: size / scale }
+    return { x, y, size: widest / scale }
   }
 
   /**
@@ -737,5 +831,5 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     return [Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1)]
   }
 
-  return { light, card: name, draw, compile, warm, send, feed, reshape, extent, planeOf, lookedAt, inPicture, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn }
+  return { modest: light, card: name, draw, compile, warm, send, feed, reshape, extent, planeOf, lookedAt, inPicture, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn, /** Whether the last picture was light: one more has to come. */ light: () => lightness > 0 }
 }

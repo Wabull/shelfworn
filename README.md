@@ -107,6 +107,9 @@ The server stays on 127.0.0.1. Something has to bring the telephone here over HT
 - `server/` serves the page and the music on 127.0.0.1.
 - `desktop/` is the program: a window with no access to the PC but through the server.
 
+- `src/layers.js` is the copy of what is behind, shared by the cases that do not touch. `src/waking.js` makes the first pictures of a movement lighter, while the card wakes up.
+- `src/quality.js` chooses how sharp it is. The 3D picture is drawn with the pixels of 1920x1080 at most; on a larger screen `STRETCH`, in `src/shaders.js`, stretches it along its edges.
+
 `npm run check` runs types, style and tests. The files in `tools/` use the app as a person would, in a hidden browser and without sound, and each says at its top what it looks at. `tools/install.ps1` does the same with the installer, on a Windows where it never was; GitHub runs it with each change. What they leave in `shots/` and `stages/` is ignored by git, because it can show covers.
 
 ## Licence
@@ -118,6 +121,7 @@ Shelfworn is free software, under the [GPL, version 3 or later](LICENSE) (`GPL-3
 | What | Licence | What for |
 | --- | --- | --- |
 | [three.js](https://github.com/mrdoob/three.js) | MIT | WebGL, the only library of the page |
+| [FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR), its idea to stretch | [MIT](licenses/fsr1.txt) | the picture on screens larger than 1080p |
 | [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), with fewer characters | [SIL Open Font License 1.1](public/font/OFL.txt) | the letters of the controls |
 | The recordings in the signature, in `public/brand/` | CC0 1.0, from [Freesound](https://freesound.org): [388453](https://freesound.org/s/388453/), [403569](https://freesound.org/s/403569/), [551727](https://freesound.org/s/551727/), [551663](https://freesound.org/s/551663/), [504148](https://freesound.org/s/504148/), [535552](https://freesound.org/s/535552/), [504512](https://freesound.org/s/504512/), [456281](https://freesound.org/s/456281/) | the sound when it opens |
 | [B-Side](https://github.com/icacerescai/b-side), its tag reader and its rules to work out the discs | [MIT](server/library/LICENSE) | reading the collection |

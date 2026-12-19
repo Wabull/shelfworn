@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createQuality, finest, fineness, isModest, LEVELS, needs, LIGHT } from '../src/quality.js'
+import { createQuality, finest, fineness, isModest, LEVELS, needs, LIGHT, shownOf } from '../src/quality.js'
 
 /**
  * Plays `seconds` of movement. @param {ReturnType<typeof createQuality>} q @param {number} seconds
@@ -46,6 +46,32 @@ test('when the card gives less, it comes down until it keeps up, and goes back w
   assert.equal(q.level(), 0)
 })
 
+/** A card that now and then is too late for the screen, as one shared with a wallpaper: `share` of its pictures wait for the next time. @param {(level: number) => number} share */
+function missing(share) {
+  let owed = 0
+  return (/** @type {number} */ level) => ((owed += share(level)) >= 1 ? (owed--, 33.3) : 16.7)
+}
+
+test('a picture lost now and then is seen too: it comes down until none is, soon, and stays', () => {
+  const [q, clock] = [createQuality(LEVELS.length, 1), start()]
+  const cost = missing((level) => [0.4, 0.17, 0.12, 0, 0][level])
+  play(q, 3, cost, clock)
+  assert.equal(q.level(), 3)
+  const changes = clock.changes
+  play(q, 600, cost, clock)
+  assert.ok(clock.changes - changes < 16, `${clock.changes - changes} changes in ten minutes`)
+})
+
+test('when a coarser picture loses as many, it is not the card: the fine one comes back, and is left alone', () => {
+  const [q, clock] = [createQuality(), start()]
+  const cost = missing(() => 0.2)
+  play(q, 8, cost, clock)
+  assert.equal(q.level(), 0)
+  const { changes } = clock
+  play(q, 50, cost, clock)
+  assert.equal(clock.changes, changes)
+})
+
 test('it does not swing back and forth at the limit', () => {
   const [q, clock] = [createQuality(), start()]
   play(q, 600, (level) => (level === 0 ? 30 : 16.7), clock)
@@ -74,10 +100,11 @@ test('it never asks for more of the card than there is', () => {
   assert.equal(finest(tv, tv[down], 300 + tv[0] - tv[down]), down)
 })
 
-test('when nobody can tell how much is free, a window as always is at its best, and a larger one takes no more than it', () => {
-  assert.equal(finest(laptop, 0, null), 0)
-  assert.ok(tv[finest(tv, laptop[0], null)] <= laptop[0])
-  assert.equal(finest(tv.map((mb) => mb * 4), laptop[0], null), 4, 'one that would is drawn coarse')
+test('when nobody can tell how much is free, every window is at its best: the most it takes is little', () => {
+  assert.equal(finest(laptop, 0, null), 1, 'the first two levels are the same there')
+  assert.equal(finest(tv, laptop[0], null), 1)
+  assert.equal(finest(needs(1302, 882, 1), 0, null), 0)
+  assert.ok(needs(7680, 4320, 1)[0] < 450, 'on the largest screen too')
 })
 
 test('what the memory took away comes back with it, and what was too slow does not', () => {
@@ -93,11 +120,14 @@ test('what the memory took away comes back with it, and what was too slow does n
   assert.equal(q.level(), 1)
 })
 
-test('a larger screen than 1080p is drawn with the pixels of one, and no more', () => {
-  for (const [w, h] of [[2560, 1440], [3840, 2160], [5120, 2880]]) {
-    for (const { sharp } of LEVELS) assert.ok(w * h * fineness((w * h) / 1e6, sharp) ** 2 <= 1920 * 1080 * 1.01)
+test('never more pixels than a 1080p screen has are drawn, whatever the screen and its shape', () => {
+  for (const [w, h] of [[800, 600], [1302, 882], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160], [7680, 4320], [1080, 1920]]) {
+    const own = (w * h) / 1e6
+    for (const { sharp } of LEVELS) assert.ok(own * fineness(own, sharp) ** 2 <= 2.0737, `${w}x${h}`)
+    assert.ok(own * shownOf(own) ** 2 <= 8.3, 'nor a canvas larger than a 4K screen')
   }
-  assert.equal(fineness((1920 * 1080) / 1e6, 1.25), 1.25)
+  assert.equal(fineness(1, 1.25), 1.25, 'a small window has some to spare')
+  assert.equal(shownOf(8.2944), 1)
 })
 
 test('a telephone starts low, goes up with good pictures and down with slow ones', () => {

@@ -9,6 +9,7 @@ files:
   - src/**
   - public/**
   - LICENSE
+  - licenses/**
   - '!node_modules/{sharp,@img,detect-libc,semver}/**'
   - '!node_modules/three/{src,README.md}/**'
   - '!node_modules/three/build/!(three.module.js|three.core.js)'
