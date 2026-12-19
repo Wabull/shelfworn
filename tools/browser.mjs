@@ -54,7 +54,7 @@ async function realLibrary() {
   return library
 }
 
-/** @param {{ width: number, height: number, gpu: boolean | 'integrated', query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], library?: import('../server/library/library.mjs').Library, choose?: (title: string) => Promise<string | null>, scale?: number, more?: string[], outside?: string, first?: boolean, running?: number, hz?: number }} options `gpu`: the fast card, or the processor's own; `outside`: come by this name, as a telephone; `first`: there are no discs yet, so there is no scene to wait for; `running`: the port of a server that is already there; `hz`: as on a screen of that many pictures a second */
+/** @param {{ width: number, height: number, gpu: boolean | 'integrated', query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], library?: import('../server/library/library.mjs').Library, choose?: (title: string) => Promise<string | null>, scale?: number, more?: string[], outside?: string, first?: boolean, running?: number, hz?: number }} options `gpu`: the fast card, or the processor's own; `outside`: come by this name, as a telephone; `query`: the page's, and the drawing is the full one unless it says `light`, or `auto` for the page to choose; `first`: there are no discs yet, so there is no scene to wait for; `running`: the port of a server that is already there; `hz`: as on a screen of that many pictures a second */
 export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', card, collection, library: given, choose, scale = 1, more = [], outside, first = false, running, hz }) {
   // SHELFWORN_CARD=integrated leaves the fast card to whoever is using it.
   if (gpu && process.env.SHELFWORN_CARD === 'integrated') gpu = 'integrated'
@@ -88,7 +88,7 @@ export async function openPage({ width, height, gpu, query = '', ask = silentDj,
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
   }
   try {
-    await page.goto(`${outside ? `https://${outside}` : `http://127.0.0.1:${port}`}/?${query}`)
+    await page.goto(`${outside ? `https://${outside}` : `http://127.0.0.1:${port}`}/?${outside || /\blight\b|\bauto\b/.test(query) ? '' : 'full&'}${query}`)
     if (first) return { page, close, port, way, pid: Number(browser.process()?.pid) }
     await Promise.race([broken, page.waitForFunction(() => /** @type {any} */ (window).cds, { timeout: 60000 })])
     await page.evaluate(() => /** @type {any} */ (window).cds.freeze(true))

@@ -11,7 +11,7 @@ const EMPTY = 'download'
 
 /** @type {typeof createAppStage} */
 export async function createStage(canvas, how) {
-  const stage = await createAppStage(canvas, { ...how, light: phone })
+  const stage = await createAppStage(canvas, { ...how, light: () => phone })
   const { draw, resize, renderer } = stage
   let ready = false
 

@@ -83,15 +83,18 @@ export function maskTexture(image, anisotropy) {
 
 /**
  * @param {HTMLCanvasElement} canvas
- * @param {{ light?: boolean, taken?: () => void, given?: () => void }} [how] `light`: for the levels of LIGHT; `taken`, `given`: when the graphics card is taken away from the page, and when it is back
+ * @param {{ light?: (card: string) => boolean, taken?: () => void, given?: () => void }} [how] `light`: whether to draw for the levels of LIGHT, given what draws; `taken`, `given`: when the graphics card is taken away from the page, and when it is back
  */
-export async function createStage(canvas, { light = false, taken, given } = {}) {
+export async function createStage(canvas, { light: modest = () => false, taken, given } = {}) {
   const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' })
   renderer.autoClear = false
   renderer.toneMapping = NoToneMapping
   renderer.outputColorSpace = LinearSRGBColorSpace // FINISH converts
   renderer.info.autoReset = false
   const gl = /** @type {WebGL2RenderingContext} */ (renderer.getContext())
+  const card = gl.getExtension('WEBGL_debug_renderer_info')
+  const name = String(gl.getParameter(card ? card.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
+  const light = modest(name)
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
 
   const gltf = await new GLTFLoader().loadAsync('/models/case.glb')
@@ -831,5 +834,5 @@ export async function createStage(canvas, { light = false, taken, given } = {}) 
     return [Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1)]
   }
 
-  return { draw, compile, warm, send, feed, reshape, extent, planeOf, lookedAt, inPicture, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn, /** Whether the last picture was light: one more has to come. */ light: () => lightness > 0 }
+  return { modest: light, card: name, draw, compile, warm, send, feed, reshape, extent, planeOf, lookedAt, inPicture, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn, /** Whether the last picture was light: one more has to come. */ light: () => lightness > 0 }
 }
