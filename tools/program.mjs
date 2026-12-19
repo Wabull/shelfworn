@@ -32,12 +32,14 @@ for (let i = 1; i <= 12; i++) {
   for (let t = 1; t <= 3; t++) await writeFile(join(disc, `${t}.flac`), flacFile({ artist: `Artist ${i % 4}`, album: `Disc ${i}`, title: `Song ${t}`, number: t, year: 1980 + i, picture: JPEG }))
 }
 
+/** What the program wrote since it was opened. */
+let said = ''
 const PORT = 9300 + Math.floor(Math.random() * 500)
 /** Opens it, and gives its page. */
 async function open() {
   const began = performance.now()
   const child = spawn(program, [`--remote-debugging-port=${PORT}`, ...(process.env.CI ? ['--enable-unsafe-swiftshader'] : [])], { env: { ...process.env, SHELFWORN_HIDDEN: '1', ...(here ? {} : { SHELFWORN_DATA: data, LOCALAPPDATA: join(dir, 'local') }) }, stdio: ['ignore', 'pipe', 'pipe'] })
-  let said = ''
+  said = ''
   for (const from of [child.stdout, child.stderr]) from.on('data', (d) => (said += d))
   /** @type {import('puppeteer-core').Browser | null} */
   let browser = null
@@ -118,6 +120,9 @@ try {
   it = null
   for (const disc of await readdir(join(music, 'Artist 1'))) assert.ok((await readFile(join(music, 'Artist 1', disc, '1.flac'))).equals(flacFile({ artist: 'Artist 1', album: disc, title: 'Song 1', number: 1, year: 1980 + Number(disc.slice(5)), picture: JPEG })))
   step('the music is as it was')
+} catch (error) {
+  console.error(`What the program wrote:\n${said}`)
+  throw error
 } finally {
   it?.child.kill()
   await wait(300)

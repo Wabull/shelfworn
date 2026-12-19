@@ -74,7 +74,11 @@ async function start() {
   window.webContents.on('will-navigate', (event, url) => new URL(url).origin !== address && event.preventDefault())
   window.webContents.on('will-attach-webview', (event) => event.preventDefault())
   let fell = 0
-  window.webContents.on('render-process-gone', () => ++fell < 3 && window?.reload())
+  window.webContents.on('render-process-gone', (_, { reason, exitCode }) => {
+    console.error(`The page fell: ${reason} ${exitCode}`)
+    if (++fell < 3) window?.reload()
+  })
+  app.on('child-process-gone', (_, { type, reason, exitCode }) => console.error(`${type} fell: ${reason} ${exitCode}`))
   await window.loadURL(address)
 }
 
