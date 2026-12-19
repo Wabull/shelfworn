@@ -7,13 +7,12 @@
 // draws without the graphics card, with what Windows has for a PC whose card is of no use; with
 // --integrated, with the processor's own graphics, as on a PC without a card.
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import puppeteer from 'puppeteer-core'
 import sharp from 'sharp'
+import { openProgram } from './app.mjs'
 import { flacFile, JPEG } from './made.mjs'
 
 const here = process.argv.includes('--here')
@@ -37,33 +36,10 @@ for (let i = 1; i <= 12; i++) {
   for (let t = 1; t <= 3; t++) await writeFile(join(disc, `${t}.flac`), flacFile({ artist: `Artist ${i % 4}`, album: `Disc ${i}`, title: `Song ${t}`, number: t, year: 1980 + i, picture: JPEG }))
 }
 
-/** What the program wrote since it was opened. */
-let said = ''
-const PORT = 9300 + Math.floor(Math.random() * 500)
-/** Opens it, and gives its page. */
-async function open() {
-  const began = performance.now()
-  const child = spawn(program, [`--remote-debugging-port=${PORT}`, ...(software ? ['--disable-gpu', '--enable-logging=stderr'] : []), ...(integrated ? ['--force_low_power_gpu'] : []), ...(process.env.CI ? ['--enable-unsafe-swiftshader'] : [])], { env: { ...process.env, SHELFWORN_HIDDEN: '1', ...(here ? {} : { SHELFWORN_DATA: data, LOCALAPPDATA: join(dir, 'local') }) }, stdio: ['ignore', 'pipe', 'pipe'] })
-  said = ''
-  for (const from of [child.stdout, child.stderr]) from.on('data', (d) => (said += d))
-  /** @type {import('puppeteer-core').Browser | null} */
-  let browser = null
-  for (const end = performance.now() + 60000; !browser; await wait(100)) {
-    if (performance.now() > end || child.exitCode !== null) throw new Error(`It did not open: ${child.exitCode}\n${said}`)
-    browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${PORT}`, defaultViewport: null }).catch(() => null)
-  }
-  const gone = new Promise((resolve) => child.on('exit', resolve))
-  child.on('exit', (code, signal) => (said += `It ended: ${code ?? signal}\n`))
-  let page
-  while (!(page = (await browser.pages()).find((p) => p.url().startsWith('http://127.0.0.1:')))) await wait(50)
-  page.on('console', (m) => m.type() === 'error' && console.error('page:', m.text()))
-  return { browser, page, child, began, async close() {
-    const asked = performance.now()
-    await page.evaluate(() => window.close()).catch(() => {})
-    await Promise.race([gone, wait(40000).then(() => Promise.reject(new Error('it did not close with its window')))])
-    console.log(`    closed in ${Math.round(performance.now() - asked)} ms`)
-  } }
-}
+const open = () => openProgram({
+  program, env: here ? {} : { SHELFWORN_DATA: data, LOCALAPPDATA: join(dir, 'local') },
+  flags: [...(software ? ['--disable-gpu', '--enable-logging=stderr'] : []), ...(integrated ? ['--force_low_power_gpu'] : []), ...(process.env.CI ? ['--enable-unsafe-swiftshader'] : [])]
+})
 
 /** @type {Awaited<ReturnType<typeof open>> | null} */
 let it = null
@@ -117,7 +93,7 @@ try {
     }))}`, { cause: error })
   })
   step(`a track plays, after ${Math.round(performance.now() - asked)} ms`)
-  await it.close()
+  console.log(`    closed in ${await it.close()} ms`)
   step('it goes away with its window')
 
   it = await open()
@@ -133,8 +109,8 @@ try {
   const fall = async () => {
     const fell = performance.now()
     await cdp.send(/** @type {any} */ ('Browser.crashGpuProcess')).catch(() => {})
-    while (!/GPU fell/.test(said) && performance.now() - fell < 10000) await wait(50)
-    said = said.replaceAll('GPU fell', 'GPU had fallen')
+    while (!/GPU fell/.test(it?.said.text ?? '') && performance.now() - fell < 10000) await wait(50)
+    if (it) it.said.text = it.said.text.replaceAll('GPU fell', 'GPU had fallen')
     return fell
   }
   for (const time of ['once', 'twice']) {
@@ -152,12 +128,12 @@ try {
   await it.page.reload()
   await told()
   step('without 3D it says so, and does not stay black and silent')
-  await it.close()
+  console.log(`    closed in ${await it.close()} ms`)
   it = null
   for (const disc of await readdir(join(music, 'Artist 1'))) assert.ok((await readFile(join(music, 'Artist 1', disc, '1.flac'))).equals(flacFile({ artist: 'Artist 1', album: disc, title: 'Song 1', number: 1, year: 1980 + Number(disc.slice(5)), picture: JPEG })))
   step('the music is as it was')
 } catch (error) {
-  console.error(`What the program wrote:\n${said}`)
+  console.error(`What the program wrote:\n${it?.said.text}`)
   throw error
 } finally {
   it?.child.kill()

@@ -1,0 +1,38 @@
+// The program itself opened for the tools: hidden, silent, and looked at from outside.
+import { spawn } from 'node:child_process'
+import puppeteer from 'puppeteer-core'
+
+const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Opens it, and gives its page.
+ * @param {{ program?: string, flags?: string[], env?: Record<string, string> }} [how]
+ */
+export async function openProgram({ program = 'dist/win-unpacked/Shelfworn.exe', flags = [], env = {} } = {}) {
+  const port = 9300 + Math.floor(Math.random() * 500)
+  const began = performance.now()
+  const child = spawn(program, [`--remote-debugging-port=${port}`, ...flags], { env: { ...process.env, SHELFWORN_HIDDEN: '1', ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+  /** What it wrote since it was opened. */
+  const said = { text: '' }
+  for (const from of [child.stdout, child.stderr]) from.on('data', (d) => (said.text += d))
+  const gone = new Promise((resolve) => child.on('exit', resolve))
+  child.on('exit', (code, signal) => (said.text += `It ended: ${code ?? signal}\n`))
+  /** @type {import('puppeteer-core').Browser | null} */
+  let browser = null
+  for (const end = performance.now() + 60000; !browser; await wait(50)) {
+    if (performance.now() > end || child.exitCode !== null) {
+      child.kill()
+      throw new Error(`It did not open: ${child.exitCode}\n${said.text}`)
+    }
+    browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${port}`, defaultViewport: null }).catch(() => null)
+  }
+  let page
+  while (!(page = (await browser.pages()).find((p) => p.url().startsWith('http://127.0.0.1:')))) await wait(30)
+  page.on('console', (m) => m.type() === 'error' && console.error('page:', m.text()))
+  return { browser, page, child, began, said, /** Closes it as a person does. @returns {Promise<number>} milliseconds it took */ async close() {
+    const asked = performance.now()
+    await page.evaluate(() => window.close()).catch(() => {})
+    await Promise.race([gone, wait(40000).then(() => Promise.reject(new Error('it did not close with its window')))])
+    return Math.round(performance.now() - asked)
+  } }
+}
