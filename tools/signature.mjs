@@ -1,0 +1,83 @@
+// The signature as the person sees it: whole, short, skipped, without motion, and how long the app takes to open with it.
+//   node tools/signature.mjs [--gpu]
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import { openPage } from './browser.mjs'
+
+const gpu = process.argv.includes('--gpu')
+const size = { width: 1600, height: 900, gpu, first: true }
+await mkdir('shots', { recursive: true })
+const up = () => document.getElementById('signature') !== null
+const usable = () => /** @type {any} */ (window).cds && !document.getElementById('signature')
+
+/** Opens the page again as another day would. @param {import('puppeteer-core').Page} page @param {number | null} days since the last time */
+async function another(page, days) {
+  await page.evaluate((days) => {
+    sessionStorage.clear()
+    if (days === null) localStorage.removeItem('opened')
+    else localStorage.setItem('opened', String(Date.now() - days * 864e5))
+  }, days)
+  await page.evaluateOnNewDocument(() => {
+    const seen = /** @type {any} */ (window)
+    seen.gaps = []
+    let last = 0
+    requestAnimationFrame(function tick(t) {
+      const there = document.getElementById('signature')
+      if (there && last) seen.gaps.push(t - last)
+      if (there || !seen.cds) requestAnimationFrame(tick)
+      else seen.usable = t
+      last = t
+    })
+  })
+  await page.reload()
+}
+
+/** What opening cost: when the app was the person's, and the signature's pictures that came late. @param {import('puppeteer-core').Page} page */
+const opening = (page) => page.waitForFunction(() => /** @type {any} */ (window).usable, { timeout: 60000 }).then(() => page.evaluate(() => {
+  const { usable, gaps } = /** @type {any} */ (window)
+  return { usable: Math.round(usable), pictures: gaps.length, late: gaps.filter((/** @type {number} */ g) => g > 34).length, worst: Math.round(Math.max(0, ...gaps)) }
+}))
+
+const { page, close } = await openPage({ ...size, signature: true })
+try {
+  await page.waitForFunction(up)
+  for (const [name, after] of /** @type {[string, number][]} */ ([['start', 700], ['middle', 2600]])) {
+    await new Promise((resolve) => setTimeout(resolve, after))
+    await page.screenshot({ path: `shots/signature-${name}.png` })
+  }
+  await page.waitForFunction(() => Number(getComputedStyle(document.getElementById('signature') ?? document.body).opacity) < 1 || !document.getElementById('signature'), { polling: 'raf', timeout: 60000 })
+  await page.screenshot({ path: 'shots/signature-passage.png' })
+  await page.waitForFunction(usable, { timeout: 60000 })
+  console.log('ok: the first time it plays whole and gives way to the collection')
+
+  await another(page, 3)
+  console.log('short:', await opening(page))
+  await another(page, 31)
+  console.log('whole:', await opening(page))
+
+  await another(page, 3)
+  await page.waitForFunction(up)
+  await page.mouse.click(800, 450)
+  await page.keyboard.press('ArrowRight')
+  console.log('skipped:', await opening(page))
+  const { chosen, goal } = await page.evaluate(() => {
+    const { state } = /** @type {any} */ (window).cds
+    return { chosen: state.chosen !== null, goal: state.goal }
+  })
+  assert.deepEqual({ chosen, goal }, { chosen: false, goal: 0 }, 'what skipped it moved the app')
+  await page.keyboard.press('ArrowRight')
+  await page.waitForFunction(() => /** @type {any} */ (window).cds.state.goal === 1, { timeout: 5000 })
+  console.log('ok: a click and a key skip it and do nothing else; the next key moves')
+
+  await page.reload()
+  await page.waitForFunction(() => /** @type {any} */ (window).cds, { timeout: 60000 })
+  assert.equal(await page.evaluate(up), false)
+  console.log('without it:', await opening(page))
+
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
+  await another(page, null)
+  console.log('reduced motion:', await opening(page))
+} finally {
+  await close()
+}
+process.exit()
