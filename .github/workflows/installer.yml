@@ -1,0 +1,36 @@
+# Makes the installer and does with it what a person would, in a Windows where it never was.
+name: installer
+on:
+  push:
+    branches: [main, instalador]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npm run check
+      - run: npm run installer
+      - name: Install it, use it, take it away
+        shell: powershell
+        run: |
+          [Environment]::CurrentDirectory = $PWD
+          & tools\install.ps1 (Get-ChildItem dist\Shelfworn-Setup-*.exe).FullName
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shelfworn-Setup
+          path: dist/Shelfworn-Setup-*.exe
+          if-no-files-found: error
+          compression-level: 0

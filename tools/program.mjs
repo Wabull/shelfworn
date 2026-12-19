@@ -1,18 +1,23 @@
 // The program itself, as a person gets it: opened with made-up music and a data folder of its own,
 // hidden and silent, and looked at from outside.
 //
-//   node tools/program.mjs [path to Shelfworn.exe]
+//   node tools/program.mjs [path to Shelfworn.exe] [--here]
+//
+// With --here it keeps its data where a person's goes, and only if there is none.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import puppeteer from 'puppeteer-core'
 import { flacFile, JPEG } from './made.mjs'
 
-const program = process.argv[2] ?? 'dist/win-unpacked/Shelfworn.exe'
+const here = process.argv.includes('--here')
+const program = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'dist/win-unpacked/Shelfworn.exe'
 const dir = await mkdtemp(join(tmpdir(), 'shelfworn-program-'))
-const [data, music] = [join(dir, 'data'), join(dir, 'music')]
+const [data, music] = [here ? join(process.env.LOCALAPPDATA ?? '', 'Shelfworn') : join(dir, 'data'), join(dir, 'music')]
+assert.ok(!existsSync(data), `${data} is somebody's`)
 const step = (/** @type {string} */ text) => console.log(`ok  ${text}`)
 const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -31,7 +36,7 @@ const PORT = 9300 + Math.floor(Math.random() * 500)
 /** Opens it, and gives its page. */
 async function open() {
   const began = performance.now()
-  const child = spawn(program, [`--remote-debugging-port=${PORT}`, ...(process.env.CI ? ['--enable-unsafe-swiftshader'] : [])], { env: { ...process.env, SHELFWORN_DATA: data, SHELFWORN_HIDDEN: '1', LOCALAPPDATA: join(dir, 'local') }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(program, [`--remote-debugging-port=${PORT}`, ...(process.env.CI ? ['--enable-unsafe-swiftshader'] : [])], { env: { ...process.env, SHELFWORN_HIDDEN: '1', ...(here ? {} : { SHELFWORN_DATA: data, LOCALAPPDATA: join(dir, 'local') }) }, stdio: ['ignore', 'pipe', 'pipe'] })
   let said = ''
   for (const from of [child.stdout, child.stderr]) from.on('data', (d) => (said += d))
   /** @type {import('puppeteer-core').Browser | null} */
@@ -80,6 +85,13 @@ try {
   assert.equal(it.page.url(), at)
   step('its page has no Node, opens no other page and reaches no other address')
 
+  const report = new URL(await it.page.evaluate(() => /** @type {any} */ (window).cds.report()))
+  assert.equal(report.origin + report.pathname, 'https://github.com/icaceresc/shelfworn/issues/new')
+  const says = report.searchParams.get('body') ?? ''
+  assert.match(says, /Windows: Windows .*\n- Graphics: \w.*\n- Drawing: (light|full)\n- Discs: 13\n/)
+  assert.ok(![dir, 'Artist', process.env.USERNAME, process.env.COMPUTERNAME].some((name) => name && says.includes(name)), 'a report names nobody')
+  step('a report of a problem is ready to be read, with no name in it')
+
   await it.page.evaluate(() => {
     const { cds } = /** @type {any} */ (window)
     return cds.player.play(cds.albums.find((/** @type {any} */ a) => a.title === 'Heard').id)
@@ -95,6 +107,8 @@ try {
   step(`the next time it opens with them, the first picture after ${Math.round(performance.now() - it.began)} ms`)
   await it.close()
   it = null
+  for (const disc of await readdir(join(music, 'Artist 1'))) assert.ok((await readFile(join(music, 'Artist 1', disc, '1.flac'))).equals(flacFile({ artist: 'Artist 1', album: disc, title: 'Song 1', number: 1, year: 1980 + Number(disc.slice(5)), picture: JPEG })))
+  step('the music is as it was')
 } finally {
   it?.child.kill()
   await wait(300)
