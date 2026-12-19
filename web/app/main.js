@@ -9,6 +9,7 @@ import { createFeedback, createSteps, playIn } from './feedback.js'
 import { frameFor, isPage, PAGES } from './frame.js'
 import { createPages, goalNow, shareOf, write } from './pages.js'
 import { showPlain } from './plain.js'
+import { keepUnderBar } from './strip.js'
 import { SAYS } from './words.js'
 
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
@@ -23,6 +24,7 @@ function kept(key, value) {
     return null // a browser that keeps nothing
   }
 }
+keepUnderBar()
 const FIRST = 'crate'
 /** How long the controls stay for somebody who has just come in, in milliseconds. */
 const NEW = 9000

@@ -40,14 +40,14 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--cream); outline
 #enter.gone .box { animation-play-state: paused; }
 @keyframes waits { 50% { transform: translateY(-5px) rotate(-7.8deg); } }
 
-/* The tabs are words, and the one that is out has the box over it. */
+/* The tabs are words, and the one that is out has the box on its first letter, as in the row of the views. */
 #tabs { position: fixed; z-index: 2; top: calc(0.5rem + var(--top)); left: var(--side); right: calc(var(--side) + 2.5rem); display: flex; margin: 0 -0.6rem; font-size: var(--ui); transition: opacity 0.6s; }
 #tabs button { position: relative; min-height: 2.75rem; padding: 0.5rem 0.6rem; line-height: 1; }
 /* What is pressed goes beyond the word: up to the top of the window, and the first one to its side. */
 #tabs button::after { content: ''; position: absolute; inset: calc(-0.5rem - var(--top)) 0 -0.6rem; }
 #tabs button:first-child::after { left: calc(0.6rem - var(--side)); }
 #tabs [aria-current] { color: var(--cream); }
-#tabs [aria-current]::before { content: ''; position: absolute; left: 50%; margin-left: -0.495rem; top: 0.36rem; width: 0.99rem; height: 0.25rem; border-radius: 1px; background: var(--pink); transform: rotate(-7deg); }
+#tabs [aria-current]::before { content: ''; position: absolute; width: 0.99em; height: 0.25em; margin: -0.42em 0 0 0.05em; border-radius: 1px; background: var(--pink); transform: rotate(-7deg); }
 #other { margin-left: auto; }
 /* The app's menu, in line with the tabs and as plain as they are, and always there like them. */
 #more { z-index: 2; top: calc(0.5rem + var(--top)); right: calc(var(--side) - 0.7rem); width: 2.75rem; height: 2.75rem; font-size: var(--ui); color: var(--ash); background: none; box-shadow: none; }
