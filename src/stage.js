@@ -40,7 +40,7 @@ const SWEEP = new Box3(new Vector3(-21.4, -6.3, -0.7), new Vector3(7.2, 6.3, 14.
  * @typedef {{ ink: Texture, vivid: [number, number, number], lit: { rect: Row | null, amount: number }[], mark: number }} List its lines that stand out: `lit`, three at most; `mark` underlines the third
  * @typedef {{ z: number, x: number, y: number }} Zoom how many times closer, and how far the picture moved, in half pictures
  * @typedef {{ track: number, trackShows: number, volume: number, volumeShows: number }} Gauge
- * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number, list?: List | null, tall?: boolean, gauge?: Gauge, focus?: number, fade?: number, seen?: boolean }} Placed `tall`: it opens on its side, and its list is read that way; `focus`: lit as the one the keyboard is on; `fade`: how much of it there is, 1 if nothing is said; `seen`: filled in by draw
+ * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number, list?: List | null, tall?: boolean, gauge?: Gauge, focus?: number, fade?: number, seen?: boolean, bare?: boolean }} Placed `bare`: the disc alone, without its case; `tall`: it opens on its side, and its list is read that way; `focus`: lit as the one the keyboard is on; `fade`: how much of it there is, 1 if nothing is said; `seen`: filled in by draw
  */
 
 const full = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))
@@ -205,6 +205,7 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     ],
     caseMatrix
   )
+  const disc = group([[parts.print, solid(SOLID.print, {}, FrontSide)], [parts.mirror, solid(SOLID.mirror, {}, FrontSide)], [parts.edge, solid(SOLID.edge)]], caseMatrix)
   const body = merged('base', 'tray', 'rings', 'hub', 'inner')
   const lid = merged('lid')
   /** Without the rings in its corners, which have half of all its triangles. */
@@ -468,7 +469,7 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     shared.uPrint.value = c.skin.print
     shared.uLabel.value = c.skin.label
     shared.uSpin.value = c.spin
-    renderer.render(solids, camera)
+    renderer.render(c.bare ? disc : solids, camera)
   }
 
   /** A case in the picture. @typedef {import('./layers.js').Covers & { c: Placed, fade: number, small: boolean }} Seen */
@@ -480,6 +481,7 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     // `shown` is free until the end: the picture without this case waits there.
     if (fade < 1) keepBehind(rect, on.shown)
     if (!printedFirst) printed(c)
+    if (c.bare) return
     const fromFront = eye.set(0, 0, 0).applyMatrix4(inverse.copy(caseMatrix).invert()).z > 0
     // Seen from inside, the ink lies on the plastic; from outside, the plastic covers it.
     const inside = eye.set(0, 0, 0).applyMatrix4(inverse.copy(lidMatrix).invert()).z < LIST.z
@@ -644,7 +646,7 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     renderer.render(stretch.scene, flat)
   }
 
-  const groups = [solids, pieces.body.lines, pieces.body.few, pieces.body.surface, pieces.body.plain, pieces.body.hollow, pieces.lid.lines, pieces.lid.surface, pieces.lid.plain, pieces.lid.hollow, listPrint, gaugePrint]
+  const groups = [solids, disc, pieces.body.lines, pieces.body.few, pieces.body.surface, pieces.body.plain, pieces.body.hollow, pieces.lid.lines, pieces.lid.surface, pieces.lid.plain, pieces.lid.hollow, listPrint, gaugePrint]
   /** The card's programs, made while the covers load: made when first needed, one stops the picture for a tenth of a second. */
   function compile() {
     renderer.setRenderTarget(on.target)

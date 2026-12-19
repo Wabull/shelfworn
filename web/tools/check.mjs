@@ -294,11 +294,11 @@ const VISITS = {
     await v.wait(900)
     assert.deepEqual(await v.page.evaluate('[window.cds.snake.on, window.through]'), [false, 0], 'asleep, the sound goes its usual way')
     await keys('121212')
-    await v.wait(2500)
+    await cds(v, 'window.cds.serpent.settled() === 1')
     /** @type {{ at: number, energy: number }[]} */
     const heard = []
     for (let i = 0; i < 12; i++) {
-      heard.push(/** @type {{ at: number, energy: number }} */ (await v.page.evaluate('({ at: window.cds.player.position().at, energy: window.cds.dance.of(0, 2).now.energy })')))
+      heard.push(/** @type {{ at: number, energy: number }} */ (await v.page.evaluate('({ at: window.cds.player.position().at, energy: window.cds.serpent.levels().energy() })')))
       await v.wait(100)
     }
     if (process.argv.includes('--shots')) await v.page.screenshot({ path: 'shots/desk-dance.jpg', type: 'jpeg', quality: 82 })

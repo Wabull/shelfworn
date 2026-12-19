@@ -95,10 +95,10 @@ export function createPlayer(_kind, { changed, trouble }) {
       level = to
       setLoudness()
     },
-    ear() {
+    ear(n) {
       out ??= open()
       void out.context.resume()
-      return createEar(out.context, out.source)
+      return createEar(out.context, out.source, n)
     },
     position() {
       const now = track()
