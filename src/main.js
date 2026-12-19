@@ -85,7 +85,7 @@ function fit() {
 }
 /** Megabytes of the card the buffers take. */
 let taken = 0
-const need = () => needs(canvas.clientWidth, canvas.clientHeight, Math.min(2, devicePixelRatio))
+const need = () => needs(canvas.clientWidth, canvas.clientHeight, devicePixelRatio)
 /**
  * Asks how much of the card is free, and keeps the quality within it. An answer that takes longer than
  * `patience` milliseconds is not waited for: it counts when it comes.
@@ -707,7 +707,7 @@ function arrange() {
 /** @param {boolean} [onlyDiscs] when nothing else moved since the last picture */
 function render(onlyDiscs = false) {
   arrange()
-  stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), wide: state.chosen ? 0.55 + (restIn(canvas.clientWidth / canvas.clientHeight).wide - 0.55) * state.chosen.open : 0.7, fade: state.fade, close: state.chosen ? 1 : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
+  stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), wide: state.chosen ? 0.55 + (restIn(canvas.clientWidth / canvas.clientHeight).wide - 0.55) * state.chosen.open : 0.7, fade: state.fade, close: state.chosen ? 1 : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom, live: running }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
   glass.draw(state.scroll - state.goal)
   if (!onlyDiscs) placeGuides()
 }
@@ -821,7 +821,7 @@ function frame(/** @type {number} */ t) {
   // Only whole pictures say what the card can do, and not the first after a rest.
   if (lastWhole && calm <= 2 && quality.frame(t - lastWhole, t)) fit()
   lastWhole = calm <= 2 ? t : 0
-  if ((moving || discs !== 'still' || glass.changing()) && !document.hidden && !frozen) requestAnimationFrame(frame)
+  if ((moving || stage.light() || discs !== 'still' || glass.changing()) && !document.hidden && !frozen) requestAnimationFrame(frame)
   else {
     running = false
     before = 0

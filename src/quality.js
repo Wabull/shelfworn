@@ -3,8 +3,8 @@
 
 /** @typedef {{ sharp: number, samples: number, clear?: boolean }} Level */
 /**
- * From the finest down. `sharp`: pixels drawn for each of the screen's, each way, or of a 1080p screen's
- * on a larger one; `samples`: of each of those, for the bevels.
+ * From the finest down. `sharp`: pixels drawn for each of the screen's, each way, up to as many as a 1080p
+ * screen has; `samples`: of each of those, for the bevels.
  */
 export const LEVELS = [
   { sharp: 1.25, samples: 4 },
@@ -22,33 +22,32 @@ export const LIGHT = [1, 0.8, 0.62, 0.5].map((sharp) => ({ sharp, samples: 2, cl
 
 /** Megabytes of the card left for the others, and for the covers still to come. */
 const SPARE = 500
-/** What is taken without asking when nobody can tell how much is free: as a 1080p window at its best. */
-const MODEST = 270
 
-/** Millions of pixels of a 1080p screen: on a larger one the cases are drawn as on this one, and the picture is stretched. Texts and buttons are the page's own, and stay sharp. */
-const FULL = 2.08
+/** Millions of pixels of a 1080p screen: more are never drawn, and on a larger one the picture is stretched, as games do. Texts and buttons are the page's own, and stay sharp. */
+const FULL = 2.0736
 /** How many pixels are drawn for each of the screen's, each way. @param {number} own the window's pixels, in millions @param {number} sharp the level's */
-export const fineness = (own, sharp) => (own > FULL ? Math.min(1, sharp) * Math.sqrt(FULL / own) : sharp)
+export const fineness = (own, sharp) => Math.min(sharp, Math.min(1, sharp) * Math.sqrt(FULL / own))
+/** And how many the canvas has: the screen's, up to a 4K one's. @param {number} own */
+export const shownOf = (own) => Math.min(1, 2 * Math.sqrt(FULL / own))
 
 /** About how many megabytes of the card each level takes in a window, measured. @param {number} width @param {number} height its own pixels @param {number} ratio the screen's for each of them */
 export const needs = (width, height, ratio) => LEVELS.map((level) => {
   const own = (width * height * ratio * ratio) / 1e6
-  const k = fineness(own, level.sharp)
-  return own * (k ** 2 * (level.samples * 12 + 16) + Math.min(1, k) ** 2 * 26)
+  return own * (fineness(own, level.sharp) ** 2 * (level.samples * 12 + 20 + 24) + shownOf(own) ** 2 * 26)
 })
 
 /**
  * The finest level there is memory for. What grows has to fit beside what there is, which goes only later.
- * @param {number[]} need each level's @param {number} has what is taken now @param {number | null} free on the card
+ * @param {number[]} need each level's @param {number} has what is taken now @param {number | null} free on the card; null when nobody can tell: the most it ever takes is little
  */
 export function finest(need, has, free) {
-  const fits = (/** @type {number} */ mb) => (free === null ? mb <= Math.max(has, MODEST) : (mb > has ? mb : mb - has) <= free - SPARE)
-  const first = need.findIndex(fits)
-  // On a large screen two levels can come out the same: they are one.
+  const first = need.findIndex((mb) => free === null || (mb > has ? mb : mb - has) <= free - SPARE)
+  // From a 1080p window up two levels come out the same: they are one.
   return first < 0 ? need.length - 1 : need.lastIndexOf(need[first])
 }
 
 const LOOK = 20 // frames looked at before deciding
+const MISSES = 6 // pictures too late for the screen, of the last sixty: more are felt
 const PATIENCE = 8000 // milliseconds of good frames before trying a finer level
 const MOST_PATIENCE = 240000
 
@@ -67,8 +66,10 @@ export function createQuality(levels = LEVELS.length, first = 0) {
   /** The finest there is memory for, and the level it would be at with no such limit. */
   let most = 0
   let wished = first
-  /** The levels come down from since the last good frames, and how slow each was. @type {{ level: number, usual: number }[]} */
+  /** The levels come down from since the last good frames, and how much longer than the screen's each one's frames were. @type {{ level: number, over: number }[]} */
   let down = []
+  /** Until when a few lost pictures are let be: coarser ones did not help. */
+  let borne = -Infinity
 
   const move = (/** @type {number} */ to, /** @type {number} */ now) => {
     const next = Math.max(0, Math.min(levels - 1, to))
@@ -97,21 +98,28 @@ export function createQuality(levels = LEVELS.length, first = 0) {
       if (last.length === 3 && last.every((v) => v > 120)) return move(level + 2, now)
       if (recent.length < LOOK) return false
       const usual = middle(recent)
-      if (usual > Math.max(22, pace * 1.4)) {
-        // Twice coarser and no faster: it is the screen that is slow, not the card.
-        if (down.length > 1 && usual > down[0].usual * 0.92) {
-          pace = usual
+      const slow = Math.max(22, pace * 1.4)
+      // One or two turns of the screen late is the card's doing; a longer stop is something else's.
+      const missed = now < borne ? 0 : recent.filter((v) => v > slow && v < Math.max(60, pace * 3.5)).length
+      if (usual > slow || missed >= MISSES) {
+        const over = recent.reduce((sum, v) => sum + v, 0) / recent.length - pace
+        // Twice coarser and no faster: it is the screen that is slow, or another program, not the card.
+        if (down.length > 1 && over > down[0].over * 0.85) {
+          if (usual > slow) pace = usual
+          else borne = now + 60000
           const { level: first } = down[0]
           down = []
           return move(first, now)
         }
-        down.push({ level, usual })
+        down.push({ level, over })
         return move(level + 1, now)
       }
-      down = []
-      if (recent.length > LOOK * 3) recent.shift()
+      if (recent.length > LOOK * 3) {
+        recent.shift()
+        down = [] // it keeps up here
+      }
       if (rose === changed && now - changed > 60000) patience = PATIENCE // the finer level held
-      return recent.length > LOOK * 2 && now - changed > patience && level > most && usual < pace * 1.15 && move(level - 1, now)
+      return recent.length > LOOK * 2 && now - changed > patience && level > most && missed === 0 && usual < pace * 1.15 && move(level - 1, now)
     },
     /** The card could not do it: too little memory, or it was taken away. @param {number} now */
     worse: (now) => move(level + 1, now),

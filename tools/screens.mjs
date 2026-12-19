@@ -21,7 +21,8 @@ try {
     const gl = cds.stage.renderer.getContext()
     const make = gl.renderbufferStorageMultisample.bind(gl)
     Object.assign(window, { built: 0 })
-    gl.renderbufferStorageMultisample = (/** @type {any[]} */ ...a) => ((/** @type {any} */ (window).built += 0.5), make(...a))
+    // Two kinds of buffer, for the whole pictures and for the light ones.
+    gl.renderbufferStorageMultisample = (/** @type {any[]} */ ...a) => ((/** @type {any} */ (window).built += 0.25), make(...a))
     cds.freeze(false)
   })
   await page.waitForFunction(() => /** @type {any} */ (window).cds.ready(), { timeout: 60000 })
@@ -45,6 +46,7 @@ try {
   }
   assert.equal(await built(), before, 'the buffers wait while the window is being stretched')
   await page.evaluate(() => /** @type {any} */ (window).cds.freeze(false))
+  await page.waitForFunction((n) => /** @type {any} */ (window).built > n, { timeout: 10000 }, before)
   await wait(600)
   assert.equal(await built(), before + 1)
   const s = await size()
@@ -62,7 +64,7 @@ try {
       await wait(gpu ? 1300 : 1800)
       stalls.push(await page.evaluate(() => Math.max(.../** @type {any} */ (window).cds.frames)))
       const now = await size()
-      assert.deepEqual(now.drawn, [screen.width, screen.height].map((v) => Math.floor(v * Math.min(2, screen.deviceScaleFactor))))
+      assert.deepEqual(now.drawn, [screen.width, screen.height].map((v) => Math.floor(v * screen.deviceScaleFactor)))
       assert.ok(Math.abs(now.shape - now.many) < 0.01)
     }
     if (gpu) memory.push(browserMemory(pid))

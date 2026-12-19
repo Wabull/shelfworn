@@ -10,7 +10,39 @@ import { openLibrary } from '../server/library/library.mjs'
 import { waitForCard } from './card.mjs'
 import { bringHere } from './https.mjs'
 
-const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+export const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+
+/** What asks Chrome for the fast card. */
+export const FAST_CARD = ['--use-angle=d3d11', '--force_high_performance_gpu', '--enable-gpu', '--ignore-gpu-blocklist']
+
+/**
+ * Makes a page live at a screen's own pace, whatever this PC's is: a hidden browser follows the main screen,
+ * and a card that draws 144 pictures a second never slows its clock, as it does on a television of 60.
+ * @param {number} hz
+ */
+export function atPaceOf(hz) {
+  const ask = window.requestAnimationFrame.bind(window)
+  const cancel = window.cancelAnimationFrame.bind(window)
+  /** @type {Map<number, FrameRequestCallback>} */
+  let waiting = new Map()
+  let [last, turn] = [0, 0]
+  const tick = (/** @type {number} */ now) => {
+    const at = Math.floor((now * hz) / 1000)
+    if (at > turn) {
+      turn = at
+      const all = waiting
+      waiting = new Map()
+      for (const then of all.values()) then((at * 1000) / hz) // as a browser does, the moment of the screen's turn
+    }
+    if (waiting.size) ask(tick)
+  }
+  window.requestAnimationFrame = (then) => {
+    if (!waiting.size) ask(tick)
+    waiting.set(++last, then)
+    return last
+  }
+  window.cancelAnimationFrame = (id) => void (waiting.delete(id) || cancel(id))
+}
 
 /** The DJ as the tools see it: it answers, and nothing sounds. @param {{ tool: string }} call */
 export const silentDj = async (call) => ({ status: 200, body: call.tool === 'now_playing' ? { data: { state: 'stopped', albumId: null } } : { data: { ok: true } } })
@@ -22,8 +54,8 @@ async function realLibrary() {
   return library
 }
 
-/** @param {{ width: number, height: number, gpu: boolean | 'integrated', query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], library?: import('../server/library/library.mjs').Library, choose?: (title: string) => Promise<string | null>, scale?: number, more?: string[], outside?: string, first?: boolean, running?: number }} options `gpu`: the fast card, or the processor's own; `outside`: come by this name, as a telephone; `first`: there are no discs yet, so there is no scene to wait for; `running`: the port of a server that is already there */
-export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', card, collection, library: given, choose, scale = 1, more = [], outside, first = false, running }) {
+/** @param {{ width: number, height: number, gpu: boolean | 'integrated', query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], library?: import('../server/library/library.mjs').Library, choose?: (title: string) => Promise<string | null>, scale?: number, more?: string[], outside?: string, first?: boolean, running?: number, hz?: number }} options `gpu`: the fast card, or the processor's own; `outside`: come by this name, as a telephone; `first`: there are no discs yet, so there is no scene to wait for; `running`: the port of a server that is already there; `hz`: as on a screen of that many pictures a second */
+export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', card, collection, library: given, choose, scale = 1, more = [], outside, first = false, running, hz }) {
   // SHELFWORN_CARD=integrated leaves the fast card to whoever is using it.
   if (gpu && process.env.SHELFWORN_CARD === 'integrated') gpu = 'integrated'
   if (gpu === true) await waitForCard()
@@ -38,9 +70,10 @@ export async function openPage({ width, height, gpu, query = '', ask = silentDj,
     headless: true,
     userDataDir: profile,
     defaultViewport: { width, height, deviceScaleFactor: scale, isMobile: Boolean(outside), hasTouch: Boolean(outside) },
-    args: [...more, ...(way ? [`--host-resolver-rules=MAP ${outside} 127.0.0.1:${way.port}`, `--ignore-certificate-errors-spki-list=${way.key}`] : []), '--lang=en-US', '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(gpu ? ['--use-angle=d3d11', gpu === 'integrated' ? '--force_low_power_gpu' : '--force_high_performance_gpu', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'])]
+    args: [...more, ...(way ? [`--host-resolver-rules=MAP ${outside} 127.0.0.1:${way.port}`, `--ignore-certificate-errors-spki-list=${way.key}`] : []), '--lang=en-US', '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(gpu ? FAST_CARD.map((a) => (gpu === 'integrated' ? a.replace('high_performance', 'low_power') : a)) : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'])]
   })
   const page = await browser.newPage()
+  if (hz) await page.evaluateOnNewDocument(atPaceOf, hz)
   page.on('console', (m) => m.type() === 'error' && console.error('page:', m.text()))
   /** @type {Promise<never>} */
   const broken = new Promise((_, reject) => page.on('pageerror', (e) => reject(new Error(`The page broke: ${e}`))))
