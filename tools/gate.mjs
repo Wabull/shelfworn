@@ -279,8 +279,7 @@ const PARTS = {
           return { ms: Math.round(performance.now() - from), worst: Math.round(Math.max(...gaps)) }
         }
         const out = [['to the last disc', await timed(() => key('End'))], ['back to the first', await timed(() => key('Home'))], ['to the next letter', await timed(() => key('PageDown'))]]
-        cds.rows && key('s')
-        key('s')
+        for (let i = 0; i < 4 && cds.rows.by() !== 'year'; i++) key('s')
         await new Promise((done) => setTimeout(done, 1500))
         out.push([`by ${cds.rows.by()}, to the next group`, await timed(() => key('PageDown'))])
         return /** @type {[string, { ms: number, worst: number }][]} */ (out)

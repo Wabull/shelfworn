@@ -55,9 +55,10 @@ try {
   await it.page.waitForFunction((path) => [...document.querySelectorAll('#folders label')].some((l) => l.textContent?.includes(path)), {}, music)
   await it.page.click('#done')
   await ready
+  // Their pictures are there; the next one drawn has them all.
+  await it.page.waitForFunction(() => /** @type {any} */ (window).cds.stage.drawn() > 3, { timeout: 5000 })
   const seen = await it.page.evaluate(() => ({ discs: /** @type {any} */ (window).cds.albums.length, light: /** @type {any} */ (window).cds.stage.modest, card: /** @type {any} */ (window).cds.stage.card, drawn: /** @type {any} */ (window).cds.stage.drawn() }))
   assert.equal(seen.discs, 13)
-  assert.ok(seen.drawn > 3)
   step(`the ${seen.discs} discs of the folder appear, ${seen.drawn} in the picture, ${seen.light ? 'light' : 'full'} drawing on ${seen.card}`)
   if (software || integrated) assert.ok(seen.light && !/NVIDIA/.test(seen.card), 'without a card of its own the PC draws lightly')
 
