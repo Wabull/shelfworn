@@ -6,3 +6,5 @@ shots/
 stages/
 *.lnk
 config.json
+web/dist/
+web/discs/audio/

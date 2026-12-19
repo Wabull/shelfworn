@@ -1,0 +1,11 @@
+{
+  "sponsors": "https://github.com/sponsors/icacerescai",
+  "currency": "USD",
+  "goals": [
+    { "id": "looks", "state": "open", "target": 150, "raised": 0 },
+    { "id": "cassettes", "state": "open", "target": 250, "raised": 0 },
+    { "id": "vinyl", "state": "open", "target": 350, "raised": 0 }
+  ],
+  "later": ["video", "books", "comics", "games", "android"],
+  "links": { "windows": null, "android": null, "source": null }
+}

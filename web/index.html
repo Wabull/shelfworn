@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Shelfworn, a physical media launcher</title>
+<meta name="description" content="Your whole collection, on one shelf. Take a disc out, open it and play it, right here in the page." />
+<link rel="canonical" href="{{here}}/" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Shelfworn" />
+<meta property="og:title" content="Shelfworn, a physical media launcher" />
+<meta property="og:description" content="Your whole collection, on one shelf. Take a disc out, open it and play it, right here in the page." />
+<meta property="og:url" content="{{here}}/" />
+<meta property="og:image" content="{{here}}/static/share.jpg" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="CD cases spread out in the dark, and the name Shelfworn" />
+<meta property="og:locale" content="en_US" />
+<meta property="og:locale:alternate" content="es_AR" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="theme-color" content="#000000" />
+<link rel="icon" href="/favicon.ico" sizes="32x32" />
+<link rel="icon" href="/static/icono-32.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/static/icon-180.png" />
+<link rel="preload" href="/static/font/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="{{site}}" />
+</head>
+<body class="outside" data-page="collection">
+<canvas id="stage" tabindex="0" data-label="collection"></canvas>
+<div id="guides" aria-hidden="true"></div>
+<p id="note" role="status"></p>
+
+<nav id="tabs">
+  <button data-tab="collection" data-say="collection_tab" aria-current="page">Collection</button>
+  <button data-tab="support" data-say="support_tab">Support</button>
+  <button data-tab="download" data-say="download_tab">Download</button>
+  <button id="other" data-say="other" lang="es">Español</button>
+</nav>
+<button id="more" data-label="menu" aria-haspopup="dialog"></button>
+
+<section id="support-words" class="page" inert aria-labelledby="support-title">
+  <h1 id="support-title" data-say="support_title">Your whole collection, on one shelf.</h1>
+  <p data-say="support_why"></p>
+  <div id="giving"></div>
+  <h2 data-say="goals"></h2>
+  <p data-say="goals_why"></p>
+  <ol id="goals"></ol>
+  <h2><span data-say="later"></span> <b class="tag" data-say="soon"></b></h2>
+  <p data-say="later_why"></p>
+  <ul id="later"></ul>
+  <h2 data-say="who"></h2>
+  <p data-say="who_why"></p>
+</section>
+<section id="download-words" class="page" inert aria-labelledby="download-title">
+  <h1 id="download-title" data-say="download_title">This tray is still empty.</h1>
+  <p data-say="download_why"></p>
+  <div id="get"></div>
+  <ul id="ways"></ul>
+  <p data-say="own_files"></p>
+  <div class="fine">
+    <p data-say="credit_music"></p>
+    <p data-say="credit_idea"></p>
+    <p data-say="credit_ai"></p>
+    <p data-say="not_sony"></p>
+    <p><a class="act" href="/credits.txt" data-say="credits"></a></p>
+  </div>
+</section>
+
+<nav id="views" data-label="views"></nav>
+<div id="close-up" hidden>
+  <button id="back"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M7.6 1.6 3.2 6l4.4 4.4" /></svg><span data-word="back"></span></button>
+  <button id="play"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.2v9.6L10.5 6z" /></svg><span data-word="play"></span></button>
+  <a id="licence" target="_blank" rel="noopener" hidden></a>
+</div>
+<dialog id="menu" data-label="menu"></dialog>
+<dialog id="help" data-label="help">
+  <h1>Shelfworn</h1>
+  <p id="about" data-word="about"></p>
+  <dl id="keys"></dl>
+  <p id="languages" role="group" data-label="language"></p>
+</dialog>
+
+<!-- The app's own, for choosing the folders of a PC's music: here they stay shut. -->
+<button id="fresh" hidden></button><p id="to-music" hidden></p><dialog id="music"></dialog>
+
+<main id="plain" hidden></main>
+<div id="signature" aria-hidden="true"></div>
+<svg id="pieces" aria-hidden="true"></svg>
+<button id="enter"><span class="box"></span><span id="enter-says" data-say="enter"></span></button>
+<script type="module" src="{{app}}"></script>
+</body>
+</html>

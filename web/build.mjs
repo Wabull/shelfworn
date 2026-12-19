@@ -1,0 +1,160 @@
+// node web/build.mjs: makes web/dist, the whole site as plain files, from the app's own engine (src/) and web/.
+import { createHash } from 'node:crypto'
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { dirname, extname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { brotliCompress, constants, gzip } from 'node:zlib'
+import { build } from 'esbuild'
+import sharp from 'sharp'
+import { gainOf } from './app/loudness.js'
+import { SAYS } from './app/words.js'
+
+const WEB = dirname(fileURLToPath(import.meta.url))
+const ROOT = resolve(WEB, '..')
+const DIST = join(WEB, 'dist')
+/** Where it will be: a link that is shared needs its picture's whole address. */
+const SITE = 'https://shelfworn.dev'
+
+/** Where the engine asks for one of these, it gets the page's own, which wraps it. */
+const SEAMS = { './stage.js': 'stage.js', './players/player.js': 'player.js', './players/headset.js': 'headset.js', './quality.js': 'quality.js', './library.js': 'library.js', './views/index.js': 'views.js', './words.js': 'words.js', './signature.js': 'signature.js', './touches.js': 'touches.js' }
+/** @type {import('esbuild').Plugin} */
+const seams = {
+  name: 'seams',
+  setup(b) {
+    b.onResolve({ filter: /^\.\// }, ({ path, importer }) => {
+      const own = SEAMS[/** @type {keyof typeof SEAMS} */ (path)]
+      return own && dirname(importer) === join(ROOT, 'src') ? { path: join(WEB, 'app/engine', own) } : undefined
+    })
+    // The app asks its server for the brand's file by this address.
+    b.onResolve({ filter: /^\/brand\// }, ({ path }) => ({ path: join(ROOT, 'public', path) }))
+  }
+}
+
+/** @type {import('esbuild').BuildOptions} */
+const shared = { bundle: true, format: 'esm', target: 'es2022', minify: true, legalComments: 'none', absWorkingDir: ROOT, logLevel: 'warning' }
+
+/**
+ * What is asked for by an address written in the code. Cloudflare has browsers keep some kinds of files for hours,
+ * so what can change carries its content in its name, and the code gets that name. And it keeps a copy near whoever asks
+ * only of some kinds: .bin is one, .glb is not.
+ * @type {Map<string, { bytes: Uint8Array, to: string, used: boolean }>}
+ */
+const assets = new Map()
+/**
+ * A cover is asked for by a name that has its content in it, which is what `hasCover` carries here, and in one of two
+ * sizes. These are the app's own lines that ask for one.
+ * @type {Map<string, { to: string, used: boolean }>}
+ */
+const lines = new Map([
+  ["`/api/cover/${album.id}${reduced ? `?size=${size > 512 ? 1024 : 512}` : ''}`", { to: "`/covers/${reduced && size <= 512 ? 'small' : 'whole'}/${album.hasCover}.webp`", used: false }],
+  ['`/api/cover/${id}?size=512`', { to: '`/covers/small/${album.hasCover}.webp`', used: false }]
+])
+const signed = (/** @type {string} */ path, /** @type {Uint8Array} */ bytes) => path.replace(/\.\w+$/, (end) => `.${createHash('sha256').update(bytes).digest('hex').slice(0, 8).toUpperCase()}${end}`)
+function readdress(/** @type {string} */ text) {
+  for (const [path, asset] of assets) {
+    if (!text.includes(path)) continue
+    asset.used = true
+    text = text.replaceAll(path, asset.to)
+  }
+  for (const [line, swap] of lines) {
+    if (!text.includes(line)) continue
+    swap.used = true
+    text = text.replaceAll(line, swap.to)
+  }
+  return text
+}
+/** @type {import('esbuild').Plugin} */
+const addresses = {
+  name: 'addresses',
+  setup(b) {
+    b.onLoad({ filter: /\.(js|css)$/ }, async ({ path }) => (path.includes('node_modules') ? undefined : { contents: readdress(await readFile(path, 'utf8')), loader: path.endsWith('.css') ? 'css' : 'js' }))
+  }
+}
+const [painter] = (await build({ ...shared, entryPoints: [join(ROOT, 'src/painter.js')], write: false, plugins: [addresses] })).outputFiles
+for (const [path, bytes] of /** @type {[string, Uint8Array][]} */ ([
+  ['/src/painter.js', painter.contents],
+  ['/models/case.glb', await readFile(join(ROOT, 'public/models/case.glb'))],
+  ['/static/share.jpg', await readFile(join(WEB, 'static/share.jpg'))],
+  ['/static/icon-180.png', await readFile(join(WEB, 'static/icon-180.png'))],
+  ['/static/icono-32.svg', await readFile(join(WEB, 'static/icono-32.svg'))],
+  ['/static/font/schibsted-grotesk.woff2', await readFile(join(WEB, 'static/font/schibsted-grotesk.woff2'))]
+])) assets.set(path, { bytes, to: signed(path, bytes).replace(/\.glb$/, '.bin'), used: false })
+
+await rm(DIST, { recursive: true, force: true })
+await mkdir(join(DIST, 'api/tracks'), { recursive: true })
+for (const size of ['small', 'whole']) await mkdir(join(DIST, 'covers', size), { recursive: true })
+
+const app = await build({
+  ...shared, entryPoints: { app: join(WEB, 'app/main.js'), site: join(WEB, 'app/site.css') }, outdir: DIST, splitting: true, metafile: true, plugins: [seams, addresses],
+  entryNames: '[name].[hash]', chunkNames: 'part.[hash]', assetNames: '[name].[hash]', loader: { '.woff2': 'file', '.ogg': 'file' }, external: ['/static/*'],
+  // The app tells its server the language by a cookie: here there is no server to tell.
+  define: { 'document.cookie': 'globalThis.untold' }
+})
+
+const read = async (/** @type {string} */ file) => JSON.parse(await readFile(join(WEB, 'data', file), 'utf8'))
+/** The samples, and the two cases that are the page's own tabs. @type {{ id: string, title: string, artist: string, year: number | null, licence?: string, page?: string, tracks: { title: string, seconds?: number, file?: string, lufs?: number }[] }[]} */
+const discs = [...(await read('discs.json')), ...(await read('pages.json'))]
+const music = new Set(await readdir(join(WEB, 'discs/audio')).catch(() => []))
+const missing = discs.flatMap((d) => d.tracks).filter((t) => t.file && !music.has(t.file))
+if (missing.length) console.warn(`${missing.length} tracks have no music here yet: node web/tools/music.mjs brings it`)
+const json = (/** @type {string} */ at, /** @type {unknown} */ what) => writeFile(join(DIST, 'api', at), JSON.stringify(what))
+/** The name each disc's cover goes by. @type {Map<string, string>} */
+const covers = new Map()
+for (const file of await readdir(join(WEB, 'discs/covers'))) {
+  const whole = await readFile(join(WEB, 'discs/covers', file))
+  const small = await sharp(whole).resize(512, 512).webp({ quality: 80, effort: 6 }).toBuffer()
+  const name = signed(file, Buffer.concat([whole, small]))
+  covers.set(file.replace('.webp', ''), name.replace('.webp', ''))
+  await Promise.all([writeFile(join(DIST, 'covers/whole', name), whole), writeFile(join(DIST, 'covers/small', name), small)])
+}
+await json('albums', discs.map(({ id, title, artist, year, tracks, licence, page }) => ({ id, title, artist, year, tracks: tracks.length, hasCover: covers.get(id), licence, page: page ?? (tracks.some((t) => t.file) ? '/credits.txt' : undefined) })))
+await json('config', { output: 'direct', away: true })
+await json('card', { free: null })
+/** A sampler has tracks of other discs: each file is copied once. @type {Map<string, { file: string, gain: number }>} */
+const sounds = new Map()
+await mkdir(join(DIST, 'audio'))
+for (const { file, lufs } of discs.flatMap((d) => d.tracks)) {
+  if (!file || lufs === undefined || !music.has(file)) continue
+  const bytes = await readFile(join(WEB, 'discs/audio', file))
+  const to = signed(`/audio/${file}`, bytes)
+  sounds.set(file, { file: to, gain: gainOf(lufs) })
+  await writeFile(join(DIST, to), bytes)
+}
+for (const { id, tracks } of discs) {
+  await json(`tracks/${id}`, tracks.map(({ title, seconds = 0, file = '' }, i) => ({ id: `${id}-${i + 1}`, title, seconds, ...sounds.get(file) })))
+}
+await Promise.all([
+  ...[...assets.values()].map(async ({ to, bytes }) => {
+    await mkdir(dirname(join(DIST, to)), { recursive: true })
+    await writeFile(join(DIST, to), bytes)
+  }),
+  mkdir(join(DIST, 'static/font'), { recursive: true }).then(() => cp(join(WEB, 'static/font/OFL.txt'), join(DIST, 'static/font/OFL.txt'))),
+  cp(join(WEB, 'static/favicon.ico'), join(DIST, 'favicon.ico')),
+  writeFile(join(DIST, 'robots.txt'), 'User-agent: *\nAllow: /\n'),
+  cp(join(WEB, 'data/support.json'), join(DIST, 'support.json')),
+  Promise.all(['web/CREDITS.md', 'node_modules/three/LICENSE', 'licenses/fsr1.txt'].map((file) => readFile(join(ROOT, file), 'utf8'))).then(([ours, three, stretch]) => writeFile(join(DIST, 'credits.txt'), `${ours}\n\nthree.js\n\n${three}\n\nFidelityFX Super Resolution 1\n\n${stretch}`))
+])
+
+const made = Object.entries(/** @type {NonNullable<typeof app.metafile>} */ (app.metafile).outputs)
+const named = (/** @type {RegExp} */ what) => `/${made.map(([file]) => file.split('/').at(-1) ?? '').find((name) => what.test(name))}`
+/** With its words in English already in it, for whoever reads it without running it. */
+const html = readdress(await readFile(join(WEB, 'index.html'), 'utf8')).replaceAll('{{here}}', SITE)
+  .replace(/(<(\w+)[^>]* data-say="(\w+)"[^>]*>)[^<]*(<\/\2>)/g, (_, opens, _tag, key, closes) => opens + SAYS.en[/** @type {keyof typeof SAYS.en} */ (key)].replace('{artists}', 'other people') + closes)
+const lost = [...assets, ...lines].filter(([, { used }]) => !used).map(([path]) => path)
+if (lost.length) throw new Error(`Nobody asks for ${lost.join(', ')}: its address changed in the code, and build.mjs has the old one`)
+await writeFile(join(DIST, 'index.html'), html.replace('{{app}}', named(/^app\..*\.js$/)).replace('{{site}}', named(/^site\..*\.css$/)))
+
+// Made small here, once, so the home server only hands them over. Not support.json: it can be changed where it is served.
+const SMALLER = new Set(['.js', '.css', '.html', '.svg', '.bin', '.json', '.txt'])
+const [br, gz] = [promisify(brotliCompress), promisify(gzip)]
+for (const entry of await readdir(DIST, { recursive: true, withFileTypes: true })) {
+  if (!entry.isFile() || !SMALLER.has(extname(entry.name)) || entry.name === 'support.json') continue
+  const file = join(entry.parentPath, entry.name)
+  const bytes = await readFile(file)
+  await Promise.all([
+    br(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).then((b) => writeFile(`${file}.br`, b)),
+    gz(bytes, { level: 9 }).then((b) => writeFile(`${file}.gz`, b))
+  ])
+}
+console.log('web/dist is ready')

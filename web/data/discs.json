@@ -1,0 +1,398 @@
+[
+  {
+    "id": "take-one-out",
+    "title": "Take One Out",
+    "artist": "Various Artists",
+    "year": 2026,
+    "tracks": [
+      {
+        "title": "Still Life (HoliznaCC0)",
+        "file": "night-bus-3.webm",
+        "seconds": 134.8
+      },
+      {
+        "title": "Variatio 4 (Kimiko Ishizaka)",
+        "file": "open-goldberg-3.webm",
+        "seconds": 68.6
+      },
+      {
+        "title": "Old Key (Loyalty Freak Music)",
+        "file": "ambient-bounce-2.webm",
+        "seconds": 157.9
+      },
+      {
+        "title": "Village, 2018 (Komiku)",
+        "file": "cliff-road-3.webm",
+        "seconds": 67.7
+      }
+    ]
+  },
+  {
+    "id": "open-goldberg",
+    "title": "The Open Goldberg Variations",
+    "artist": "Kimiko Ishizaka",
+    "year": 2012,
+    "licence": "CC0 1.0",
+    "page": "https://opengoldbergvariations.org/",
+    "tracks": [
+      {
+        "title": "Aria",
+        "file": "open-goldberg-1.webm",
+        "source": "https://archive.org/download/OpenGoldbergVariations/Kimiko%20Ishizaka%20-%20J.S.%20Bach-%20-Open-%20Goldberg%20Variations%2C%20BWV%20988%20%28Piano%29%20-%2001%20Aria.flac",
+        "seconds": 299.5,
+        "lufs": -19.9
+      },
+      {
+        "title": "Variatio 1",
+        "file": "open-goldberg-2.webm",
+        "source": "https://archive.org/download/OpenGoldbergVariations/Kimiko%20Ishizaka%20-%20J.S.%20Bach-%20-Open-%20Goldberg%20Variations%2C%20BWV%20988%20%28Piano%29%20-%2002%20Variatio%201%20a%201%20Clav..flac",
+        "seconds": 115.5,
+        "lufs": -17.1
+      },
+      {
+        "title": "Variatio 4",
+        "file": "open-goldberg-3.webm",
+        "source": "https://archive.org/download/OpenGoldbergVariations/Kimiko%20Ishizaka%20-%20J.S.%20Bach-%20-Open-%20Goldberg%20Variations%2C%20BWV%20988%20%28Piano%29%20-%2005%20Variatio%204%20a%201%20Clav..flac",
+        "seconds": 68.6,
+        "lufs": -18.3
+      },
+      {
+        "title": "Variatio 5",
+        "file": "open-goldberg-4.webm",
+        "source": "https://archive.org/download/OpenGoldbergVariations/Kimiko%20Ishizaka%20-%20J.S.%20Bach-%20-Open-%20Goldberg%20Variations%2C%20BWV%20988%20%28Piano%29%20-%2006%20Variatio%205%20a%201%20ovvero%202%20Clav..flac",
+        "seconds": 94.2,
+        "lufs": -18
+      }
+    ]
+  },
+  {
+    "id": "stay-awake",
+    "title": "To Chill and Stay Awake",
+    "artist": "Loyalty Freak Music",
+    "year": 2017,
+    "licence": "CC0 1.0",
+    "page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/TO_CHILL_AND_STAY_AWAKE",
+    "tracks": [
+      {
+        "title": "Coexistenz",
+        "file": "stay-awake-1.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/music/Music_for_Video/Loyalty_Freak_Music/TO_CHILL_AND_STAY_AWAKE/Loyalty_Freak_Music_-_01_-_Coexistenz.mp3",
+        "seconds": 155.8,
+        "lufs": -12.2
+      },
+      {
+        "title": "Chillin with a drink at the club",
+        "file": "stay-awake-2.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/music/Music_for_Video/Loyalty_Freak_Music/TO_CHILL_AND_STAY_AWAKE/Loyalty_Freak_Music_-_03_-_Chillin_with_a_drink_at_the_club.mp3",
+        "seconds": 222.5,
+        "lufs": -12.9
+      },
+      {
+        "title": "Monarch of the street",
+        "file": "stay-awake-3.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/music/Music_for_Video/Loyalty_Freak_Music/TO_CHILL_AND_STAY_AWAKE/Loyalty_Freak_Music_-_07_-_Monarch_of_the_street.mp3",
+        "seconds": 224.1,
+        "lufs": -12.6
+      }
+    ]
+  },
+  {
+    "id": "salt-road",
+    "title": "It’s Time for Adventure!",
+    "artist": "Komiku",
+    "year": 2016,
+    "licence": "CC0 1.0",
+    "page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure_",
+    "tracks": [
+      {
+        "title": "Fouler l’horizon",
+        "file": "salt-road-1.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/music/no_curator/Komiku/Its_time_for_adventure_/Komiku_-_01_-_Fouler_lhorizon.mp3",
+        "seconds": 107.7,
+        "lufs": -13.1
+      },
+      {
+        "title": "Champ de tournesol",
+        "file": "salt-road-2.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/music/no_curator/Komiku/Its_time_for_adventure_/Komiku_-_03_-_Champ_de_tournesol.mp3",
+        "seconds": 117.9,
+        "lufs": -14.4
+      },
+      {
+        "title": "Un désert",
+        "file": "salt-road-3.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/music/no_curator/Komiku/Its_time_for_adventure_/Komiku_-_08_-_Un_dsert.mp3",
+        "seconds": 245.5,
+        "lufs": -19.3
+      }
+    ]
+  },
+  {
+    "id": "tale",
+    "title": "Nature Spirit",
+    "artist": "HoliznaCC0",
+    "year": 2026,
+    "licence": "CC0 1.0",
+    "page": "https://freemusicarchive.org/music/holiznacc0/nature-spirit",
+    "tracks": [
+      {
+        "title": "Kodama",
+        "file": "tale-1.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/IKAmprOLibPgU2PoWxvA2NWiYXhBnAKpGqyTBFs2.mp3",
+        "seconds": 150.8,
+        "lufs": -17.4
+      },
+      {
+        "title": "Kitsune",
+        "file": "tale-2.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/yd6lZAMWfhMpv9UzGUiekQNSM6NbsaQTADceqbQ7.mp3",
+        "seconds": 193.1,
+        "lufs": -12.5
+      },
+      {
+        "title": "Tanuki",
+        "file": "tale-3.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/7HNjeeffP1vGqNb6SMIHVV1UGmSC0hpqCnw1aMc4.mp3",
+        "seconds": 204.1,
+        "lufs": -13.8
+      }
+    ]
+  },
+  {
+    "id": "waltz",
+    "title": "Waltz in A-flat, Op. 69 No. 1",
+    "artist": "Luke Faulkner",
+    "year": null,
+    "licence": "Public Domain Mark 1.0",
+    "page": "https://archive.org/details/MusopenChopinWaltzOp69no1",
+    "tracks": [
+      {
+        "title": "Waltz in A-flat, Op. 69 No. 1 (Chopin)",
+        "file": "waltz-1.webm",
+        "source": "https://archive.org/download/MusopenChopinWaltzOp69no1/F.%20Chopin%20-%20Waltz%20in%20A%20flat%20major%2C%20Op.%2069%20no.%201%20%28Luke%20Faulkner%29.m4a",
+        "seconds": 248.4,
+        "lufs": -20
+      }
+    ]
+  },
+  {
+    "id": "rain-skylight",
+    "title": "Rain on the Skylight",
+    "artist": "Nobody in Particular",
+    "year": 2026,
+    "tracks": [
+      {
+        "title": "This sample is silent"
+      },
+      {
+        "title": "Only its case and its cover"
+      },
+      {
+        "title": "Yours will bring the music"
+      }
+    ]
+  },
+  {
+    "id": "night-bus",
+    "title": "Public Domain Lofi",
+    "artist": "HoliznaCC0",
+    "year": 2024,
+    "licence": "CC0 1.0",
+    "page": "https://freemusicarchive.org/music/holiznacc0/public-domain-lofi",
+    "tracks": [
+      {
+        "title": "Birds",
+        "file": "night-bus-1.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/BmyGmEp4zz8Ylei2chsvoO4B4P80jWaF8K4bppSF.mp3",
+        "seconds": 169.7,
+        "lufs": -15.8
+      },
+      {
+        "title": "One Night In France",
+        "file": "night-bus-2.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/hgY8pG5KicULRbUJjUVavqs1h53lNSHdLptPoCwS.mp3",
+        "seconds": 194.8,
+        "lufs": -14.6
+      },
+      {
+        "title": "Still Life",
+        "file": "night-bus-3.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/X2xAunfMENT4KSm1XpnQC2qUUC4hcMVbDXBMw9GI.mp3",
+        "seconds": 134.8,
+        "lufs": -12.1
+      }
+    ]
+  },
+  {
+    "id": "ambient-bounce",
+    "title": "Minimal Ambient Bounce",
+    "artist": "Loyalty Freak Music",
+    "year": 2017,
+    "licence": "CC0 1.0",
+    "page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MINIMAL_AMBIENT_BOUNCE",
+    "tracks": [
+      {
+        "title": "Once more with you",
+        "file": "ambient-bounce-1.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/music/Music_for_Video/Loyalty_Freak_Music/MINIMAL_AMBIENT_BOUNCE/Loyalty_Freak_Music_-_01_-_Once_more_with_you.mp3",
+        "seconds": 183.4,
+        "lufs": -19
+      },
+      {
+        "title": "Old Key",
+        "file": "ambient-bounce-2.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/music/Music_for_Video/Loyalty_Freak_Music/MINIMAL_AMBIENT_BOUNCE/Loyalty_Freak_Music_-_03_-_Old_Key.mp3",
+        "seconds": 157.9,
+        "lufs": -20
+      },
+      {
+        "title": "No Cadillac",
+        "file": "ambient-bounce-3.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/music/Music_for_Video/Loyalty_Freak_Music/MINIMAL_AMBIENT_BOUNCE/Loyalty_Freak_Music_-_07_-_No_Cadillac.mp3",
+        "seconds": 171.2,
+        "lufs": -20
+      }
+    ]
+  },
+  {
+    "id": "cliff-road",
+    "title": "Tale on the Late",
+    "artist": "Komiku",
+    "year": 2018,
+    "licence": "CC0 1.0",
+    "page": "https://freemusicarchive.org/music/Komiku/Tale_on_the_Late",
+    "tracks": [
+      {
+        "title": "Remember the time we use to play",
+        "file": "cliff-road-1.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/music/Music_for_Video/Komiku/Tale_on_the_Late/Komiku_-_02_-_Remember_the_time_we_use_to_play.mp3",
+        "seconds": 96,
+        "lufs": -16.5
+      },
+      {
+        "title": "The road we use to travel when we were kids",
+        "file": "cliff-road-2.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/music/Music_for_Video/Komiku/Tale_on_the_Late/Komiku_-_03_-_The_road_we_use_to_travel_when_we_were_kids.mp3",
+        "seconds": 140.3,
+        "lufs": -16.8
+      },
+      {
+        "title": "Village, 2018",
+        "file": "cliff-road-3.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/music/Music_for_Video/Komiku/Tale_on_the_Late/Komiku_-_05_-_Village_2018.mp3",
+        "seconds": 67.7,
+        "lufs": -18.9
+      }
+    ]
+  },
+  {
+    "id": "recordable",
+    "title": "Summer, Burned at Home",
+    "artist": "Your Handwriting",
+    "year": 2026,
+    "tracks": [
+      {
+        "title": "This sample is silent"
+      },
+      {
+        "title": "Burn one, write on it"
+      },
+      {
+        "title": "Put it on your shelf"
+      }
+    ]
+  },
+  {
+    "id": "roller-disco",
+    "title": "Roller Disco Dance Dance",
+    "artist": "Loyalty Freak Music",
+    "year": 2018,
+    "licence": "CC0 1.0",
+    "page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/ROLLER_DISCO_DANCE_DANCE",
+    "tracks": [
+      {
+        "title": "Roller Fever",
+        "file": "roller-disco-1.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/music/Music_for_Video/Loyalty_Freak_Music/ROLLER_DISCO_DANCE_DANCE/Loyalty_Freak_Music_-_01_-_Roller_Fever.mp3",
+        "seconds": 145.7,
+        "lufs": -13
+      },
+      {
+        "title": "Take A Break",
+        "file": "roller-disco-2.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/music/Music_for_Video/Loyalty_Freak_Music/ROLLER_DISCO_DANCE_DANCE/Loyalty_Freak_Music_-_06_-_Take_A_Break.mp3",
+        "seconds": 125.8,
+        "lufs": -11.6
+      },
+      {
+        "title": "Sweat Time!",
+        "file": "roller-disco-3.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/music/Music_for_Video/Loyalty_Freak_Music/ROLLER_DISCO_DANCE_DANCE/Loyalty_Freak_Music_-_07_-_Sweat_Time_.mp3",
+        "seconds": 127.8,
+        "lufs": -12.1
+      }
+    ]
+  },
+  {
+    "id": "static-garden",
+    "title": "Spring Woke Me Up",
+    "artist": "HoliznaCC0",
+    "year": 2026,
+    "licence": "CC0 1.0",
+    "page": "https://freemusicarchive.org/music/holiznacc0/spring-woke-me-up",
+    "tracks": [
+      {
+        "title": "Feeling Human Again",
+        "file": "static-garden-1.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/34HeXCcKQZgCc2eJyy2SN7advmBQKLN82bCHYpFL.mp3",
+        "seconds": 230.8,
+        "lufs": -13.9
+      },
+      {
+        "title": "Toy Box",
+        "file": "static-garden-2.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/04mkhAeFGClmKwwsdfUfLZX1wrROoSQl2A6GsW28.mp3",
+        "seconds": 155.8,
+        "lufs": -16.2
+      },
+      {
+        "title": "Spring In Sight",
+        "file": "static-garden-3.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/gB8bYfRNFcBbVVlfcKy1geZIynWwq4JzuejzBIYI.mp3",
+        "seconds": 132,
+        "lufs": -16.7
+      }
+    ]
+  },
+  {
+    "id": "meditation",
+    "title": "Simple Music Box",
+    "artist": "HoliznaCC0",
+    "year": 2026,
+    "licence": "CC0 1.0",
+    "page": "https://freemusicarchive.org/music/holiznacc0/simple-music-box",
+    "tracks": [
+      {
+        "title": "Music Box 1",
+        "file": "meditation-1.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/hdxMe3yNM6Xl8YL5L8akYPfhGDqKiZn0cqp4sK1n.mp3",
+        "seconds": 125.1,
+        "lufs": -20
+      },
+      {
+        "title": "Music Box 2",
+        "file": "meditation-2.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/DDoxCWVEdMG8Ovew6mYzAvUCpw97KnZZxZsYuBLR.mp3",
+        "seconds": 68.2,
+        "lufs": -13.6
+      },
+      {
+        "title": "Music Box 3",
+        "file": "meditation-3.webm",
+        "source": "https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/c2ZwMNIFxjaJu5JsUblUPOfT5z8NDDLbB6AocvmK.mp3",
+        "seconds": 51.2,
+        "lufs": -20.1
+      }
+    ]
+  }
+]

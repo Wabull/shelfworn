@@ -77,9 +77,9 @@ const stage = await createStage(canvas, {
   // `?light` and `?full` say it whatever the card is.
   light: (card) => away || query.has('light') || (!query.has('full') && isModest(card)),
   taken() {
-    quality.worse(performance.now())
     clearTimeout(unanswered)
     unanswered = window.setTimeout(noCard, 8000)
+    quality.worse(performance.now())
   },
   given() {
     clearTimeout(unanswered)
@@ -94,7 +94,7 @@ const stage = await createStage(canvas, {
   noCard()
   return new Promise(() => {})
 })
-const { modest: light } = stage
+const light = away || stage.modest
 /** The pixels of a print in a row, and of one close up. A telephone's screen is small, and graphics without a card of their own take the PC's memory. */
 const [LIST_PRINT, CLOSE_PRINT] = light ? [512, 1024] : [768, 1400]
 const levels = light ? LIGHT : LEVELS

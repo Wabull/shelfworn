@@ -1,0 +1,147 @@
+// The tabs, and the words beside the two cases that are pages. What is open is always what the app has open:
+// this only follows it, so a page found by browsing and one opened from its tab are the same thing.
+import { drawing } from './drawings.js'
+import { isPage } from './frame.js'
+import { SAYS } from './words.js'
+
+/** @typedef {{ id: string, state: 'open' | 'making' | 'done', target: number | null, raised: number | null }} Goal */
+/** @typedef {{ sponsors: string | null, currency: string, goals: Goal[], later: string[], links: Record<'windows' | 'android' | 'source', string | null> }} Support */
+/** @typedef {import('./words.js').Language} Language */
+
+const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
+/** @param {string} tag @param {Record<string, string>} [more] @param {(Node | string)[]} inside */
+const make = (tag, more = {}, ...inside) => {
+  const e = document.createElement(tag)
+  for (const [k, v] of Object.entries(more)) e.setAttribute(k, v)
+  e.append(...inside)
+  return e
+}
+/** What the page is for, as a button: a link once there is where to go, and until then the same one saying so. @param {string | null} to @param {string} text @param {string} soon */
+const main = (to, text, soon) => (to ? make('a', { href: to, class: 'main' }, text) : make('p', { class: 'main soon' }, make('span', {}, text), ' ', make('b', {}, soon)))
+const link = (/** @type {string} */ to, /** @type {string} */ text) => make('a', { href: to, class: 'act' }, text)
+
+/** How much of a goal there is, or null while there is nothing true to show. @param {Goal | undefined} goal */
+export const shareOf = (goal) => (goal?.target && goal.raised !== null ? Math.min(1, goal.raised / goal.target) : null)
+/** The goal being paid for now: the first that is not done. @param {Support} support */
+export const goalNow = (support) => support.goals.find((g) => g.state !== 'done')
+
+/** A goal's drawing moves when it comes into sight, and then rests. */
+const inSight = 'IntersectionObserver' in globalThis ? new IntersectionObserver((all) => all.forEach((e) => e.target.classList.toggle('seen', e.isIntersecting)), { threshold: 0.6 }) : null
+
+/** What a goal says beside its name: nothing, while there is nothing true to say. @param {Goal} goal @param {{ making: string, done: string, of: string }} says @param {Intl.NumberFormat} money */
+export function priceOf(goal, says, money) {
+  if (goal.state === 'done') return says.done
+  const price = goal.target && (shareOf(goal) === null ? money.format(goal.target) : says.of.replace('{raised}', money.format(goal.raised ?? 0)).replace('{target}', money.format(goal.target)))
+  return [goal.state === 'making' && says.making, price].filter(Boolean).join(', ')
+}
+
+/** Writes every text of the page. @param {Language} language @param {Support | null} support @param {string[]} artists */
+export function write(language, support, artists) {
+  const says = SAYS[language]
+  const named = new Intl.ListFormat(language).format(artists)
+  for (const e of document.querySelectorAll('[data-say]')) {
+    const key = /** @type {keyof typeof says} */ (/** @type {HTMLElement} */ (e).dataset.say)
+    e.textContent = says[key].replace('{artists}', named)
+  }
+  $('other').setAttribute('lang', language === 'en' ? 'es' : 'en')
+  $('tabs').setAttribute('aria-label', says.tabs)
+  if (!support) return
+  const text = (/** @type {string} */ key) => says[/** @type {keyof typeof says} */ (key)]
+  const money = new Intl.NumberFormat(language === 'es' ? 'es-AR' : language, { style: 'currency', currency: support.currency, maximumFractionDigits: 0 })
+  $('goals').replaceChildren(...support.goals.map((goal) => {
+    const how = priceOf(goal, says, money)
+    const li = make('li', {}, drawing(goal.id, '0 0 96 96'), make('h3', {}, text(`goal_${goal.id}`)), ...(how ? [make('span', { class: 'how' }, how)] : []), make('p', {}, text(`goal_${goal.id}_is`)))
+    inSight?.observe(li)
+    return li
+  }))
+  $('later').replaceChildren(...support.later.map((id) => make('li', {}, drawing(id, '0 0 64 68'), make('span', {}, text(`later_${id}`)))))
+  const give = main(support.sponsors, says.donate, says.soon)
+  if (support.sponsors) for (const [k, v] of [['target', '_blank'], ['rel', 'noopener']]) give.setAttribute(k, v) // what plays goes on
+  $('giving').replaceChildren(give, make('p', {}, support.sponsors ? says.hands : says.not_open))
+  $('get').replaceChildren(main(support.links.windows, says.get_windows, says.soon))
+  const ways = /** @type {const} */ ([['android', says.on_the_way, says.get], ['source', says.closed, says.read]])
+  $('ways').replaceChildren(...ways.map(([id, not, act]) => {
+    const to = support.links[id]
+    return make('li', {}, make('span', {}, says[id]), to ? link(to, act) : make('span', { class: 'how' }, not))
+  }))
+}
+
+/** @param {any} cds */
+export function createPages(cds) {
+  const { state } = cds
+  /** @type {string | null} */
+  let here = null
+  let opening = 0
+  /** Whose the music of the open case is, one touch away. */
+  function credit() {
+    const { licence, page } = state.chosen?.album ?? {}
+    const says = SAYS[document.documentElement.lang === 'es' ? 'es' : 'en']
+    const a = $('licence')
+    a.hidden = !page
+    if (!page) return
+    a.setAttribute('href', page)
+    a.textContent = licence ? says.music_from.replace('{licence}', licence.replace('Public Domain Mark 1.0', 'PDM 1.0')) : says.music_many
+  }
+
+  /** The tab asked for while a case was on its way: the last one wins. @type {string | null} */
+  let next = null
+  /** Once nothing is on its way, what was asked for meanwhile. */
+  function settle() {
+    if (!next || state.then) return
+    const tab = next
+    next = null
+    go(tab)
+  }
+
+  /** Follows what the app has close up. */
+  function follow() {
+    const id = state.chosen?.album.id ?? null
+    if (id === here) return
+    here = id
+    const page = isPage(here ?? undefined) ? here : null
+    credit()
+    for (const words of document.querySelectorAll('.page')) words.scrollTop = 0
+    document.body.dataset.page = page ?? (here ? 'disc' : 'collection')
+    for (const tab of document.querySelectorAll('#tabs [data-tab]')) {
+      const mine = /** @type {HTMLElement} */ (tab).dataset.tab === (page ?? 'collection')
+      if (mine) tab.setAttribute('aria-current', 'page')
+      else tab.removeAttribute('aria-current')
+    }
+    for (const words of document.querySelectorAll('.page')) words.toggleAttribute('inert', words.id !== `${page}-words`)
+    clearTimeout(opening)
+    if (page) opening = window.setTimeout(() => state.chosen?.album.id === page && !state.chosen.opening && cds.toggleLid(), 620)
+    if (here) history[history.state?.out ? 'replaceState' : 'pushState']({ out: true }, '', page ? `#${page}` : location.pathname + location.search)
+    else setTimeout(() => !state.chosen && !state.then && history.state?.out && history.back(), 80)
+  }
+  // The telephone's own way back puts the case in its place.
+  addEventListener('popstate', () => !history.state?.out && state.chosen && cds.leave())
+  // A line touched in the lid of one of these cases is shown among the words.
+  addEventListener('asked', (e) => {
+    const line = document.querySelectorAll('.page:not([inert]) li')[Number(String(/** @type {CustomEvent} */ (e).detail).split('-').at(-1)) - 1]
+    line?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    line?.classList.add('asked')
+    setTimeout(() => line?.classList.remove('asked'), 900)
+  })
+
+  /** Takes a page's case out, or puts back whatever is out. @param {string} tab */
+  function go(tab) {
+    if (state.then) return void (next = tab)
+    if (tab === 'collection') return cds.leave()
+    if (state.chosen?.album.id === tab) return
+    const n = cds.albums.length
+    const from = Math.round(state.goal)
+    const ahead = (((cds.rows.placeOf(tab) - from) % n) + n) % n
+    cds.choose(from + (ahead > n / 2 ? ahead - n : ahead))
+  }
+  $('tabs').addEventListener('click', (e) => {
+    const tab = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-tab]'))?.dataset.tab
+    if (tab) go(tab)
+  })
+  // In a page's words the keys are the browser's, not the app's.
+  addEventListener('keydown', (e) => {
+    const inWords = e.target instanceof Element && e.target.closest('#tabs, .page')
+    if ((inWords && ['Enter', ' ', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) || (e.key === 'Tab' && isPage(here ?? undefined))) e.stopImmediatePropagation()
+  }, true)
+  for (const words of document.querySelectorAll('.page')) words.addEventListener('scroll', () => cds.wake(), { passive: true })
+  return { follow, settle, go, credit }
+}
