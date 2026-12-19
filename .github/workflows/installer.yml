@@ -34,3 +34,24 @@ jobs:
           path: dist/Shelfworn-Setup-*.exe
           if-no-files-found: error
           compression-level: 0
+  # The page in a browser without a graphics card, with made-up discs.
+  page:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: node tools/signature.mjs
+      - run: node tools/touches.mjs
+        if: ${{ !cancelled() }}
+      - run: node tools/first.mjs
+        if: ${{ !cancelled() }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures
+          path: shots/
+          if-no-files-found: ignore

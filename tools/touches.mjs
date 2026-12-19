@@ -1,0 +1,63 @@
+// What is heard as somebody goes about the app, in a hidden browser that sounds nothing: which recordings
+// are played and how loud, with a disc sounding or not, and none once they are turned off.
+//
+//   node tools/touches.mjs [--gpu]
+import assert from 'node:assert/strict'
+import { openPage } from './browser.mjs'
+import { pretendCollection } from './pretend.mjs'
+
+const gpu = process.argv.includes('--gpu')
+const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const step = (/** @type {string} */ text) => console.log(`ok  ${text}`)
+const { page, close } = await openPage({ width: 640, height: 400, gpu, query: 'light&sharp=0.4', collection: pretendCollection(30) })
+try {
+  await page.evaluate(() => {
+    const seen = /** @type {any} */ (window)
+    seen.heard = []
+    const { connect } = AudioNode.prototype
+    const { start } = AudioBufferSourceNode.prototype
+    AudioNode.prototype.connect = /** @type {any} */ (function (/** @type {any} */ to, /** @type {any[]} */ ...more) {
+      this.next = to
+      return connect.call(this, to, ...more)
+    })
+    AudioBufferSourceNode.prototype.start = function (/** @type {[number?, number?, number?]} */ ...when) {
+      seen.heard.push(/** @type {any} */ (this).next.gain.value)
+      return start.apply(this, when)
+    }
+    seen.cds.freeze(false)
+  })
+  await page.waitForFunction(() => /** @type {any} */ (window).cds.shown(), { timeout: 60000 })
+  /** What `act` makes heard. @param {() => Promise<unknown>} act @returns {Promise<number[]>} */
+  async function after(act, ms = 1500) {
+    await page.evaluate(() => void (/** @type {any} */ (window).heard.length = 0))
+    await act()
+    await wait(ms)
+    return page.evaluate(() => [.../** @type {any} */ (window).heard])
+  }
+  const call = (/** @type {string} */ what) => () => page.evaluate((what) => void /** @type {any} */ (window).cds[what](Math.round(/** @type {any} */ (window).cds.state.goal)), what)
+  await page.keyboard.press('ArrowRight') // the first touch is what brings the audio
+  for (const end = Date.now() + 20000; !(await after(() => page.keyboard.press('ArrowRight'), 700)).length;) assert.ok(Date.now() < end, 'no sound for a key')
+  step('coming to another disc is heard')
+
+  const held = await after(async () => {
+    for (let i = 0; i < 8; i++) await page.keyboard.down('ArrowRight')
+    await page.keyboard.up('ArrowRight')
+  })
+  assert.ok(held.length <= 2, `with the key held: ${held.length}`)
+  step(`with the key held down, ${held.length} for 8 discs`)
+
+  assert.equal((await after(call('choose'))).length, 1, 'taking it')
+  const [open] = await after(call('toggleLid'))
+  await page.evaluate(() => void (/** @type {any} */ (window).cds.now.playing = true))
+  const [under] = await after(call('toggleLid'))
+  assert.ok(open > 0 && under > 0 && under < open / 3, `${open} and ${under}`)
+  await page.evaluate(() => void (/** @type {any} */ (window).cds.now.playing = false))
+  step(`taking a case, opening it and closing it are heard; with a disc sounding, ${Math.round(-20 * Math.log10(under / open))} dB less`)
+
+  assert.equal(await page.evaluate(() => /** @type {any} */ (window).cds.turnTouches()), false)
+  assert.deepEqual(await after(call('toggleLid')), [])
+  step('turned off, nothing is heard')
+} finally {
+  await close()
+}
+process.exit()

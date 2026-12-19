@@ -1,11 +1,14 @@
 // The signature as the person sees it: whole, short, skipped, without motion, and how long the app takes to open with it.
+// The collection is made up, and the pictures are left in shots/.
+//
 //   node tools/signature.mjs [--gpu]
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { openPage } from './browser.mjs'
+import { pretendCollection } from './pretend.mjs'
 
 const gpu = process.argv.includes('--gpu')
-const size = { width: 1600, height: 900, gpu, first: true }
+const size = gpu ? { width: 1600, height: 900 } : { width: 960, height: 540, query: 'light&sharp=0.6' }
 await mkdir('shots', { recursive: true })
 const up = () => document.getElementById('signature') !== null
 const usable = () => /** @type {any} */ (window).cds && !document.getElementById('signature')
@@ -17,19 +20,21 @@ async function another(page, days) {
     if (days === null) localStorage.removeItem('opened')
     else localStorage.setItem('opened', String(Date.now() - days * 864e5))
   }, days)
-  await page.evaluateOnNewDocument(() => {
-    const seen = /** @type {any} */ (window)
-    seen.gaps = []
-    let last = 0
-    requestAnimationFrame(function tick(t) {
-      const there = document.getElementById('signature')
-      if (there && last) seen.gaps.push(t - last)
-      if (there || !seen.cds) requestAnimationFrame(tick)
-      else seen.usable = t
-      last = t
-    })
-  })
   await page.reload()
+}
+
+/** Runs in the page: writes down the time between the pictures of the signature, and when it has gone. */
+function watch() {
+  const seen = /** @type {any} */ (window)
+  seen.gaps = []
+  let last = 0
+  requestAnimationFrame(function tick(t) {
+    const there = document.getElementById('signature')
+    if (there && last) seen.gaps.push(t - last)
+    if (there || !seen.cds) requestAnimationFrame(tick)
+    else seen.usable = t
+    last = t
+  })
 }
 
 /** What opening cost: when the app was the person's, and the signature's pictures that came late. @param {import('puppeteer-core').Page} page */
@@ -38,8 +43,9 @@ const opening = (page) => page.waitForFunction(() => /** @type {any} */ (window)
   return { usable: Math.round(usable), pictures: gaps.length, late: gaps.filter((/** @type {number} */ g) => g > 34).length, worst: Math.round(Math.max(0, ...gaps)) }
 }))
 
-const { page, close } = await openPage({ ...size, signature: true })
+const { page, close } = await openPage({ ...size, gpu, collection: pretendCollection(30), first: true, signature: true })
 try {
+  await page.evaluateOnNewDocument(watch)
   await page.waitForFunction(up)
   for (const [name, after] of /** @type {[string, number][]} */ ([['start', 700], ['middle', 2600]])) {
     await new Promise((resolve) => setTimeout(resolve, after))
