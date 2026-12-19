@@ -2,6 +2,8 @@
 
 const MONTH = 30 * 24 * 60 * 60 * 1000
 const PASS = 280 // milliseconds from the signature to the collection
+const SOUND = 900 // milliseconds the signature waits for its sound: after that it goes without
+const SPARE = 1500 // and how much longer than it lasts a busy PC may take to draw it
 
 /**
  * The whole one the first time and after a month away; the short one any other day.
@@ -87,6 +89,7 @@ function open() {
   place.style.cssText = 'width:min(86vw,60rem);aspect-ratio:1400/420'
   document.body.append(cover)
 
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches
   let skipped = false
   /** @type {{ play: () => Promise<void>, skip: () => void } | null} */
   let intro = null
@@ -109,11 +112,17 @@ function open() {
     /** @type {AudioContext | null} */
     let context = null
     try {
-      const { createIntro } = await import(/** @type {string} */ ('/brand/shelfworn-intro.js'))
+      const { createIntro, loadSounds } = await import(/** @type {string} */ ('/brand/shelfworn-intro.js'))
+      context = level && !still ? new AudioContext() : null
+      const made = context && await Promise.race([loadSounds(context), new Promise((resolve) => setTimeout(resolve, SOUND, null))])
       if (skipped) return
-      context = level ? new AudioContext() : null
-      intro = createIntro(place, { version, theme: 'dark', sound: Boolean(context), volume: 0.95 * Math.min(1, level), audioContext: context })
-      await intro?.play()
+      // Given back as it takes them, so that it does not make them again.
+      const sounds = Object.fromEntries(Object.entries(made ?? {}).map(([name, { data, start, gain }]) => [name, { src: data, start, gain }]))
+      const it = createIntro(place, { version, theme: 'dark', sound: Boolean(made), volume: 0.95 * Math.min(1, level), audioContext: context, sounds })
+      intro = it
+      const end = setTimeout(() => it.skip(), it.duration * 1000 + SPARE)
+      await it.play()
+      clearTimeout(end)
     } catch (error) {
       console.warn('The signature did not play:', error)
     } finally {
@@ -123,7 +132,6 @@ function open() {
   const over = Promise.all([play(), loaded]).then(() => {
     release()
     cover.style.pointerEvents = 'none'
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
     cover.animate({ opacity: [1, 0] }, still ? 0 : PASS).finished.finally(() => cover.remove())
   })
   return { ready, over }

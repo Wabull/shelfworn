@@ -1678,7 +1678,13 @@ speak(language)
 await Promise.all([askRoom(), stage.compile()])
 fit()
 stage.warm()
+// Under the signature they are in their places, with nothing to draw; they come in as it leaves.
+state.since = 60
 wake()
+void signature?.over.then(() => {
+  state.since = 0
+  wake()
+})
 signature?.ready()
 // Another program can come and take what was free.
 setInterval(async () => {

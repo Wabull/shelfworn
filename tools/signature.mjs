@@ -66,18 +66,24 @@ try {
   await another(page, 31)
   const whole = await opening(page)
   console.log('whole:', whole)
-  assert.ok(whole.usable > 5900 && short.usable > 1100 && short.usable < whole.usable - 3000, 'each lasts what it should')
+  assert.ok(whole.usable > 5900 && whole.usable < 12000 && short.usable > 1100 && short.usable < whole.usable - 3000, 'each lasts what it should')
 
   await another(page, 3)
-  await page.waitForFunction(up)
-  await page.mouse.click(800, 450)
-  await page.keyboard.press('ArrowRight')
-  console.log('skipped:', await opening(page))
-  const { chosen, goal } = await page.evaluate(() => {
+  const where = () => page.evaluate(() => {
     const { state } = /** @type {any} */ (window).cds
     return { chosen: state.chosen !== null, goal: state.goal }
   })
-  assert.deepEqual({ chosen, goal }, { chosen: false, goal: 0 }, 'what skipped it moved the app')
+  await page.waitForFunction(up)
+  await page.mouse.click(400, 300)
+  console.log('skipped by a click:', await opening(page))
+  assert.deepEqual(await where(), { chosen: false, goal: 0 }, 'the click that skipped it moved the app')
+  await another(page, 3)
+  await page.waitForFunction(up)
+  await page.keyboard.down('ArrowRight')
+  console.log('skipped by a key:', await opening(page))
+  await page.keyboard.down('ArrowRight') // held down, it repeats
+  await page.keyboard.up('ArrowRight')
+  assert.deepEqual(await where(), { chosen: false, goal: 0 }, 'the key that skipped it moved the app')
   await page.keyboard.press('ArrowRight')
   await page.waitForFunction(() => /** @type {any} */ (window).cds.state.goal === 1, { timeout: 5000 })
   console.log('ok: a click and a key skip it and do nothing else; the next key moves')
