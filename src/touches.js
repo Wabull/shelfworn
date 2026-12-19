@@ -15,10 +15,10 @@ export const levelUnder = ({ level, muted }, playing) => (muted ? 0 : level * (p
  * @param {{
  *   sound: { level: number, muted: boolean }, now: { playing: boolean }, on: () => boolean,
  *   open: () => Promise<{ context: AudioContext, files: Parameters<typeof playIn>[1] }>,
- *   vibrate?: ((ms: number) => unknown) | null, still?: () => boolean, rest?: number
+ *   vibrate?: ((ms: number) => unknown) | null, still?: () => boolean, rest?: number, clock?: () => number
  * }} app `open`: the audio and the recordings, asked for at the first touch; `rest`: milliseconds without one after which the audio sleeps
  */
-export function createTouches({ sound, now, on, open, vibrate, still, rest = 15000 }) {
+export function createTouches({ sound, now, on, open, vibrate, still, rest = 15000, clock = () => performance.now() }) {
   /** @type {{ context: AudioContext, feel: ReturnType<typeof createFeedback> } | null} */
   let ears = null
   /** @type {Promise<void> | null} */
@@ -47,8 +47,8 @@ export function createTouches({ sound, now, on, open, vibrate, still, rest = 150
     if (!ears) return
     const { context, feel } = ears
     if (context.state === 'running') return feel(name)
-    const asked = performance.now()
-    void context.resume().then(() => performance.now() - asked < LATE && feel(name))
+    const asked = clock()
+    void context.resume().then(() => clock() - asked < LATE && feel(name))
   }
 
   return {

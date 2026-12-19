@@ -5,6 +5,7 @@ import { createTouches, levelUnder } from '../src/touches.js'
 
 /** An app with an audio that writes down what it is asked to sound. */
 function app({ state = 'running', wakes = 0 } = {}) {
+  let time = 0
   /** @type {{ loud: number, rate: number }[]} */
   const heard = []
   class Node {
@@ -28,14 +29,18 @@ function app({ state = 'running', wakes = 0 } = {}) {
   const context = {
     state, currentTime: 0, sampleRate: 48000, destination: { connect() {} },
     createBuffer: () => ({ copyToChannel() {} }),
-    resume: () => new Promise((resolve) => setTimeout(() => resolve((context.state = 'running')), wakes)),
+    async resume() {
+      await null
+      time += wakes
+      context.state = 'running'
+    },
     suspend: async () => (context.state = 'suspended')
   }
   const files = Object.fromEntries(Object.values(ACTIONS).map(({ sound }) => [sound, { data: new Float32Array(8), gain: 1 }]))
   const sound = { level: 1, muted: false }
   const now = { playing: false }
   let on = true
-  const touches = createTouches({ sound, now, on: () => on, rest: 400, open: async () => /** @type {any} */ ({ context, files }) })
+  const touches = createTouches({ sound, now, on: () => on, rest: 50, clock: () => time, open: async () => /** @type {any} */ ({ context, files }) })
   const is = { id: /** @type {string | null} */ (null), opened: false, goal: 0, busy: false }
   return { heard, sound, now, context, touches, turn: (/** @type {boolean} */ to) => (on = to), see: (change = {}) => touches.look(Object.assign(is, change)) }
 }
@@ -78,15 +83,15 @@ test('asleep, it wakes for the next touch, and what would be heard late is not h
   quick.touches.wake()
   await soon()
   quick.touches.did('open')
-  await soon(60)
+  await soon()
   assert.equal(quick.heard.length, 1)
-  await soon(450)
+  await soon(120)
   assert.equal(quick.context.state, 'suspended', 'nobody touches anything: it goes back to sleep')
 
   const slow = app({ state: 'suspended', wakes: 180 })
   slow.touches.wake()
   await soon()
   slow.touches.did('open')
-  await soon(240)
+  await soon()
   assert.equal(slow.heard.length, 0)
 })
