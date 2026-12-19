@@ -6,31 +6,31 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
 #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; cursor: grab; }
 #stage.over { cursor: pointer; }
 #stage.dragging { cursor: grabbing; }
-#views, #close-up { position: fixed; left: 50%; bottom: 2.9vh; translate: -50% 0; display: flex; gap: 0.15em; font: 400 var(--ui) / 1 var(--letters); }
+#views, #close-up { position: fixed; left: 50%; bottom: 2.9vh; translate: -50% 0; display: flex; font: 400 var(--ui) / 1 var(--letters); }
 #views, #close-up, #fresh { transition: opacity 0.25s; }
 .quiet :is(#views, #close-up, #fresh, #more) { opacity: 0; }
 :is(.quiet, .coming) :is(#views, #close-up, #fresh, #more) { pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { #views, #close-up, #fresh, #more { transition: none !important; } }
 .quiet #stage { cursor: none; }
-#views { padding: 0.3em; border-radius: 99px; }
+#views { padding: 0.15em 0.35em; border-radius: 0.9em; }
 #close-up { gap: 0.6em; }
 #views[hidden], #close-up[hidden] { display: none; }
-button { font: inherit; letter-spacing: inherit; color: var(--ash); background: none; border: 0; border-radius: 99px; padding: 0.62em 1.05em; cursor: pointer; transition: color 0.2s, background 0.25s; }
+button { font: inherit; letter-spacing: inherit; color: var(--ash); background: none; border: 0; border-radius: 99px; padding: 0.62em 1.05em; cursor: pointer; transition: color 0.2s, box-shadow 0.25s; }
 button:hover { color: var(--cream); }
 button:focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
-#close-up button { display: inline-flex; align-items: center; gap: 0.55em; padding: 0.85em 1.4em; }
+#views button { padding: 0.95em 0.8em; }
+#close-up button { display: inline-flex; align-items: center; gap: 0.55em; padding: 0.85em 1.4em; border-radius: 0.9em; }
 #close-up button[hidden] { display: none; }
 #close-up svg { width: 0.8em; height: 0.8em; fill: currentColor; }
-#note { position: fixed; left: 50%; bottom: 10vh; translate: -50% 0; margin: 0; padding: 0.6em 1.1em; border-radius: 99px; font: 400 var(--ui) / 1.3 var(--letters); opacity: 0; transition: opacity 0.25s; pointer-events: none; }
+#note { position: fixed; left: 50%; bottom: 10vh; translate: -50% 0; margin: 0; padding: 0.6em 1.1em; border-radius: 99px; font: 400 var(--ui) / 1.3 var(--letters); color: var(--cream); opacity: 0; transition: opacity 0.25s; pointer-events: none; }
 #note.on { opacity: 1; }
-#note.word { color: var(--cream); background: none; }
 #guides { position: fixed; inset: 0; overflow: hidden; pointer-events: none; font: 500 2.2rem / 1 var(--letters); letter-spacing: 0.04em; color: var(--cream); }
 #guides span { position: absolute; left: 0; top: 0; padding: 0.3em; white-space: nowrap; opacity: 0; transition: opacity 0.25s; transform-origin: 0 0; }
 #guides span.on { opacity: 1; pointer-events: auto; cursor: pointer; }
 #guides span.on:hover { color: var(--cream); }
 .quiet #guides span { cursor: none; }
 dialog { width: min(30rem, 92vw); max-height: 92vh; padding: 2.1em 2.4em 1.6em; border: 0; border-radius: 10px; font: 400 var(--ui) / 1.35 var(--letters); outline: none; }
-dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+dialog::backdrop { background: none; }
 dialog[open] { animation: come 0.25s; }
 @keyframes come { from { opacity: 0; } }
 #keys { display: grid; grid-template-columns: max-content 1fr; gap: 0.62em 1.6em; margin: 0; }
@@ -63,7 +63,7 @@ dialog h1 { margin: 0; font-size: 1.35em; font-weight: 600; color: var(--cream);
 .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.7em; margin: 1.2em 0 0; }
 .small { margin: 1.3em 0 0; text-align: center; font-size: 0.9em; color: var(--ash); }
 .solid { color: var(--cream); box-shadow: inset 0 0 0 1px rgb(255 250 244 / 0.22); }
-.solid:hover { background: var(--over); }
+.solid:hover { box-shadow: inset 0 0 0 1px rgb(245 235 221 / 0.5); }
 .solid.main { color: var(--night); background: var(--cream); }
 .solid[disabled] { opacity: 0.4; cursor: default; }
 .solid[hidden], #to-music[hidden], #fresh[hidden] { display: none; }
@@ -71,34 +71,30 @@ dialog h1 { margin: 0; font-size: 1.35em; font-weight: 600; color: var(--cream);
 #fresh[disabled] { cursor: default; }
 
 /*
- * The controls are of the same stuff as the cases: clear, with the light caught on their edge. One
- * glass for all of them, and here is the part of it the page has: the thin line, bright above and
- * faint below. What it does to what is behind is src/glass.js, on the picture. Without it, as on a
- * page with no such picture, it is darker, so that it can be read.
+ * The controls are not what is looked at: the discs are. So they are few and quiet, as on the site:
+ * plain words, ash until they are chosen, and round each group one thin line of the same glass as the
+ * cases. That line is the part of the glass the page has; the rest is src/glass.js, on the picture.
+ * Without it, as on a page with no such picture, it is darker, so that it can be read.
  */
 :root {
   --glass: rgb(17 14 21 / 0.78);
-  --edge: inset 0 1px 0 rgb(255 250 244 / 0.5), inset 0 -1px 0 rgb(255 250 244 / 0.2), inset 0 0 0 1px rgb(255 250 244 / 0.1);
-  --over: radial-gradient(50% 80% at 50% 100%, rgb(255 246 234 / 0.22), transparent);
-  --lit: radial-gradient(50% 46% at 50% 100%, rgb(255 246 234 / 0.5), rgb(255 246 234 / 0.12) 55%, transparent);
+  --edge: inset 0 1px 0 rgb(245 235 221 / 0.22), inset 0 0 0 1px rgb(245 235 221 / 0.14);
   --quick: cubic-bezier(0.23, 1, 0.32, 1); --big: clamp(1rem, 2.15vh, 1.7rem);
 }
 body.glass { --glass: none; }
 #views, #close-up button, #fresh, #more, #note, dialog { background: var(--glass); box-shadow: var(--edge); }
-#views button, #close-up button, #fresh, dialog { color: var(--cream); }
-#close-up button:hover, #fresh:not([disabled]):hover, #more:hover, #views button:hover:not([aria-pressed="true"]) { background: var(--over); }
-#views button[aria-pressed="true"], #menu button[aria-pressed="true"] { background: var(--lit); font-weight: 600; }
-/* The one that is taken out: the box of the logo, tilted as there. */
-#views button { position: relative; }
-#views button[aria-pressed="true"]::after { content: ""; position: absolute; left: 50%; bottom: 0.2em; width: 0.99em; height: 0.25em; margin-left: -0.5em; border-radius: 1px; background: var(--pink); transform: rotate(-7deg); }
-#views button { transition: color 0.2s, background 0.2s; }
-#note.word { box-shadow: none; }
+dialog { color: var(--cream); }
+:is(#views button, #close-up button, #fresh, #more, #menu .choice button, #menu :is(.tile, .wide) span) { color: var(--ash); transition: opacity 0.25s, color 0.2s; }
+:is(#views, #menu .choice) button[aria-pressed="true"], :is(#views button, #close-up button, #fresh:not([disabled]), #more, #menu .choice button):is(:hover, :focus-visible), #menu :is(.tile, .wide):is(:hover, :focus-visible, [aria-pressed="true"]) span { color: var(--cream); }
+/* The one that is taken out, and nothing else: the box of the logo, tilted on the first letter as there. */
+:is(#views, #menu .choice) button[aria-pressed="true"]::before, #menu .tile[aria-pressed="true"] span::before { content: ""; position: absolute; width: 0.99em; height: 0.25em; margin: -0.42em 0 0 0.05em; border-radius: 1px; background: var(--pink); transform: rotate(-7deg); }
+#note.word { background: none; box-shadow: none; }
 #close-up :is(svg, span), #more svg, #menu :is(.tile, .round, .wide) svg { transition: transform 0.14s var(--quick); }
 #close-up button:active :is(svg, span), #more:active svg, #menu :is(.tile, .round, .wide):active svg { transform: scale(0.92); }
 #menu[open] { transform-origin: 100% 0; animation: unfold 0.18s var(--quick); }
 @keyframes unfold { from { opacity: 0; transform: scale(0.96); } }
 @media (prefers-reduced-motion: reduce) { #menu[open], dialog[open] { animation: none; } }
-#more { position: fixed; top: 2.6vh; right: 2.6vh; width: 3.2em; height: 3.2em; padding: 0; display: grid; place-items: center; font-size: var(--big); color: var(--cream); transition: opacity 0.25s, background 0.2s; }
+#more { position: fixed; top: 2.6vh; right: 2.6vh; width: 3.2em; height: 3.2em; padding: 0; display: grid; place-items: center; font-size: var(--big); box-shadow: none; }
 #more svg { width: 1.6em; height: 1.6em; }
 #more svg, #menu svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 #menu .solid-icon { fill: currentColor; }
@@ -106,17 +102,16 @@ body.glass { --glass: none; }
 body:has(#menu[open]) #more, body:has(:is(#help, #music)[open]) :is(#views, #close-up, #fresh, #more) { opacity: 0; }
 #help, #music { font-size: min(var(--big), 3.6vw); border-radius: 1.5em; scrollbar-width: none; }
 @media (min-width: 60rem) { #help { width: min(64em, 94vw); } #keys { grid-template-columns: max-content 1fr max-content 1fr; } }
-#menu::backdrop { background: none; }
+/* In a low window the panel comes down to the row, and through glass both would be read at once. */
+@media (max-height: 44rem) { body:has(#menu[open]) :is(#views, #close-up, #fresh) { opacity: 0; } }
 #views, #close-up, #fresh { font-size: min(var(--big), 3.2vw); }
-#menu section + section { margin-top: 0.7em; padding-top: 0.7em; border-top: 1px solid rgb(255 255 255 / 0.12); }
+#menu section + section { margin-top: 0.7em; padding-top: 0.7em; border-top: 1px solid rgb(245 235 221 / 0.1); }
 #menu .sounds { margin: 0.1em 0.4em 0.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9em; color: var(--cream); }
 #menu .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.3em; }
 #menu .tiles.three { grid-template-columns: repeat(3, 1fr); }
 #menu button { color: var(--cream); border-radius: 1em; }
-#menu button:not([aria-pressed="true"]):hover { background: var(--over); }
-#menu button:active { background: var(--lit); }
-#menu button[disabled] { opacity: 0.35; cursor: default; background: none; }
-#menu button[hidden], #menu [hidden] { display: none; }
+#menu button[disabled] { opacity: 0.35; cursor: default; }
+#menu [hidden] { display: none !important; }
 #menu .tile { display: flex; flex-direction: column; align-items: center; gap: 0.35em; min-height: 4.5em; padding: 0.6em 0.1em; text-align: center; }
 #menu .tile svg { flex: none; width: 1.9em; height: 1.9em; }
 #menu .tile span { font-size: 0.8em; overflow-wrap: anywhere; }
@@ -133,6 +128,6 @@ body:has(#menu[open]) #more, body:has(:is(#help, #music)[open]) :is(#views, #clo
 #menu .wide svg { flex: none; width: 1.6em; height: 1.6em; }
 #menu .wide span { font-size: 0.88em; }
 #menu input { flex: 1; min-width: 0; height: 2.6em; margin: 0; appearance: none; background: none; cursor: pointer; }
-#menu input::-webkit-slider-runnable-track { height: 0.4em; border-radius: 1em; background: linear-gradient(90deg, var(--cream) var(--part, 0%), rgb(255 255 255 / 0.22) var(--part, 0%)); }
-#menu input::-webkit-slider-thumb { appearance: none; width: 1.25em; height: 1.25em; margin-top: -0.425em; border-radius: 50%; background: var(--cream); box-shadow: 0 1px 4px rgb(0 0 0 / 0.5); }
+#menu input::-webkit-slider-runnable-track { height: 0.25em; border-radius: 1em; background: linear-gradient(90deg, var(--cream) var(--part, 0%), rgb(255 255 255 / 0.22) var(--part, 0%)); }
+#menu input::-webkit-slider-thumb { appearance: none; width: 1em; height: 1em; margin-top: -0.375em; border-radius: 50%; background: var(--cream); }
 #menu :focus-visible { outline: 2px solid var(--cream); outline-offset: 1px; }

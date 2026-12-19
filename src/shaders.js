@@ -66,6 +66,8 @@ varying vec3 vWorld;
 varying vec2 vUv;
 varying vec3 vEye;
 uniform float uClose;   // 0 in the four views, 1 with one case close up
+uniform float uHouse;   // the light of the house on this case: going down, it turns to the night of the brand, and the plastic keeps a little more
+vec3 house() { return uHouse * mix(vec3(1), vec3(1.05, 0.79, 1.75), (1.0 - uHouse) * (1.0 - uHouse)); }
 
 // How much of [from, to] a soft window around x sees. Widening it keeps the total light.
 float band(float x, float from, float to, float soft) {
@@ -102,7 +104,7 @@ void main() {
   // The moulded lip at the rim and the faint ring around the clear centre.
   col *= 1.0 - 0.35 * smoothstep(0.988, 1.0, r);
   col += 0.12 * band(r, 0.302, 0.306, 0.0015);
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(col * house(), 1.0);
 }`,
   mirror: COMMON + /* glsl */ `
 uniform vec2 uDisc;
@@ -184,7 +186,7 @@ void main() {
   float light = 0.62 + 0.42 * max(dot(n, normalize(vec3(-0.25, 0.35, 0.9))), 0.0);
   if (!printed) light *= smoothstep(-0.1, 0.75, dot(n, toEye()));
   if (!gl_FrontFacing) light *= 0.3; // the inside of the folded strip
-  gl_FragColor = vec4(col * light * mix(1.0, 0.80, uClose), 1.0);
+  gl_FragColor = vec4(col * light * mix(1.0, 0.80, uClose) * house(), 1.0);
 }`,
   // The track list: ink on the inside of the lid, drawn after the plastic it lies on.
   list: COMMON + /* glsl */ `
@@ -285,7 +287,7 @@ void main() {
   l += lamps(refl, wide) * fresnel * wall * smoothstep(0.9, 0.99, abs(local.y));
   l = l * (1.0 + 0.9 * uFocus) + uFocus * (0.16 * curve + 0.10 * thin) * (1.0 - hub);
   l *= 1.0 - uDim * smoothstep(0.9, 0.99, abs(local.y)) * (1.0 - thin);
-  gl_FragColor = vec4(vec3(0.95, 0.98, 1.0) * l * mix(1.0, 0.45, uClose), 1.0);
+  gl_FragColor = vec4(vec3(0.95, 0.98, 1.0) * l * mix(1.0, 0.45, uClose) * mix(0.16, 1.0, uHouse), 1.0);
 #else
 #ifndef PLAIN
   vec2 at = gl_FragCoord.xy / uSize;
@@ -331,6 +333,7 @@ void main() {
     float caught = room(reflect(-v, leaned), 0.15) + 0.10;
     col += plate * hair.b * caught * mix(0.16, 0.10, uClose);
   }
+  col *= mix(0.16, 1.0, uHouse);
 #ifdef PLAIN
   gl_FragColor = vec4(col, through);
 #else
