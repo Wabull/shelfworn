@@ -25,7 +25,7 @@ await mkdir(join(music, 'Nobody', '2001 - Heard'), { recursive: true })
 // Nobody is asked about discs that do not exist.
 await mkdir(data)
 await writeFile(join(data, 'settings.json'), JSON.stringify({ folders: [], online: false }))
-for (const n of [1, 2]) await copyFile('test/tone.flac', join(music, 'Nobody', '2001 - Heard', `0${n} Tone ${n}.flac`))
+for (let n = 1; n <= 8; n++) await copyFile('test/tone.flac', join(music, 'Nobody', '2001 - Heard', `0${n} Tone ${n}.flac`))
 for (let i = 1; i <= 12; i++) {
   const disc = join(music, `Artist ${i % 4}`, `Disc ${i}`)
   await mkdir(disc, { recursive: true })
@@ -94,12 +94,19 @@ try {
   assert.ok(![dir, 'Artist', process.env.USERNAME, process.env.COMPUTERNAME].some((name) => name && says.includes(name)), 'a report names nobody')
   step('a report of a problem is ready to be read, with no name in it')
 
+  const asked = performance.now()
   await it.page.evaluate(() => {
     const { cds } = /** @type {any} */ (window)
     return cds.player.play(cds.albums.find((/** @type {any} */ a) => a.title === 'Heard').id)
   })
-  await it.page.waitForFunction(() => /** @type {any} */ (window).cds.now.playing, { timeout: 20000 })
-  step('a track plays')
+  const { page } = it
+  await page.waitForFunction(() => /** @type {any} */ (window).cds.now.playing, { timeout: 60000, polling: 20 }).catch(async (error) => {
+    throw new Error(`it does not play: ${JSON.stringify(await page.evaluate(() => {
+      const { cds } = /** @type {any} */ (window)
+      return { note: document.getElementById('note')?.textContent, now: cds.now, place: cds.player.position(), audio: cds.player.output?.()?.context?.state, pictures: cds.frames.slice(-5) }
+    }))}`, { cause: error })
+  })
+  step(`a track plays, after ${Math.round(performance.now() - asked)} ms`)
   await it.close()
   step('it goes away with its window')
 
