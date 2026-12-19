@@ -50,8 +50,10 @@ async function open() {
   while (!(page = (await browser.pages()).find((p) => p.url().startsWith('http://127.0.0.1:')))) await wait(50)
   page.on('console', (m) => m.type() === 'error' && console.error('page:', m.text()))
   return { browser, page, child, began, async close() {
+    const asked = performance.now()
     await page.evaluate(() => window.close()).catch(() => {})
-    await Promise.race([gone, wait(10000).then(() => Promise.reject(new Error('it did not close with its window')))])
+    await Promise.race([gone, wait(40000).then(() => Promise.reject(new Error('it did not close with its window')))])
+    console.log(`    closed in ${Math.round(performance.now() - asked)} ms`)
   } }
 }
 

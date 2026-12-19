@@ -100,8 +100,12 @@ try {
   await page.keyboard.press('Enter')
   assert.equal((await lines()).length, 3)
   await picture('8-folders')
+  const asked = performance.now()
   await page.click('#done')
-  await page.waitForFunction(() => document.getElementById('fresh') && /** @type {any} */ (window).cds?.ready() && !document.querySelector('#music[open]'))
+  // These files are so small that Windows is asked about each, and on a busy PC its answer can take a minute.
+  while (library.status().phase !== 'ready') await new Promise((resolve) => setTimeout(resolve, 50))
+  console.log(`    read in ${Math.round(performance.now() - asked)} ms`)
+  await page.waitForFunction(() => document.getElementById('fresh') && /** @type {any} */ (window).cds?.ready() && !document.querySelector('#music[open]'), { timeout: 60000 })
   await page.waitForFunction(() => /Elsewhere is not connected/.test(document.getElementById('note')?.textContent ?? ''))
   await page.keyboard.press('?')
   await page.click('#to-music button')

@@ -68,7 +68,8 @@ try {
   console.log('whole:', whole)
   assert.ok(whole.usable > 5900 && whole.usable < 12000 && short.usable > 1100 && short.usable < whole.usable - 3000, 'each lasts what it should')
 
-  await another(page, 3)
+  // The whole one, so that there is time to touch something while it plays.
+  await another(page, 31)
   const where = () => page.evaluate(() => {
     const { state } = /** @type {any} */ (window).cds
     return { chosen: state.chosen !== null, goal: state.goal }
@@ -77,7 +78,7 @@ try {
   await page.mouse.click(400, 300)
   console.log('skipped by a click:', await opening(page))
   assert.deepEqual(await where(), { chosen: false, goal: 0 }, 'the click that skipped it moved the app')
-  await another(page, 3)
+  await another(page, 31)
   await page.waitForFunction(up)
   await page.keyboard.down('ArrowRight')
   console.log('skipped by a key:', await opening(page))

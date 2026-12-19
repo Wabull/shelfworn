@@ -27,16 +27,20 @@ try {
     seen.cds.freeze(false)
   })
   await page.waitForFunction(() => /** @type {any} */ (window).cds.shown(), { timeout: 60000 })
-  /** What `act` makes heard. @param {() => Promise<unknown>} act @returns {Promise<number[]>} */
-  async function after(act, ms = 1500) {
+  /** What `act` makes heard, once it is as many as expected or in `ms`. @param {() => Promise<unknown>} act @param {number} [many] @returns {Promise<number[]>} */
+  async function after(act, many = 0, ms = many ? 20000 : 1500) {
+    await page.keyboard.press('Shift') // somebody is there: the audio does not sleep
+    await wait(300)
     await page.evaluate(() => void (/** @type {any} */ (window).heard.length = 0))
     await act()
-    await wait(ms)
+    if (many) await page.waitForFunction((many) => /** @type {any} */ (window).heard.length >= many, { timeout: ms }, many).catch(() => {})
+    else await wait(ms)
+    await wait(200)
     return page.evaluate(() => [.../** @type {any} */ (window).heard])
   }
   const call = (/** @type {string} */ what) => () => page.evaluate((what) => void /** @type {any} */ (window).cds[what](Math.round(/** @type {any} */ (window).cds.state.goal)), what)
   await page.keyboard.press('ArrowRight') // the first touch is what brings the audio
-  for (const end = Date.now() + 20000; !(await after(() => page.keyboard.press('ArrowRight'), 700)).length;) assert.ok(Date.now() < end, 'no sound for a key')
+  for (const end = Date.now() + 20000; !(await after(() => page.keyboard.press('ArrowRight'), 0, 700)).length;) assert.ok(Date.now() < end, 'no sound for a key')
   step('coming to another disc is heard')
 
   const held = await after(async () => {
@@ -46,10 +50,10 @@ try {
   assert.ok(held.length <= 2, `with the key held: ${held.length}`)
   step(`with the key held down, ${held.length} for 8 discs`)
 
-  assert.equal((await after(call('choose'))).length, 1, 'taking it')
-  const [open] = await after(call('toggleLid'))
+  assert.equal((await after(call('choose'), 1)).length, 1, 'taking it')
+  const [open] = await after(call('toggleLid'), 1)
   await page.evaluate(() => void (/** @type {any} */ (window).cds.now.playing = true))
-  const [under] = await after(call('toggleLid'))
+  const [under] = await after(call('toggleLid'), 1)
   assert.ok(open > 0 && under > 0 && under < open / 3, `${open} and ${under}`)
   await page.evaluate(() => void (/** @type {any} */ (window).cds.now.playing = false))
   step(`taking a case, opening it and closing it are heard; with a disc sounding, ${Math.round(-20 * Math.log10(under / open))} dB less`)
