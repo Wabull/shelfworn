@@ -1,11 +1,11 @@
 # Makes the installer and does with it what a person would, in a Windows where it never was.
 # A version's tag, like v0.1.0, leaves it besides in a draft release: somebody reads it and publishes it by hand.
 name: installer
+# Only for a tag or by hand while the repository is private, where minutes are few. When it is public,
+# bring back every push and pull request: `branches: [main]` under `push`, and `pull_request:`.
 on:
   push:
-    branches: [main, instalador]
     tags: ['v*']
-  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
