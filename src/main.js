@@ -84,7 +84,7 @@ const levels = light ? LIGHT : LEVELS
 /** For the tools: `?sharp=1.25` draws always the same. */
 const fixed = query.has('sharp') ? { ...levels[0], sharp: Number(query.get('sharp')) } : null
 const quality = createQuality(levels.length, light ? 2 : 0) // light drawing starts low, and goes up when it can
-const glass = createGlass(stage.renderer, () => again(), { clear: light, look: query.get('glass') ?? undefined })
+const glass = createGlass(stage.renderer, (whole) => (whole ? wake() : again()), { clear: light })
 /** Makes the picture's buffers for the window and the quality of now, or for less when the card has no room. */
 function fit() {
   while (!stage.resize(fixed ?? levels[quality.level()]) && quality.worse(performance.now()));
@@ -707,7 +707,7 @@ function arrange() {
     if (out) pose.position.add(new Vector3(...[0, 1, 2].map((axis) => out * share(parts, (v) => v.out?.[axis] ?? 0))))
     // In the views the volume shows on the disc that sounds, or else on the one in front.
     const marked = now.albumId ? now.albumId === id : slot === Math.round(state.goal)
-    placed.push({ ...pose, skin, open: 0, spin, album: id, focus: slot === Math.round(state.goal) ? keyboard.glow * (1 - parts[serpent.id]) : 0, fade: Math.max(0, 1 - gone), ...(marked ? { gauge: { ...gauge, trackShows: 0 } } : {}) })
+    placed.push({ ...pose, skin, open: 0, spin, album: id, slot, focus: slot === Math.round(state.goal) ? keyboard.glow * (1 - parts[serpent.id]) : 0, fade: Math.max(0, 1 - gone), ...(marked ? { gauge: { ...gauge, trackShows: 0 } } : {}) })
     slots.push(slot)
   }
 }
@@ -715,7 +715,7 @@ function arrange() {
 /** @param {boolean} [onlyDiscs] when nothing else moved since the last picture */
 function render(onlyDiscs = false) {
   arrange()
-  stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), wide: state.chosen ? 0.55 + (restIn(canvas.clientWidth / canvas.clientHeight).wide - 0.55) * state.chosen.open : 0.7, fade: state.fade, close: state.chosen ? 1 : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom, live: running }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
+  stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), wide: state.chosen ? 0.55 + (restIn(canvas.clientWidth / canvas.clientHeight).wide - 0.55) * state.chosen.open : 0.7, fade: state.fade, close: state.chosen ? 1 : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom, lit: glass.lit, live: running }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
   glass.draw(state.scroll - state.goal)
   if (!onlyDiscs) placeGuides()
 }
@@ -824,13 +824,13 @@ function frame(/** @type {number} */ t) {
   before = t
   touches.look({ id: state.chosen?.album.id ?? null, opened: Boolean(state.chosen?.opening), goal: state.goal, busy: hand.down || keyboard.repeats })
   if (!moving && document.title !== caption) document.title = caption
-  calm = moving || discs === 'changing' ? 0 : calm + 1
+  calm = moving || discs === 'changing' || glass.dimming() ? 0 : calm + 1
   render(calm > 2)
   stage.feed(MOVING)
   // Only whole pictures say what the card can do, and not the first after a rest.
   if (lastWhole && calm <= 2 && quality.frame(t - lastWhole, t)) fit()
   lastWhole = calm <= 2 ? t : 0
-  if ((moving || stage.light() || discs !== 'still' || glass.changing()) && !document.hidden && !frozen) requestAnimationFrame(frame)
+  if ((moving || !calm || stage.light() || discs !== 'still' || glass.changing()) && !document.hidden && !frozen) requestAnimationFrame(frame)
   else {
     running = false
     before = 0

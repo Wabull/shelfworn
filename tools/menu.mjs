@@ -1,15 +1,15 @@
 // Everything with a mouse and no keys, as from a sofa: the bubble, the menu and each thing in it, on a
 // 4K television at 300%, and with a finger on a telephone. A hidden browser and a pretend player.
 //
-//   node tools/menu.mjs [--integrated] [--shots folder]
+//   node tools/menu.mjs [--gpu | --integrated] [--shots folder]
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { openPage } from './browser.mjs'
 import { pretendCollection } from './pretend.mjs'
 
-const { values } = parseArgs({ options: { integrated: { type: 'boolean' }, shots: { type: 'string' } } })
-const gpu = values.integrated ? /** @type {const} */ ('integrated') : false
+const { values } = parseArgs({ options: { gpu: { type: 'boolean' }, integrated: { type: 'boolean' }, shots: { type: 'string' } } })
+const gpu = values.integrated ? /** @type {const} */ ('integrated') : Boolean(values.gpu)
 const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const step = (/** @type {string} */ text) => console.log(`ok  ${text}`)
 const collection = pretendCollection(30)

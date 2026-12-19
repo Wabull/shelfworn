@@ -99,7 +99,7 @@ The server stays on 127.0.0.1. Something has to bring the telephone here over HT
 - `blender/case.py` models the case and the disc and writes `public/models/case.glb` (`npm run model`, with Blender).
 - `src/views/` has a view in each file, and `index.js` puts them in order. `src/layouts.js` takes the cases from one to another.
 - `src/shaders.js` has the materials. `src/stage.js` draws the cases from the farthest to the nearest, so that each is seen through the next.
-- `src/glass.js` is the glass of the controls, over the finished picture. `src/hud.js` says when they come and go.
+- `src/glass.js` is the glass of the controls. So that they can be read over any cover, the discs with letters over them lose their light while the controls are there. `src/hud.js` says when they come and go.
 - `src/art.js` paints the disc and the worn spine out of the cover.
 - `src/words.js` has all the texts, in English and in Spanish.
 - `src/players/` has the two ways for the sound to come out. `src/sounds/` can open each format.
