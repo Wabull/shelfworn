@@ -86,7 +86,7 @@ try {
   step('its page has no Node, opens no other page and reaches no other address')
 
   const report = new URL(await it.page.evaluate(() => /** @type {any} */ (window).cds.report()))
-  assert.equal(report.origin + report.pathname, 'https://github.com/icaceresc/shelfworn/issues/new')
+  assert.equal(report.origin + report.pathname, 'https://github.com/icacerescai/shelfworn/issues/new')
   const says = report.searchParams.get('body') ?? ''
   assert.match(says, /Windows: Windows .*\n- Graphics: \w.*\n- Drawing: (light|full)\n- Discs: 13\n/)
   assert.ok(![dir, 'Artist', process.env.USERNAME, process.env.COMPUTERNAME].some((name) => name && says.includes(name)), 'a report names nobody')
