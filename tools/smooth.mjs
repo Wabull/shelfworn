@@ -2,16 +2,17 @@
 // settled, a case opened, and the row run through. Each picture is timed, and a late one says what
 // the page was doing. It fails when the card or the processor goes past its part of a picture's time.
 //
-//   node tools/smooth.mjs [--screen 4K|1080p] [--scene floor] [--shared [--load 60]] [--hz 60] [--why] [--light] [--integrated]     needs the card
+//   node tools/smooth.mjs [--screen 4K|1080p] [--scene floor] [--shared [--load 60]] [--hz 60] [--why] [--light | --full] [--integrated]     needs the card
 //
 // --shared draws an animated wallpaper at the same time, on the same card; --why says what each late picture waited for.
-// --light draws the simpler way telephones get; --integrated uses the processor's own graphics, if there are any.
+// --light draws the simpler way telephones get; --integrated uses the processor's own graphics, if there are any,
+// and draws as the page chooses by itself on such a PC, or whole with --full.
 import { parseArgs } from 'node:util'
 import { openBackdrop } from './backdrop.mjs'
 import { openPage } from './browser.mjs'
 import { driverErrors, watchCard } from './card.mjs'
 
-const { values } = parseArgs({ options: { screen: { type: 'string', default: '4K' }, scene: { type: 'string' }, why: { type: 'boolean' }, shared: { type: 'boolean' }, rounds: { type: 'string', default: '1' }, hz: { type: 'string', default: '60' }, load: { type: 'string', default: '60' }, light: { type: 'boolean' }, integrated: { type: 'boolean' }, n: { type: 'string', default: 'all' } } })
+const { values } = parseArgs({ options: { screen: { type: 'string', default: '4K' }, scene: { type: 'string' }, why: { type: 'boolean' }, shared: { type: 'boolean' }, rounds: { type: 'string', default: '1' }, hz: { type: 'string', default: '60' }, load: { type: 'string', default: '60' }, light: { type: 'boolean' }, full: { type: 'boolean' }, integrated: { type: 'boolean' }, n: { type: 'string', default: 'all' } } })
 const SCREENS = { '1080p': { width: 1536, height: 864, scale: 1.25 }, '4K': { width: 1280, height: 720, scale: 3 } }
 /** Sixty pictures a second are 16.7 ms each: the card keeps almost four for the other programs. The processor works at the same time. `over`: the share of pictures the card may take longer than that for, whatever its clock: on a screen of sixty it slows down, and that is what a person sees. */
 const BUDGET = { card: 13, processor: 6, worst: 50, slow: 50, mean: 60, late: 0.01, over: 0.01 }
@@ -20,7 +21,7 @@ const BUDGET = { card: 13, processor: 6, worst: 50, slow: 50, mean: 60, late: 0.
 const ASLEEP = 5
 
 const began = new Date()
-const { page, close, pid } = await openPage({ ...SCREENS[/** @type {keyof typeof SCREENS} */ (values.screen)], gpu: values.integrated ? 'integrated' : true, hz: Number(values.hz), query: `n=${values.n}${values.light ? '&light' : ''}`, more: ['--enable-precise-memory-info', '--enable-webgl-developer-extensions', '--enable-privileged-webgl-extension'] })
+const { page, close, pid } = await openPage({ ...SCREENS[/** @type {keyof typeof SCREENS} */ (values.screen)], gpu: values.integrated ? 'integrated' : true, hz: Number(values.hz), query: `n=${values.n}${values.light ? '&light' : values.integrated && !values.full ? '&auto' : ''}`, more: ['--enable-precise-memory-info', '--enable-webgl-developer-extensions', '--enable-privileged-webgl-extension'] })
 const watch = watchCard(pid)
 await page.exposeFunction('cardState', () => Math.min(...(watch.seen.state.length < 5 ? [0] : watch.seen.state.slice(-5))))
 /** @type {string[]} */
@@ -104,7 +105,7 @@ try {
   })
   const unhurried = pace < 100
   if (unhurried) console.log(`    the screen shows ${Math.round(pace)} a second: the card slows its clock, so only its late pictures are judged`)
-  console.log(`    ${values.screen}: all ready after ${Math.round(opening)} ms`)
+  console.log(`    ${await page.evaluate(() => /** @type {any} */ (window).cds.stage.modest) ? 'light' : 'full'} drawing, ${values.screen}: all ready after ${Math.round(opening)} ms`)
   const views = await page.$$eval('#views button', (all) => all.map((b) => /** @type {HTMLElement} */ (b).dataset.view ?? ''))
   const scenes = Array.from({ length: Number(values.rounds) }, () => [...views.map((v) => `zoom ${v}`), 'views', 'open', ...views.map((v) => `run ${v}`), 'rest floor']).flat().filter((scene) => !values.scene || scene.includes(values.scene))
   /** A picture late once can be any program's doing: the scene is seen again, and what is ours comes back. */

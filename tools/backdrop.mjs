@@ -4,12 +4,12 @@ import puppeteer from 'puppeteer-core'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { atPaceOf, CHROME, FAST_CARD } from './browser.mjs'
+import { atPaceOf, CHROME, FAST_CARD, onlyHere } from './browser.mjs'
 
 /** @param {number} steps how much work each of its pixels is: 60 is about a third of a laptop's RTX 3060 */
 export async function openBackdrop(steps = 60) {
   const profile = await mkdtemp(join(tmpdir(), 'cds-3d-'))
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, userDataDir: profile, defaultViewport: { width: 3840, height: 2160 }, args: ['--mute-audio', ...FAST_CARD] })
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, userDataDir: profile, defaultViewport: { width: 3840, height: 2160 }, args: [onlyHere(), '--mute-audio', ...FAST_CARD] })
   const page = await browser.newPage()
   await page.evaluate(atPaceOf, 60)
   await page.evaluate((steps) => {

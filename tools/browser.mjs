@@ -12,6 +12,9 @@ import { bringHere } from './https.mjs'
 
 export const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 
+/** Refuses every address but this PC's. @param {string} [rule] for a name that has to lead here */
+export const onlyHere = (rule) => `--host-resolver-rules=${rule ? `${rule}, ` : ''}MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`
+
 /** What asks Chrome for the fast card. */
 export const FAST_CARD = ['--use-angle=d3d11', '--force_high_performance_gpu', '--enable-gpu', '--ignore-gpu-blocklist']
 
@@ -54,7 +57,7 @@ async function realLibrary() {
   return library
 }
 
-/** @param {{ width: number, height: number, gpu: boolean | 'integrated', query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], library?: import('../server/library/library.mjs').Library, choose?: (title: string) => Promise<string | null>, scale?: number, more?: string[], outside?: string, first?: boolean, running?: number, hz?: number }} options `gpu`: the fast card, or the processor's own; `outside`: come by this name, as a telephone; `first`: there are no discs yet, so there is no scene to wait for; `running`: the port of a server that is already there; `hz`: as on a screen of that many pictures a second */
+/** @param {{ width: number, height: number, gpu: boolean | 'integrated', query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], library?: import('../server/library/library.mjs').Library, choose?: (title: string) => Promise<string | null>, scale?: number, more?: string[], outside?: string, first?: boolean, running?: number, hz?: number }} options `gpu`: the fast card, or the processor's own; `outside`: come by this name, as a telephone; `query`: the page's, and the drawing is the full one unless it says `light`, or `auto` for the page to choose; `first`: there are no discs yet, so there is no scene to wait for; `running`: the port of a server that is already there; `hz`: as on a screen of that many pictures a second */
 export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', card, collection, library: given, choose, scale = 1, more = [], outside, first = false, running, hz }) {
   // SHELFWORN_CARD=integrated leaves the fast card to whoever is using it.
   if (gpu && process.env.SHELFWORN_CARD === 'integrated') gpu = 'integrated'
@@ -70,7 +73,7 @@ export async function openPage({ width, height, gpu, query = '', ask = silentDj,
     headless: true,
     userDataDir: profile,
     defaultViewport: { width, height, deviceScaleFactor: scale, isMobile: Boolean(outside), hasTouch: Boolean(outside) },
-    args: [...more, ...(way ? [`--host-resolver-rules=MAP ${outside} 127.0.0.1:${way.port}`, `--ignore-certificate-errors-spki-list=${way.key}`] : []), '--lang=en-US', '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(gpu ? FAST_CARD.map((a) => (gpu === 'integrated' ? a.replace('high_performance', 'low_power') : a)) : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'])]
+    args: [...more, onlyHere(way ? `MAP ${outside} 127.0.0.1:${way.port}` : ''), ...(way ? [`--ignore-certificate-errors-spki-list=${way.key}`] : []), '--lang=en-US', '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(gpu ? FAST_CARD.map((a) => (gpu === 'integrated' ? a.replace('high_performance', 'low_power') : a)) : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'])]
   })
   const page = await browser.newPage()
   if (hz) await page.evaluateOnNewDocument(atPaceOf, hz)
@@ -88,7 +91,7 @@ export async function openPage({ width, height, gpu, query = '', ask = silentDj,
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
   }
   try {
-    await page.goto(`${outside ? `https://${outside}` : `http://127.0.0.1:${port}`}/?${query}`)
+    await page.goto(`${outside ? `https://${outside}` : `http://127.0.0.1:${port}`}/?${outside || /\blight\b|\bauto\b/.test(query) ? '' : 'full&'}${query}`)
     if (first) return { page, close, port, way, pid: Number(browser.process()?.pid) }
     await Promise.race([broken, page.waitForFunction(() => /** @type {any} */ (window).cds, { timeout: 60000 })])
     await page.evaluate(() => /** @type {any} */ (window).cds.freeze(true))

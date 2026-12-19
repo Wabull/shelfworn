@@ -35,7 +35,7 @@ export async function visit({ screen = 'phone', query = '', hash = '', language 
   const profile = await mkdtemp(join(tmpdir(), 'shelfworn-web-'))
   const browser = await puppeteer.launch({
     executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, userDataDir: profile, defaultViewport: SCREENS[screen],
-    args: [`--lang=${language}`, `--accept-lang=${language}`, '--mute-audio', ...(webgl ? (SOFT ? ['--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-angle=d3d11', CARD, '--enable-gpu', '--ignore-gpu-blocklist']) : ['--disable-gpu', '--disable-3d-apis'])]
+    args: [`--lang=${language}`, `--accept-lang=${language}`, '--mute-audio', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', ...(webgl ? (SOFT ? ['--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-angle=d3d11', CARD, '--enable-gpu', '--ignore-gpu-blocklist']) : ['--disable-gpu', '--disable-3d-apis'])]
   })
   const [page] = await browser.pages()
   /** @type {string[]} */
