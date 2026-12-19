@@ -1,10 +1,11 @@
 // Shelfworn as a program of its own: the server, for this PC only, and a window that shows its page.
 // The page is like any web page: it has no Node, runs in its sandbox, and can go nowhere else.
-import { app, BrowserWindow, dialog, Menu, screen, session } from 'electron'
+import { app, BrowserWindow, dialog, Menu, screen, session, shell } from 'electron'
 import { join } from 'node:path'
 import { createApp } from '../server/app.mjs'
 import { dataFolder, openLibrary } from '../server/library/library.mjs'
 import { createOnline } from '../server/library/online.mjs'
+import { ISSUES } from '../src/report.js'
 
 /** The first free one of these, always the same on most PCs: the page remembers the volume and the language by its address. */
 const PORTS = [...Array.from({ length: 10 }, (_, i) => 47810 + i), 0]
@@ -65,7 +66,11 @@ async function start() {
     window.showInactive()
   }
   else window.once('ready-to-show', () => window?.show())
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  // Nothing opens in here. The one address the person's own browser is asked to open is a new report.
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith(`${ISSUES}?`) && !HIDDEN) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
   window.webContents.on('will-navigate', (event, url) => new URL(url).origin !== address && event.preventDefault())
   window.webContents.on('will-attach-webview', (event) => event.preventDefault())
   let fell = 0

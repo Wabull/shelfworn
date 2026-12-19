@@ -41,6 +41,10 @@ const en = {
   menu_place: 'Place in the track',
   menu_volume: 'Volume',
   menu_order: 'Order',
+  menu_report: 'Report a problem',
+  report_title: 'Problem: ',
+  report_what: 'What happened, and what were you doing?',
+  report_read: 'Shelfworn wrote this. Delete whatever you do not want to send. This page is public: anyone can read it.',
 
   help: 'Keys',
   help_browse: 'Browse discs',
@@ -152,6 +156,10 @@ const es = {
   menu_place: 'Momento del tema',
   menu_volume: 'Volumen',
   menu_order: 'Orden',
+  menu_report: 'Informar un problema',
+  report_title: 'Problema: ',
+  report_what: '¿Qué pasó, y qué estabas haciendo?',
+  report_read: 'Esto lo escribió Shelfworn. Borrá lo que no quieras mandar. Esta página es pública: la puede leer cualquiera.',
 
   help: 'Teclas',
   help_browse: 'Recorrer los discos',

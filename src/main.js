@@ -7,6 +7,7 @@ import { fill, forVersion, libraryNow, openMusic } from './library.js'
 import { headset } from './players/headset.js'
 import { createPlayer } from './players/player.js'
 import { createQuality, finest, isModest, LEVELS, LIGHT, needs } from './quality.js'
+import { reportAddress } from './report.js'
 import { createRows } from './rows.js'
 import { createDance, createGesture, MOST, serpent } from './serpent.js'
 import { pull } from './spring.js'
@@ -29,7 +30,7 @@ const query = new URLSearchParams(location.search)
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
 const canvas = /** @type {HTMLCanvasElement} */ ($('stage'))
 const answer = async (/** @type {string} */ what) => (await fetch(what)).json()
-const config = /** @type {Promise<{ output: string, away: boolean, library: boolean }>} */ (answer('/api/config'))
+const config = /** @type {Promise<{ output: string, away: boolean, library: boolean, about?: { version: string, windows: string } }>} */ (answer('/api/config'))
 /** How the collection is; null away from the PC, where its folders cannot be touched. */
 const library = config.then((c) => (c.library ? libraryNow() : null))
 const [albums, { output, away }, atFirst] = /** @type {[Album[], Awaited<typeof config>, Awaited<typeof library>]} */ (await Promise.all([answer(`/api/albums?n=${query.get('n') ?? 'all'}`), config, library]))
@@ -1065,8 +1066,18 @@ function say(text, ms = 4200) {
   noteTimer = window.setTimeout(() => $('note').classList.remove('on'), ms)
 }
 
+/** Of the last track that did not sound: no name, only what kind of file it is. @type {{ reason: string, codec: string } | null} */
+let lastTrouble = null
+/** A new issue, already written, in the person's browser: what is sent, and whether it is, they decide there. */
+async function report() {
+  const address = reportAddress({ ...(await config).about, card: stage.card, light, discs: albums.length, track: lastTrouble }, words)
+  window.open(address, '_blank', 'noopener')
+  return address
+}
+
 const player = createPlayer(output, {
   trouble(what, about, codec = '') {
+    if (codec) lastTrouble = { reason: what, codec }
     const text = () => (words[/** @type {keyof typeof words} */ (what)] ?? words.failed).replace('{format}', codec)
     say(() => (about ? `${about}: ${text()}` : text()))
   },
@@ -1602,7 +1613,7 @@ $('to-music').addEventListener('click', () => {
 // For tools/: put the page in a state, stop the clock, draw one picture.
 Object.assign(window, {
   cds: {
-    state, albums, frames, stage, glass, skins, show, choose, leave, toggleLid, wake, bringClose,
+    state, albums, frames, stage, glass, report, skins, show, choose, leave, toggleLid, wake, bringClose,
     freeze(/** @type {boolean} */ on) {
       frozen = on
       if (!on) wake()

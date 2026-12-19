@@ -6,6 +6,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import { brotliCompress, gzip } from 'node:zlib'
+import { release, version as system } from 'node:os'
 import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { freeOnCard } from './card.mjs'
@@ -17,6 +18,8 @@ const MOUNTS = { '/src/': 'src', '/vendor/three/': 'node_modules/three', '/': 'p
 /** @type {Record<string, string>} */
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.glb': 'model/gltf-binary', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
 
+/** What a report of a problem says of this PC: no name of it, nor of anybody. */
+const ABOUT = { version: JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')).version, windows: `${system()} ${release()}` }
 /** All there is for the page outside, besides its own files: orders to AIMP, the music's folders, this PC's card and whatever comes later are not. */
 const OUTSIDE = /^\/api\/(albums$|config$|(cover|tracks|audio)\/)/
 /** The sides a cover is made smaller to for the page outside, in pixels. */
@@ -166,7 +169,7 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
         return cover ? send(200, cover.bytes, cover.type, size ? WEEK : 'private, max-age=3600') : send(404, { error: 'no cover' })
       }
       if (path === '/api/card') return send(200, { free: await card() })
-      if (path === '/api/config') return send(200, away ? { output: 'direct', away, library: false } : { output, away, library: Boolean(library) })
+      if (path === '/api/config') return send(200, away ? { output: 'direct', away, library: false } : { output, away, library: Boolean(library), about: ABOUT })
       if (path.startsWith('/api/tracks/')) return send(200, collection.tracks(path.slice('/api/tracks/'.length)))
       if (path.startsWith('/api/audio/')) {
         const track = await collection.audio(path.slice('/api/audio/'.length))

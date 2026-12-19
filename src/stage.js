@@ -88,7 +88,8 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
   renderer.info.autoReset = false
   const gl = /** @type {WebGL2RenderingContext} */ (renderer.getContext())
   const card = gl.getExtension('WEBGL_debug_renderer_info')
-  const light = modest(String(gl.getParameter(card ? card.UNMASKED_RENDERER_WEBGL : gl.RENDERER)))
+  const name = String(gl.getParameter(card ? card.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
+  const light = modest(name)
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
 
   const gltf = await new GLTFLoader().loadAsync('/models/case.glb')
@@ -736,5 +737,5 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     return [Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1)]
   }
 
-  return { light, draw, compile, warm, send, feed, reshape, extent, planeOf, lookedAt, inPicture, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn }
+  return { light, card: name, draw, compile, warm, send, feed, reshape, extent, planeOf, lookedAt, inPicture, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn }
 }
