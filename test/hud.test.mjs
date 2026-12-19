@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createHud, FIRST } from '../src/hud.js'
+
+/** A clock by hand. */
+function made() {
+  let t = 0
+  /** @type {{ at: number, act: () => void } | null} */
+  let next = null
+  const is = { held: false, told: /** @type {boolean[]} */ ([]) }
+  const hud = createHud({
+    changed: (shown) => void is.told.push(shown), held: () => is.held, now: () => t,
+    later: (act, ms) => (next = { at: t + ms, act }), forget: (timer) => void (next === timer && (next = null))
+  })
+  const pass = (/** @type {number} */ ms) => {
+    const end = t + ms
+    while (next && next.at <= end) {
+      const { at, act } = next
+      ;[t, next] = [Math.max(t, at), null]
+      act()
+    }
+    t = end
+  }
+  return { hud, is, pass }
+}
+
+test('the mouse brings them, and some seconds of rest take them away', () => {
+  const { hud, is, pass } = made()
+  hud.moved(100, 100)
+  assert.equal(hud.shown(), false)
+  hud.moved(112, 100)
+  assert.equal(hud.shown(), true)
+  for (let x = 120; x < 400; x += 20) {
+    pass(500)
+    hud.moved(x, 100)
+  }
+  assert.deepEqual(is.told, [true])
+  pass(2500)
+  assert.equal(hud.shown(), true)
+  pass(200)
+  assert.deepEqual(is.told, [true, false])
+})
+
+test('a shake of the table does not', () => {
+  const { hud, pass } = made()
+  for (let i = 0; i < 400; i++) {
+    hud.moved(100 + (i % 3) * 2, 100 - (i % 2) * 3)
+    pass(60)
+  }
+  // Nor a pointer that drifts a pixel now and then.
+  for (let i = 0; i < 60; i++) {
+    hud.moved(100 + i, 100)
+    pass(900)
+  }
+  assert.equal(hud.shown(), false)
+})
+
+test('out of the window they go at once', () => {
+  const { hud } = made()
+  hud.come()
+  hud.left()
+  assert.equal(hud.shown(), false)
+})
+
+test('a finger on nothing shows them and hides them, and left alone they go', () => {
+  const { hud, pass } = made()
+  hud.tapped()
+  assert.equal(hud.shown(), true)
+  hud.tapped()
+  assert.equal(hud.shown(), false)
+  hud.tapped()
+  pass(3000)
+  assert.equal(hud.shown(), false)
+})
+
+test('they do not leave while they are held, and stay as long as ever afterwards', () => {
+  const { hud, is, pass } = made()
+  hud.come()
+  is.held = true
+  pass(60000)
+  assert.equal(hud.shown(), true)
+  hud.left()
+  hud.tapped()
+  assert.equal(hud.shown(), true)
+  is.held = false
+  pass(1000)
+  assert.equal(hud.shown(), true)
+  pass(5000)
+  assert.equal(hud.shown(), false)
+})
+
+test('the first time they stay longer, and moving the mouse does not shorten it', () => {
+  const { hud, pass } = made()
+  hud.come(FIRST)
+  hud.moved(0, 0)
+  hud.moved(50, 0)
+  pass(FIRST - 100)
+  assert.equal(hud.shown(), true)
+  pass(200)
+  assert.equal(hud.shown(), false)
+})

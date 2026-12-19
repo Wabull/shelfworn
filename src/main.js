@@ -11,6 +11,7 @@ import { createRows } from './rows.js'
 import { createDance, createGesture, MOST, serpent } from './serpent.js'
 import { pull } from './spring.js'
 import { createStage, maskTexture, skinTexture } from './stage.js'
+import { createHud, FIRST } from './hud.js'
 import { stand, touch } from './standing.js'
 import { listLayout, rowAt } from './tracklist.js'
 import { VIEWS } from './views/index.js'
@@ -878,12 +879,14 @@ help.addEventListener('click', (e) => {
   const box = help.getBoundingClientRect()
   if (e.target === help && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom)) help.close()
 })
-help.addEventListener('close', () => stir())
+help.addEventListener('close', () => hud.come())
 
 /** The window's title. Writing it can hold the picture for a tenth of a second, so it waits until nothing moves. */
 let caption = ''
 function controls() {
   const c = state.chosen
+  // Others came: they are shown, whatever brought them.
+  if ($('views').hidden !== Boolean(c) || $('play').hidden === Boolean(c?.opening)) hud.come()
   $('views').hidden = Boolean(c)
   $('close-up').hidden = !c
   $('play').hidden = !c?.opening
@@ -1106,28 +1109,43 @@ function moveBy(seconds) {
 
 // --- Nothing on screen but the discs ------------------------------------------------------------------
 
-let quiet = 0
-/** The buttons and the pointer show while the hand moves, and leave with it. */
-function stir() {
-  document.body.classList.remove('quiet')
-  clearTimeout(quiet)
-  quiet = window.setTimeout(() => {
-    if (document.querySelector('nav:hover, #close-up:hover, button:focus-visible')) return
-    document.body.classList.add('quiet')
-    if (!keyboard.used) reachFor(-1)
-  }, 2200)
-}
+const CONTROLS = '#views, #close-up, #fresh'
+const onControl = (/** @type {EventTarget | null} */ e) => e instanceof Element && e.closest(CONTROLS) !== null
+/** What moved last: a mouse stays on what it is on, a finger does not. @type {'mouse' | 'touch' | 'out'} */
+let pointer = 'out'
+const hud = createHud({
+  held: () => (pointer === 'mouse' && document.querySelector(CONTROLS.replace(/(#[\w-]+)/g, '$1:hover')) !== null) || hand.down || help.open || $('music').hasAttribute('open') || document.querySelector('button:focus-visible') !== null,
+  changed(shown) {
+    const { classList } = document.body
+    classList.toggle('quiet', !shown)
+    // The touch that brings them is not for whatever comes up under it.
+    classList.toggle('coming', shown && pointer === 'touch')
+    if (shown) setTimeout(() => classList.remove('coming'), 350)
+    else if (!keyboard.used) reachFor(-1)
+  }
+})
 for (const what of /** @type {const} */ (['pointermove', 'pointerdown'])) {
-  addEventListener(what, () => {
-    stir()
+  addEventListener(what, (e) => {
+    pointer = e.pointerType === 'touch' ? 'touch' : 'mouse'
+    if (pointer === 'touch' ? onControl(e.target) : what === 'pointerdown') hud.come()
+    else if (pointer === 'mouse') hud.moved(e.clientX, e.clientY)
     if (!keyboard.used) return
     keyboard.used = false
     reachFor(-1)
     wake()
   })
 }
-addEventListener('focusin', stir)
-stir()
+document.documentElement.addEventListener('pointerleave', (e) => {
+  if (e.pointerType === 'touch') return
+  pointer = 'out'
+  hud.left()
+})
+addEventListener('focusin', () => hud.come())
+addEventListener('keydown', (e) => {
+  if (!['Shift', 'Control', 'Alt', 'AltGraph', 'Meta'].includes(e.key)) hud.come()
+})
+hud.come(remember('seen') ? undefined : FIRST)
+remember('seen', '1')
 
 // --- The hand ------------------------------------------------------------------------------------------
 
@@ -1219,8 +1237,9 @@ canvas.addEventListener('pointerup', (e) => {
   if (!clicked || state.then) return
   const i = stage.pick(placed, e.clientX, e.clientY)
   if (i < 0) {
-    // Twice on nothing: to the disc that sounds.
+    // Twice on nothing: to the disc that sounds. A finger once on nothing shows the controls or hides them.
     if (e.timeStamp - hand.missed < 450) goToSounding()
+    else if (e.pointerType === 'touch') hud.tapped()
     hand.missed = e.timeStamp
     return
   }
@@ -1475,7 +1494,9 @@ async function watchLibrary() {
       const gone = now.folders.find((f) => f.trouble === 'away')
       if (gone) say(() => fill(words.folder_gone, { path: gone.path }), 8000)
     }
+    const was = fresh.hidden
     fresh.hidden = !(changed || reading) || (reading && state.chosen !== null)
+    if (was && !fresh.hidden) hud.come(FIRST)
     fresh.disabled = reading
     fresh.textContent = reading ? fill(words.still_reading, { percent: Math.floor((now.read / now.total) * 100) }) : words.new_discs
     if (now.phase === 'ready') return
@@ -1509,7 +1530,7 @@ Object.assign(window, {
       turnDiscs(dt)
       render()
     },
-    placed: () => placed, slots: () => slots, arrange, lens: () => lensAt(mix), rows, nextOrder, guides, snake, dance, wakeSnake, calmSnake, mixAt: (/** @type {number} */ slot) => pastFor(slot - state.scroll).mix, gauge, sound, buttons, keyboard, zoom, near, quality, fit, speak, render, step, turn: turnDiscs, discOf, now, player,
+    placed: () => placed, slots: () => slots, hud, arrange, lens: () => lensAt(mix), rows, nextOrder, guides, snake, dance, wakeSnake, calmSnake, mixAt: (/** @type {number} */ slot) => pastFor(slot - state.scroll).mix, gauge, sound, buttons, keyboard, zoom, near, quality, fit, speak, render, step, turn: turnDiscs, discOf, now, player,
     /** Every case in reach has its picture. */
     shown: () => wanted.length > 0 && wanted.every((a) => skins.get(a.id)?.skin),
     /** And so does every other there is room for. */

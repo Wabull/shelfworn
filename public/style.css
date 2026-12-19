@@ -5,8 +5,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
 #stage.over { cursor: pointer; }
 #stage.dragging { cursor: grabbing; }
 #views, #close-up { position: fixed; left: 50%; bottom: 2.9vh; translate: -50% 0; display: flex; gap: 0.15em; font: 400 var(--ui) / 1 Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; letter-spacing: 0.02em; }
-#views, #close-up { transition: opacity 0.45s; }
-.quiet #views, .quiet #close-up { opacity: 0; pointer-events: none; }
+#views, #close-up, #fresh { transition: opacity 0.25s; }
+.quiet :is(#views, #close-up, #fresh) { opacity: 0; }
+:is(.quiet, .coming) :is(#views, #close-up, #fresh) { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { #views, #close-up, #fresh { transition: none; } }
 .quiet #stage { cursor: none; }
 #views { padding: 0.3em; border-radius: 99px; background: rgb(8 9 13 / 0.82); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.13); }
 #close-up { gap: 0.6em; }
