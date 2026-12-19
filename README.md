@@ -102,6 +102,7 @@ Shelfworn es software libre, bajo la [GPL, versión 3 o posterior](LICENSE) (`GP
 | Qué | Licencia | Para qué |
 | --- | --- | --- |
 | [three.js](https://github.com/mrdoob/three.js) | MIT | WebGL, lo único que usa la página |
+| [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), con menos caracteres | [SIL Open Font License 1.1](public/font/OFL.txt) | la letra de la interfaz |
 | [B-Side](https://github.com/icaceresc/b-side), su lector de etiquetas y sus reglas para armar los discos | [MIT](server/library/LICENSE) | leer la colección |
 | [sharp](https://github.com/lovell/sharp), con [libvips](https://github.com/libvips/libvips) | Apache-2.0, LGPL-3.0-or-later | achicar las carátulas para el celular |
 | [puppeteer-core](https://github.com/puppeteer/puppeteer) | Apache-2.0 | herramientas de captura y medición |

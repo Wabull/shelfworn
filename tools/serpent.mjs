@@ -145,7 +145,9 @@ try {
   assert.deepEqual([s.scroll, s.playing], [before.scroll, true])
   await press('2') // the view it was in before
   await wait(1500)
-  assert.deepEqual((await look()).places, before.places)
+  // The last hundredth of their way takes them a while.
+  const [was, is] = [before.places, (await look()).places].map((places) => places.map((/** @type {string} */ p) => p.split(' ')))
+  assert.ok(was.length === is.length && was.every((/** @type {string[]} */ p, /** @type {number} */ i) => p.every((v, n) => (n ? Math.abs(Number(v) - Number(is[i][n])) < 0.05 : v === is[i][0]))), 'every disc where it was')
   step('a click calms it, the music goes on, and every disc is back where it was')
 
   for (const [key, what] of [['x', 'any key'], ['Escape', 'Escape'], [' ', 'a pause']]) {

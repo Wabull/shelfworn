@@ -138,7 +138,7 @@ try {
   step('first and last disc, the one that plays, the order, letters and years')
 
   assert.equal((await press('Full screen')).full, true)
-  await wait(300)
+  await page.waitForFunction(() => document.getElementById('menu')?.textContent?.includes('Leave full screen'), { timeout: 10000 }) // it is said when the menu next looks
   assert.equal((await press('Leave full screen')).full, false)
   assert.equal((await press('Español')).lang, 'es')
   await wait(200)

@@ -1,95 +1,122 @@
-:root { color-scheme: dark; --ui: clamp(0.8rem, 1.39vh, 1.15rem); }
+@font-face { font-family: "Schibsted Grotesk"; src: url("font/schibsted-grotesk.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+/* The brand: cream is what is read, ash what matters less, and pink is little and says "this one". */
+:root { color-scheme: dark; --night: #15111a; --cream: #f5ebdd; --ash: #b9afa6; --pink: #e0568f; --ui: clamp(0.8rem, 1.39vh, 1.15rem); --letters: "Schibsted Grotesk", system-ui, sans-serif; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
 #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; cursor: grab; }
 #stage.over { cursor: pointer; }
 #stage.dragging { cursor: grabbing; }
-#views, #close-up { position: fixed; left: 50%; bottom: 2.9vh; translate: -50% 0; display: flex; gap: 0.15em; font: 400 var(--ui) / 1 Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; letter-spacing: 0.02em; }
+#views, #close-up { position: fixed; left: 50%; bottom: 2.9vh; translate: -50% 0; display: flex; gap: 0.15em; font: 400 var(--ui) / 1 var(--letters); }
 #views, #close-up, #fresh { transition: opacity 0.25s; }
 .quiet :is(#views, #close-up, #fresh, #more) { opacity: 0; }
 :is(.quiet, .coming) :is(#views, #close-up, #fresh, #more) { pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { #views, #close-up, #fresh, #more { transition: none !important; } }
 .quiet #stage { cursor: none; }
-#views { padding: 0.3em; border-radius: 99px; background: rgb(8 9 13 / 0.82); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.13); }
+#views { padding: 0.3em; border-radius: 99px; }
 #close-up { gap: 0.6em; }
 #views[hidden], #close-up[hidden] { display: none; }
-button { font: inherit; letter-spacing: inherit; color: rgb(255 255 255 / 0.56); background: none; border: 0; border-radius: 99px; padding: 0.62em 1.05em; cursor: pointer; transition: color 0.2s, background 0.25s; }
-button:hover { color: #fff; }
-button:focus-visible { outline: 2px solid rgb(150 180 255 / 0.9); outline-offset: 2px; }
-#views button[aria-pressed="true"] { color: #fff; background: rgb(255 255 255 / 0.17); }
-#close-up button { display: inline-flex; align-items: center; gap: 0.55em; padding: 0.85em 1.4em; color: rgb(255 255 255 / 0.88); background: rgb(8 9 13 / 0.82); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.13); }
-#close-up button:hover { background: rgb(38 40 48 / 0.9); }
+button { font: inherit; letter-spacing: inherit; color: var(--ash); background: none; border: 0; border-radius: 99px; padding: 0.62em 1.05em; cursor: pointer; transition: color 0.2s, background 0.25s; }
+button:hover { color: var(--cream); }
+button:focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
+#close-up button { display: inline-flex; align-items: center; gap: 0.55em; padding: 0.85em 1.4em; }
 #close-up button[hidden] { display: none; }
 #close-up svg { width: 0.8em; height: 0.8em; fill: currentColor; }
-#note { position: fixed; left: 50%; bottom: 10vh; translate: -50% 0; margin: 0; padding: 0.6em 1.1em; border-radius: 99px; font: 400 var(--ui) / 1.3 "Segoe UI", system-ui, sans-serif; color: #fff; background: rgb(70 22 22 / 0.92); opacity: 0; transition: opacity 0.25s; pointer-events: none; }
+#note { position: fixed; left: 50%; bottom: 10vh; translate: -50% 0; margin: 0; padding: 0.6em 1.1em; border-radius: 99px; font: 400 var(--ui) / 1.3 var(--letters); opacity: 0; transition: opacity 0.25s; pointer-events: none; }
 #note.on { opacity: 1; }
-#note.word { color: rgb(255 255 255 / 0.88); background: none; }
-#guides { position: fixed; inset: 0; overflow: hidden; pointer-events: none; font: 500 2.2rem / 1 Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; letter-spacing: 0.04em; color: rgb(255 255 255 / 0.72); }
+#note.word { color: var(--cream); background: none; }
+#guides { position: fixed; inset: 0; overflow: hidden; pointer-events: none; font: 500 2.2rem / 1 var(--letters); letter-spacing: 0.04em; color: var(--cream); }
 #guides span { position: absolute; left: 0; top: 0; padding: 0.3em; white-space: nowrap; opacity: 0; transition: opacity 0.25s; transform-origin: 0 0; }
 #guides span.on { opacity: 1; pointer-events: auto; cursor: pointer; }
-#guides span.on:hover { color: #fff; }
+#guides span.on:hover { color: var(--cream); }
 .quiet #guides span { cursor: none; }
-dialog { width: min(30rem, 92vw); max-height: 92vh; padding: 2.1em 2.4em 1.6em; border: 0; border-radius: 10px; font: 400 var(--ui) / 1.35 Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: rgb(255 255 255 / 0.72); background: rgb(10 11 15 / 0.93); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); outline: none; }
+dialog { width: min(30rem, 92vw); max-height: 92vh; padding: 2.1em 2.4em 1.6em; border: 0; border-radius: 10px; font: 400 var(--ui) / 1.35 var(--letters); outline: none; }
 dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 dialog[open] { animation: come 0.25s; }
 @keyframes come { from { opacity: 0; } }
 #keys { display: grid; grid-template-columns: max-content 1fr; gap: 0.62em 1.6em; margin: 0; }
 #keys dt { text-align: right; white-space: nowrap; }
-#keys dd { margin: 0; }
-kbd { display: inline-block; min-width: 1.75em; margin-left: 0.25em; padding: 0.08em 0.45em; border-radius: 4px; font: inherit; text-align: center; color: rgb(255 255 255 / 0.92); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.2); }
+#keys dd { margin: 0; text-wrap: pretty; }
+kbd { display: inline-block; min-width: 1.75em; margin-left: 0.25em; padding: 0.08em 0.45em; border-radius: 4px; font: inherit; text-align: center; color: var(--cream); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.2); }
 #languages { display: flex; justify-content: center; align-items: center; margin: 1.5em 0 0; }
-#languages button + button::before { content: "·"; position: absolute; left: -0.75em; color: rgb(255 255 255 / 0.4); pointer-events: none; }
+#languages button + button::before { content: "·"; position: absolute; left: -0.75em; color: var(--ash); pointer-events: none; }
 #languages { gap: 1.2em; }
 #languages button { position: relative; padding: 0.4em 0.9em; }
-#languages button[aria-pressed="true"] { color: #fff; }
-dialog h1 { margin: 0; font-size: 1.35em; font-weight: 600; color: #fff; text-align: center; letter-spacing: 0.01em; }
-#about { margin: 0.25em 0 1.5em; text-align: center; color: rgb(255 255 255 / 0.5); }
+#languages button[aria-pressed="true"] { color: var(--cream); }
+.logo { display: block; width: 3em; height: 3em; margin: 0 auto 0.6em; }
+dialog h1 { margin: 0; font-size: 1.35em; font-weight: 600; color: var(--cream); text-align: center; letter-spacing: -0.03em; }
+#about { margin: 0.25em 0 1.5em; text-align: center; color: var(--ash); }
 #music { width: min(38rem, 94vw); }
 #music-says { min-height: 1.35em; margin: 0.6em 0 1em; text-align: center; }
-#reading { display: block; width: 100%; height: 4px; margin: 0 0 1.2em; border: 0; border-radius: 2px; overflow: hidden; background: rgb(255 255 255 / 0.14); accent-color: #fff; }
+#reading { display: block; width: 100%; height: 4px; margin: 0 0 1.2em; border: 0; border-radius: 2px; overflow: hidden; background: rgb(255 255 255 / 0.14); accent-color: var(--cream); }
 #reading[hidden] { display: none; }
 #reading::-webkit-progress-bar { background: rgb(255 255 255 / 0.14); }
-#reading::-webkit-progress-value { background: rgb(255 255 255 / 0.8); transition: width 0.3s; }
+#reading::-webkit-progress-value { background: var(--cream); transition: width 0.3s; }
 #folders { list-style: none; max-height: 38vh; overflow-y: auto; margin: 0; padding: 0; }
 #folders label { display: grid; grid-template-columns: max-content 1fr max-content; align-items: center; gap: 0 0.8em; padding: 0.55em 0.3em; cursor: pointer; }
-#folders span { color: #fff; overflow-wrap: anywhere; }
+#folders span { color: var(--cream); overflow-wrap: anywhere; }
 #folders small { font-size: 0.92em; text-align: right; }
 #folders small.wrong { grid-column: 2 / -1; text-align: left; color: rgb(255 190 140); }
-#folders input { accent-color: #fff; width: 1.1em; height: 1.1em; margin: 0; }
+#folders input { accent-color: var(--cream); width: 1.1em; height: 1.1em; margin: 0; }
 #add { display: flex; gap: 0.7em; margin: 1em 0 1.3em; }
-#path { flex: 1; min-width: 0; padding: 0.6em 0.9em; border: 0; border-radius: 99px; font: inherit; color: #fff; background: rgb(255 255 255 / 0.07); }
-#path:focus-visible, #folders input:focus-visible { outline: 2px solid rgb(150 180 255 / 0.9); outline-offset: 2px; }
+#path { flex: 1; min-width: 0; padding: 0.6em 0.9em; border: 0; border-radius: 99px; font: inherit; color: var(--cream); background: rgb(255 255 255 / 0.07); }
+#path:focus-visible, #folders input:focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
 .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.7em; margin: 1.2em 0 0; }
-.small { margin: 1.3em 0 0; text-align: center; font-size: 0.9em; color: rgb(255 255 255 / 0.5); }
-.solid { color: rgb(255 255 255 / 0.88); background: rgb(255 255 255 / 0.1); }
-.solid:hover { background: rgb(255 255 255 / 0.2); }
-.solid.main { color: #0a0b0f; background: rgb(255 255 255 / 0.92); }
+.small { margin: 1.3em 0 0; text-align: center; font-size: 0.9em; color: var(--ash); }
+.solid { color: var(--cream); box-shadow: inset 0 0 0 1px rgb(255 250 244 / 0.22); }
+.solid:hover { background: var(--over); }
+.solid.main { color: var(--night); background: var(--cream); }
 .solid[disabled] { opacity: 0.4; cursor: default; }
 .solid[hidden], #to-music[hidden], #fresh[hidden] { display: none; }
-#fresh { position: fixed; right: 2.4vh; bottom: 2.9vh; font: 400 var(--ui) / 1 "Segoe UI", system-ui, sans-serif; color: rgb(255 255 255 / 0.7); background: rgb(8 9 13 / 0.82); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.13); }
+#fresh { position: fixed; right: 2.4vh; bottom: 2.9vh; font: 400 var(--ui) / 1 var(--letters); }
 #fresh[disabled] { cursor: default; }
 
-/* The controls are of the same stuff as the cases: clear, thin, with the light caught on their edge. */
-:root { --glass: rgb(16 18 24 / 0.72); --edge: inset 0 1px 0 rgb(255 255 255 / 0.34), inset 0 0 0 1px rgb(255 255 255 / 0.14), inset 0 -1px 0 rgb(255 255 255 / 0.06), 0 0.6em 2em rgb(0 0 0 / 0.35); --big: clamp(1rem, 2.15vh, 1.7rem); }
-#more { position: fixed; top: 2.6vh; right: 2.6vh; width: 3.2em; height: 3.2em; padding: 0; display: grid; place-items: center; font-size: var(--big); color: #fff; background: var(--glass); box-shadow: var(--edge); transition: opacity 0.25s, background 0.2s; }
+/*
+ * The controls are of the same stuff as the cases: clear, with the light caught on their edge. One
+ * glass for all of them, and here is the part of it the page has: the thin line, bright above and
+ * faint below. What it does to what is behind is src/glass.js, on the picture. Without it, as on a
+ * page with no such picture, it is darker, so that it can be read.
+ */
+:root {
+  --glass: rgb(17 14 21 / 0.78);
+  --edge: inset 0 1px 0 rgb(255 250 244 / 0.5), inset 0 -1px 0 rgb(255 250 244 / 0.2), inset 0 0 0 1px rgb(255 250 244 / 0.1);
+  --over: radial-gradient(50% 80% at 50% 100%, rgb(255 246 234 / 0.22), transparent);
+  --lit: radial-gradient(50% 46% at 50% 100%, rgb(255 246 234 / 0.5), rgb(255 246 234 / 0.12) 55%, transparent);
+  --quick: cubic-bezier(0.23, 1, 0.32, 1); --big: clamp(1rem, 2.15vh, 1.7rem);
+}
+body.glass { --glass: none; }
+#views, #close-up button, #fresh, #more, #note, dialog { background: var(--glass); box-shadow: var(--edge); }
+#views button, #close-up button, #fresh, dialog { color: var(--cream); }
+#close-up button:hover, #fresh:not([disabled]):hover, #more:hover, #views button:hover:not([aria-pressed="true"]) { background: var(--over); }
+#views button[aria-pressed="true"], #menu button[aria-pressed="true"] { background: var(--lit); font-weight: 600; }
+/* The one that is taken out: the box of the logo, tilted as there. */
+#views button { position: relative; }
+#views button[aria-pressed="true"]::after { content: ""; position: absolute; left: 50%; bottom: 0.2em; width: 0.99em; height: 0.25em; margin-left: -0.5em; border-radius: 1px; background: var(--pink); transform: rotate(-7deg); }
+#views button { transition: color 0.2s, background 0.2s; }
+#note.word { box-shadow: none; }
+#close-up :is(svg, span), #more svg, #menu :is(.tile, .round, .wide) svg { transition: transform 0.14s var(--quick); }
+#close-up button:active :is(svg, span), #more:active svg, #menu :is(.tile, .round, .wide):active svg { transform: scale(0.92); }
+#menu[open] { transform-origin: 100% 0; animation: unfold 0.18s var(--quick); }
+@keyframes unfold { from { opacity: 0; transform: scale(0.96); } }
+@media (prefers-reduced-motion: reduce) { #menu[open], dialog[open] { animation: none; } }
+#more { position: fixed; top: 2.6vh; right: 2.6vh; width: 3.2em; height: 3.2em; padding: 0; display: grid; place-items: center; font-size: var(--big); color: var(--cream); transition: opacity 0.25s, background 0.2s; }
 #more svg { width: 1.6em; height: 1.6em; }
-#more:hover { background: rgb(52 56 68 / 0.82); }
 #more svg, #menu svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 #menu .solid-icon { fill: currentColor; }
-#menu { position: fixed; inset: 2.6vh 2.6vh auto auto; margin: 0; width: min(24.5em, calc(100vw - 5.2vh)); max-height: calc(100vh - 5.2vh); padding: 0.9em; overflow-y: auto; border-radius: 1.5em; font-size: var(--big); line-height: 1.2; color: #fff; background: var(--glass); box-shadow: var(--edge); scrollbar-width: none; }
-body:has(#menu[open]) #more { opacity: 0; }
+#menu { position: fixed; inset: 2.6vh 2.6vh auto auto; margin: 0; width: min(24.5em, calc(100vw - 5.2vh)); max-height: calc(100vh - 5.2vh); padding: 1.2em; overflow-y: auto; border-radius: 1.5em; font-size: var(--big); line-height: 1.2; color: var(--cream); scrollbar-width: none; }
+body:has(#menu[open]) #more, body:has(:is(#help, #music)[open]) :is(#views, #close-up, #fresh, #more) { opacity: 0; }
+#help, #music { font-size: min(var(--big), 3.6vw); border-radius: 1.5em; scrollbar-width: none; }
+@media (min-width: 60rem) { #help { width: min(64em, 94vw); } #keys { grid-template-columns: max-content 1fr max-content 1fr; } }
 #menu::backdrop { background: none; }
 #views, #close-up, #fresh { font-size: min(var(--big), 3.2vw); }
 #menu section + section { margin-top: 0.7em; padding-top: 0.7em; border-top: 1px solid rgb(255 255 255 / 0.12); }
-#menu .sounds { margin: 0.1em 0.4em 0.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9em; color: rgb(255 255 255 / 0.85); }
+#menu .sounds { margin: 0.1em 0.4em 0.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9em; color: var(--cream); }
 #menu .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.3em; }
 #menu .tiles.three { grid-template-columns: repeat(3, 1fr); }
-#menu button { color: #fff; border-radius: 1em; }
-#menu button:hover { background: rgb(255 255 255 / 0.14); }
-#menu button:active { background: rgb(255 255 255 / 0.24); }
+#menu button { color: var(--cream); border-radius: 1em; }
+#menu button:not([aria-pressed="true"]):hover { background: var(--over); }
+#menu button:active { background: var(--lit); }
 #menu button[disabled] { opacity: 0.35; cursor: default; background: none; }
 #menu button[hidden], #menu [hidden] { display: none; }
-#menu button[aria-pressed="true"] { background: rgb(255 255 255 / 0.2); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3); }
 #menu .tile { display: flex; flex-direction: column; align-items: center; gap: 0.35em; min-height: 4.5em; padding: 0.6em 0.1em; text-align: center; }
 #menu .tile svg { flex: none; width: 1.9em; height: 1.9em; }
 #menu .tile span { font-size: 0.8em; overflow-wrap: anywhere; }
@@ -97,8 +124,8 @@ body:has(#menu[open]) #more { opacity: 0; }
 #menu .round { flex: none; width: 2.9em; height: 2.9em; padding: 0; display: grid; place-items: center; margin-left: -0.4em; }
 #menu .round svg { width: 1.7em; height: 1.7em; }
 #menu .round span { display: none; }
-#menu .time { flex: none; min-width: 2.6em; font-size: 0.8em; font-variant-numeric: tabular-nums; text-align: center; }
-#menu .choice { display: flex; gap: 0.25em; margin-top: 0.5em; padding: 0.25em; border-radius: 1.1em; background: rgb(0 0 0 / 0.25); }
+#menu .time { flex: none; min-width: 2.6em; font-size: 0.8em; text-align: center; }
+#menu .choice { display: flex; gap: 0.25em; margin-top: 0.5em; }
 #menu .choice button { flex: 1; min-height: 2.7rem; padding: 0.4em 0.3em; border-radius: 0.9em; font-size: 0.9em; }
 #menu .ends { display: grid; grid-template-columns: 1fr 1fr; gap: 0.3em; }
 #menu .ends .choice { grid-column: 1 / -1; margin-top: 0.2em; }
@@ -106,6 +133,6 @@ body:has(#menu[open]) #more { opacity: 0; }
 #menu .wide svg { flex: none; width: 1.6em; height: 1.6em; }
 #menu .wide span { font-size: 0.88em; }
 #menu input { flex: 1; min-width: 0; height: 2.6em; margin: 0; appearance: none; background: none; cursor: pointer; }
-#menu input::-webkit-slider-runnable-track { height: 0.4em; border-radius: 1em; background: linear-gradient(90deg, #fff var(--part, 0%), rgb(255 255 255 / 0.22) var(--part, 0%)); }
-#menu input::-webkit-slider-thumb { appearance: none; width: 1.25em; height: 1.25em; margin-top: -0.425em; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.5); }
-#menu :focus-visible { outline: 2px solid rgb(150 180 255 / 0.95); outline-offset: 1px; }
+#menu input::-webkit-slider-runnable-track { height: 0.4em; border-radius: 1em; background: linear-gradient(90deg, var(--cream) var(--part, 0%), rgb(255 255 255 / 0.22) var(--part, 0%)); }
+#menu input::-webkit-slider-thumb { appearance: none; width: 1.25em; height: 1.25em; margin-top: -0.425em; border-radius: 50%; background: var(--cream); box-shadow: 0 1px 4px rgb(0 0 0 / 0.5); }
+#menu :focus-visible { outline: 2px solid var(--cream); outline-offset: 1px; }

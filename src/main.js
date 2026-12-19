@@ -11,6 +11,7 @@ import { createRows } from './rows.js'
 import { createDance, createGesture, MOST, serpent } from './serpent.js'
 import { pull } from './spring.js'
 import { createStage, maskTexture, skinTexture } from './stage.js'
+import { createGlass } from './glass.js'
 import { createHud, FIRST, LONGER } from './hud.js'
 import { createMenu } from './menu.js'
 import { stand, touch } from './standing.js'
@@ -75,6 +76,7 @@ const stage = await createStage(canvas, {
     wake()
   }
 })
+const glass = createGlass(stage.renderer, () => again(), { clear: light, look: query.get('glass') ?? undefined })
 /** Makes the picture's buffers for the window and the quality of now, or for less when the card has no room. */
 function fit() {
   while (!stage.resize(fixed ?? levels[quality.level()]) && quality.worse(performance.now()));
@@ -706,6 +708,7 @@ function arrange() {
 function render(onlyDiscs = false) {
   arrange()
   stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), wide: state.chosen ? 0.55 + (restIn(canvas.clientWidth / canvas.clientHeight).wide - 0.55) * state.chosen.open : 0.7, fade: state.fade, close: state.chosen ? 1 : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
+  glass.draw(state.scroll - state.goal)
   if (!onlyDiscs) placeGuides()
 }
 
@@ -818,7 +821,7 @@ function frame(/** @type {number} */ t) {
   // Only whole pictures say what the card can do, and not the first after a rest.
   if (lastWhole && calm <= 2 && quality.frame(t - lastWhole, t)) fit()
   lastWhole = calm <= 2 ? t : 0
-  if ((moving || discs !== 'still') && !document.hidden && !frozen) requestAnimationFrame(frame)
+  if ((moving || discs !== 'still' || glass.changing()) && !document.hidden && !frozen) requestAnimationFrame(frame)
   else {
     running = false
     before = 0
@@ -828,6 +831,10 @@ function frame(/** @type {number} */ t) {
 /** Nothing is drawn while nothing moves: a still shelf costs the graphics card nothing. */
 function wake() {
   calm = 0
+  again()
+}
+/** More pictures of what there is, when only the controls change. */
+function again() {
   if (running || frozen) return
   running = true
   requestAnimationFrame(frame)
@@ -1546,7 +1553,7 @@ $('to-music').addEventListener('click', () => {
 // For tools/: put the page in a state, stop the clock, draw one picture.
 Object.assign(window, {
   cds: {
-    state, albums, frames, stage, skins, show, choose, leave, toggleLid, wake, bringClose,
+    state, albums, frames, stage, glass, skins, show, choose, leave, toggleLid, wake, bringClose,
     freeze(/** @type {boolean} */ on) {
       frozen = on
       if (!on) wake()
