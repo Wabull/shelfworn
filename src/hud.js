@@ -2,6 +2,7 @@
 // a tap on nothing or a key, and leave by themselves. Pure but for its clock: node --test checks it.
 
 const STAY = 2600 // milliseconds after the last thing that brought them
+export const LONGER = 4500 // after a click on nothing, which asks for them
 export const FIRST = 9000 // the first time somebody opens it, to find out they are there
 const MOVED = 8 // pixels from where the mouse rested: less is a table that shakes
 const RESTS = 700 // milliseconds without moving that make a new place to rest
@@ -17,10 +18,12 @@ export function createHud({ changed, held, now = () => performance.now(), later 
   let timer = null
   /** Where the mouse rests. @type {{ x: number, y: number, at: number } | null} */
   let rest = null
+  /** And where it was last. @type {{ x: number, y: number } | null} */
+  let last = null
 
   /** @param {boolean} to */
   function set(to) {
-    if (!to) rest = null
+    if (!to) rest = last && { ...last, at: now() }
     if (shown === to) return
     shown = to
     changed(to)
@@ -42,8 +45,9 @@ export function createHud({ changed, held, now = () => performance.now(), later 
   function go() {
     until = 0
     forget(timer)
-    if (held()) come()
-    else set(false)
+    if (held()) return come()
+    set(false)
+    if (!last) rest = null
   }
 
   return {
@@ -52,7 +56,8 @@ export function createHud({ changed, held, now = () => performance.now(), later 
     /** The mouse is here. @param {number} x @param {number} y */
     moved(x, y) {
       const t = now()
-      if (!rest || t - rest.at > RESTS) rest = { x, y, at: t }
+      if (!rest || t - rest.at > RESTS) rest = { ...(last ?? { x, y }), at: t }
+      last = { x, y }
       const far = Math.hypot(x - rest.x, y - rest.y)
       if (far > 0) rest.at = t
       if (far < MOVED) return
@@ -60,7 +65,10 @@ export function createHud({ changed, held, now = () => performance.now(), later 
       come()
     },
     /** The mouse left the window. */
-    left: go,
+    left() {
+      last = null
+      go()
+    },
     /** A finger on nothing. */
     tapped: () => (shown ? go() : come())
   }

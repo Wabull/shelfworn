@@ -55,6 +55,21 @@ test('a shake of the table does not', () => {
   assert.equal(hud.shown(), false)
 })
 
+test('one jump of the mouse is enough, also after they left', () => {
+  const { hud, pass } = made()
+  hud.moved(100, 100)
+  pass(5000)
+  hud.moved(500, 100)
+  assert.equal(hud.shown(), true)
+  pass(5000)
+  assert.equal(hud.shown(), false)
+  hud.moved(502, 101)
+  assert.equal(hud.shown(), false)
+  pass(5000)
+  hud.moved(700, 400)
+  assert.equal(hud.shown(), true)
+})
+
 test('out of the window they go at once', () => {
   const { hud } = made()
   hud.come()

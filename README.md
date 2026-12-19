@@ -15,28 +15,30 @@ npm run shortcut
 
 El segundo comando crea `CDs 3D.lnk` en esta carpeta: un clic abre la ventana, y al cerrarla se apaga todo. `npm start` hace lo mismo desde una consola.
 
+Los controles aparecen al mover el mouse, con un toque en el fondo o con una tecla, y se van solos. El globito de las tres rayas, arriba a la derecha, abre el menú.
+
 | Para | Mouse | Teclado |
 | --- | --- | --- |
 | Cambiar de vista | botones de abajo | `1` a `6` |
 | Recorrer los discos | arrastrar o rueda | `←` `→` |
-| Primer disco o último | | `Inicio` `Fin` |
+| Primer disco o último | menú | `Inicio` `Fin` |
 | Elegir un disco | clic | `Enter` |
 | Girar la caja | arrastrar | `Shift` y las flechas |
 | Abrir y cerrar la tapa | clic en la caja o en la tapa | `Enter` |
 | Elegir un tema | clic en su nombre, dentro de la tapa; sigue de ahí al final | `Tab` y `Enter`, con la tapa abierta |
 | Reproducir o pausar | clic en el disco, con la tapa abierta | `Space` |
-| Atrás o adelante 5 s | | `←` `→`, con la tapa abierta |
-| Tema siguiente o anterior | | `N` y `P`, o las teclas multimedia |
-| Volumen, silenciar | rueda, con la tapa abierta | `↑` `↓`, `M` |
-| Acercar la imagen, volver a su tamaño | `Ctrl` y rueda, o pellizco | `+` `-`, `0` o `Esc` |
+| Moverse dentro del tema | la barra del menú | de a 5 s: `←` `→`, con la tapa abierta |
+| Tema siguiente o anterior | menú | `N` y `P`, o las teclas multimedia |
+| Volumen, silenciar | menú, o rueda con la tapa abierta | `↑` `↓`, `M` |
+| Acercar la imagen, volver a su tamaño | menú, `Ctrl` y rueda, o pellizco | `+` `-`, `0` o `Esc` |
 | Mover la imagen acercada | `Ctrl` y arrastrar, el botón del medio o dos dedos; en las vistas, también arrastrar | `Ctrl` y las flechas |
-| Cambiar el orden: artista, álbum o año | clic en la vista que ya está activa | `S` |
-| Mostrar u ocultar letras y años | | `H` |
+| Cambiar el orden: artista, álbum o año | menú, o clic en la vista que ya está activa | `S` |
+| Mostrar u ocultar letras y años | menú | `H` |
 | Ir a otra letra u otros años | clic en la letra o en el año | `Re Pág` `Av Pág` |
-| Ir al disco que suena | doble clic en el fondo | `L` |
+| Ir al disco que suena | menú, o doble clic en el fondo | `L` |
 | Volver | botón | `Esc` |
-| Pantalla completa | | `F` |
-| Ver las teclas y elegir idioma | | `?` |
+| Pantalla completa | menú | `F` |
+| Ver las teclas y elegir idioma | menú | `?` |
 
 Los botones y el puntero se esconden solos cuando la mano se queda quieta. Muestra toda la colección. Con `?n=20` en la dirección, veinte discos de artistas distintos.
 

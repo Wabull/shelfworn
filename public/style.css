@@ -6,9 +6,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
 #stage.dragging { cursor: grabbing; }
 #views, #close-up { position: fixed; left: 50%; bottom: 2.9vh; translate: -50% 0; display: flex; gap: 0.15em; font: 400 var(--ui) / 1 Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; letter-spacing: 0.02em; }
 #views, #close-up, #fresh { transition: opacity 0.25s; }
-.quiet :is(#views, #close-up, #fresh) { opacity: 0; }
-:is(.quiet, .coming) :is(#views, #close-up, #fresh) { pointer-events: none; }
-@media (prefers-reduced-motion: reduce) { #views, #close-up, #fresh { transition: none; } }
+.quiet :is(#views, #close-up, #fresh, #more) { opacity: 0; }
+:is(.quiet, .coming) :is(#views, #close-up, #fresh, #more) { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { #views, #close-up, #fresh, #more { transition: none !important; } }
 .quiet #stage { cursor: none; }
 #views { padding: 0.3em; border-radius: 99px; background: rgb(8 9 13 / 0.82); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.13); }
 #close-up { gap: 0.6em; }
@@ -68,3 +68,44 @@ dialog h1 { margin: 0; font-size: 1.35em; font-weight: 600; color: #fff; text-al
 .solid[hidden], #to-music[hidden], #fresh[hidden] { display: none; }
 #fresh { position: fixed; right: 2.4vh; bottom: 2.9vh; font: 400 var(--ui) / 1 "Segoe UI", system-ui, sans-serif; color: rgb(255 255 255 / 0.7); background: rgb(8 9 13 / 0.82); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.13); }
 #fresh[disabled] { cursor: default; }
+
+/* The controls are of the same stuff as the cases: clear, thin, with the light caught on their edge. */
+:root { --glass: rgb(16 18 24 / 0.72); --edge: inset 0 1px 0 rgb(255 255 255 / 0.34), inset 0 0 0 1px rgb(255 255 255 / 0.14), inset 0 -1px 0 rgb(255 255 255 / 0.06), 0 0.6em 2em rgb(0 0 0 / 0.35); --big: clamp(1rem, 2.15vh, 1.7rem); }
+#more { position: fixed; top: 2.6vh; right: 2.6vh; width: 3.2em; height: 3.2em; padding: 0; display: grid; place-items: center; font-size: var(--big); color: #fff; background: var(--glass); box-shadow: var(--edge); transition: opacity 0.25s, background 0.2s; }
+#more svg { width: 1.6em; height: 1.6em; }
+#more:hover { background: rgb(52 56 68 / 0.82); }
+#more svg, #menu svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#menu .solid-icon { fill: currentColor; }
+#menu { position: fixed; inset: 2.6vh 2.6vh auto auto; margin: 0; width: min(24.5em, calc(100vw - 5.2vh)); max-height: calc(100vh - 5.2vh); padding: 0.9em; overflow-y: auto; border-radius: 1.5em; font-size: var(--big); line-height: 1.2; color: #fff; background: var(--glass); box-shadow: var(--edge); scrollbar-width: none; }
+body:has(#menu[open]) #more { opacity: 0; }
+#menu::backdrop { background: none; }
+#views, #close-up, #fresh { font-size: min(var(--big), 3.2vw); }
+#menu section + section { margin-top: 0.7em; padding-top: 0.7em; border-top: 1px solid rgb(255 255 255 / 0.12); }
+#menu .sounds { margin: 0.1em 0.4em 0.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9em; color: rgb(255 255 255 / 0.85); }
+#menu .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.3em; }
+#menu .tiles.three { grid-template-columns: repeat(3, 1fr); }
+#menu button { color: #fff; border-radius: 1em; }
+#menu button:hover { background: rgb(255 255 255 / 0.14); }
+#menu button:active { background: rgb(255 255 255 / 0.24); }
+#menu button[disabled] { opacity: 0.35; cursor: default; background: none; }
+#menu button[hidden], #menu [hidden] { display: none; }
+#menu button[aria-pressed="true"] { background: rgb(255 255 255 / 0.2); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3); }
+#menu .tile { display: flex; flex-direction: column; align-items: center; gap: 0.35em; min-height: 4.5em; padding: 0.6em 0.1em; text-align: center; }
+#menu .tile svg { flex: none; width: 1.9em; height: 1.9em; }
+#menu .tile span { font-size: 0.8em; overflow-wrap: anywhere; }
+#menu .line { display: flex; align-items: center; gap: 0.6em; padding: 0.2em 0.4em; }
+#menu .round { flex: none; width: 2.9em; height: 2.9em; padding: 0; display: grid; place-items: center; margin-left: -0.4em; }
+#menu .round svg { width: 1.7em; height: 1.7em; }
+#menu .round span { display: none; }
+#menu .time { flex: none; min-width: 2.6em; font-size: 0.8em; font-variant-numeric: tabular-nums; text-align: center; }
+#menu .choice { display: flex; gap: 0.25em; margin-top: 0.5em; padding: 0.25em; border-radius: 1.1em; background: rgb(0 0 0 / 0.25); }
+#menu .choice button { flex: 1; min-height: 2.7rem; padding: 0.4em 0.3em; border-radius: 0.9em; font-size: 0.9em; }
+#menu .ends { display: grid; grid-template-columns: 1fr 1fr; gap: 0.3em; }
+#menu .ends .choice { grid-column: 1 / -1; margin-top: 0.2em; }
+#menu .wide { display: flex; align-items: center; gap: 0.5em; padding: 0.6em 0.5em; text-align: left; }
+#menu .wide svg { flex: none; width: 1.6em; height: 1.6em; }
+#menu .wide span { font-size: 0.88em; }
+#menu input { flex: 1; min-width: 0; height: 2.6em; margin: 0; appearance: none; background: none; cursor: pointer; }
+#menu input::-webkit-slider-runnable-track { height: 0.4em; border-radius: 1em; background: linear-gradient(90deg, #fff var(--part, 0%), rgb(255 255 255 / 0.22) var(--part, 0%)); }
+#menu input::-webkit-slider-thumb { appearance: none; width: 1.25em; height: 1.25em; margin-top: -0.425em; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.5); }
+#menu :focus-visible { outline: 2px solid rgb(150 180 255 / 0.95); outline-offset: 1px; }

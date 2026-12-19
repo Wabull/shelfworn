@@ -34,6 +34,9 @@ try {
   await page.waitForFunction(() => /** @type {any} */ (window).cds.ready(), { timeout: 30000 })
   await wait(1500)
 
+  // The buttons are not there until the mouse moves.
+  await page.mouse.move(width / 2, height / 2)
+  await page.mouse.move(width / 2 + 40, height / 2, { steps: 4 })
   for (const view of ['wave', 'shelf', 'arc', 'crate', 'floor', 'skewed']) {
     await page.click(`[data-view=${view}]`)
     await wait(260)

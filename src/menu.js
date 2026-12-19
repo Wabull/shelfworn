@@ -1,0 +1,183 @@
+// Everything the keys do, for a hand on a mouse or a finger: a panel in the corner, in few groups.
+// It knows what there is and how it looks; what each thing does, and how it is now, is the page's.
+
+/**
+ * How things are. `sounds`: something sounds or is paused, and what it is; `place`: seconds of its track.
+ * @typedef {{ playing: boolean, sounds: string, place: { at: number, of: number } | null, seeks: boolean, level: number, muted: boolean, zoomed: boolean, full: boolean, canFill: boolean, order: string, guides: boolean, folders: boolean, language: string }} Now
+ * @typedef {'before' | 'play' | 'after' | 'locate' | 'mute' | 'closer' | 'farther' | 'normal' | 'full' | 'first' | 'last' | 'guides' | 'folders' | 'keys'} Act
+ * @typedef {{ act: Record<Act, () => void>, seek: (at: number) => void, volume: (level: number) => void, order: (by: string) => void, speak: (language: string) => void, now: () => Now }} Page
+ */
+/** @typedef {typeof import('./words.js').WORDS.en} Words */
+
+/** Drawn here, in a square of 24. @type {Record<string, string>} */
+const ICONS = {
+  menu: 'M4 7h16M4 12h16M4 17h16', close: 'M6 6l12 12M18 6L6 18',
+  before: 'M18 6v12l-9-6zM6 6v12', after: 'M6 6v12l9-6zM18 6v12', play: 'M8 5.5v13l10.5-6.5z', pause: 'M8.5 5.5v13M15.5 5.5v13',
+  locate: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM12 2v3M12 19v3M2 12h3M19 12h3',
+  loud: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11', mute: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5',
+  closer: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.3 15.3L20 20M7.5 10.5h6M10.5 7.5v6', farther: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.3 15.3L20 20M7.5 10.5h6',
+  normal: 'M5 8V5h3M16 5h3v3M19 16v3h-3M8 19H5v-3M9.5 9.5h5v5h-5z',
+  full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', small: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5',
+  first: 'M19 6l-7 6 7 6M12 12H20M6 5v14', last: 'M5 6l7 6-7 6M12 12H4M18 5v14',
+  guides: 'M4 18l4.5-12L13 18M5.6 14h5.8M16 8h4M16 12h4M16 16h4',
+  folders: 'M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4l2 2.5h8A1.5 1.5 0 0 1 20.5 9.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z', keys: 'M3.5 7h17v10h-17zM7 10.5h.01M10.3 10.5h.01M13.7 10.5h.01M17 10.5h.01M8 14h8'
+}
+const SOLID = ['play', 'before', 'after']
+/** @param {string} name */
+export function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('aria-hidden', 'true')
+  const path = svg.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'path'))
+  path.setAttribute('d', ICONS[name])
+  svg.classList.toggle('solid-icon', SOLID.includes(name))
+  return svg
+}
+const clock = (/** @type {number} */ s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+
+/** @param {HTMLElement} opener the button that opens it @param {HTMLDialogElement} panel @param {Page} page */
+export function createMenu(opener, panel, page) {
+  /** @template {keyof HTMLElementTagNameMap} K @param {K} tag @param {string} [cls] @param {...Node} inside */
+  const make = (tag, cls = '', ...inside) => {
+    const e = document.createElement(tag)
+    e.className = cls
+    e.append(...inside)
+    return e
+  }
+  /** @type {Map<string, { e: HTMLButtonElement, svg: SVGElement, says: HTMLElement, shape: string }>} */
+  const buttons = new Map()
+  /** @type {Words} */
+  let words
+  let timer = 0
+  /** The place is being chosen: it does not follow the music until it is let go. */
+  let seeking = false
+
+  /** @param {Act} act @param {string} [cls] */
+  const button = (act, cls = 'tile') => {
+    const svg = icon(act === 'mute' ? 'loud' : act)
+    const says = make('span')
+    const e = make('button', cls, svg, says)
+    e.addEventListener('click', () => {
+      page.act[act]()
+      draw()
+    })
+    buttons.set(act, { e, svg, says, shape: '' })
+    return e
+  }
+  const slider = (/** @type {number} */ max, /** @type {number} */ step) => Object.assign(make('input'), { type: 'range', min: '0', max: String(max), step: String(step) })
+  const title = make('p', 'sounds')
+  const [at, of] = [make('span', 'time'), make('span', 'time')]
+  const place = slider(1, 0.001)
+  const level = slider(1, 0.01)
+  place.addEventListener('input', () => {
+    seeking = true
+    at.textContent = clock(Number(place.value) * (page.now().place?.of ?? 0))
+  })
+  place.addEventListener('change', () => {
+    seeking = false
+    const { place: was } = page.now()
+    if (was) page.seek(Number(place.value) * was.of)
+  })
+  level.addEventListener('input', () => {
+    page.volume(Number(level.value))
+    draw()
+  })
+  /** One of a few. @param {string[]} keys @param {(key: string) => void} act */
+  const choice = (keys, act) => {
+    const row = make('div', 'choice', ...keys.map((key) => {
+      const e = make('button')
+      e.dataset.key = key
+      e.addEventListener('click', () => {
+        act(key)
+        draw()
+      })
+      return e
+    }))
+    row.setAttribute('role', 'group')
+    return row
+  }
+  const order = choice(['artist', 'album', 'year'], page.order)
+  const language = choice(['en', 'es'], page.speak)
+  const seek = make('div', 'line', at, place, of)
+  panel.append(
+    make('section', '', title, seek, make('div', 'tiles', button('before'), button('play'), button('after'), button('locate')), make('div', 'line', button('mute', 'round'), level)),
+    make('section', '', make('div', 'tiles', button('closer'), button('farther'), button('normal'), button('full'))),
+    make('section', '', make('div', 'tiles three', button('first'), button('guides'), button('last')), order),
+    make('section', 'ends', button('folders', 'wide'), button('keys', 'wide'), language)
+  )
+  opener.append(icon('menu'))
+
+  const shape = (/** @type {string} */ act, /** @type {string} */ name, /** @type {string} */ says) => {
+    const b = /** @type {NonNullable<ReturnType<typeof buttons.get>>} */ (buttons.get(act))
+    if (b.shape !== name) {
+      const svg = icon(name)
+      b.svg.replaceWith(svg)
+      Object.assign(b, { svg, shape: name })
+    }
+    if (b.says.textContent !== says) b.says.textContent = says
+    b.e.setAttribute('aria-label', says)
+  }
+  /** Shows how things are now. */
+  function draw() {
+    const now = page.now()
+    const b = (/** @type {string} */ act) => /** @type {NonNullable<ReturnType<typeof buttons.get>>} */ (buttons.get(act)).e
+    for (const act of /** @type {const} */ (['before', 'after', 'locate', 'closer', 'farther', 'normal', 'first', 'last', 'guides', 'folders', 'keys'])) shape(act, act, words[/** @type {'menu_before'} */ (`menu_${act}`)])
+    shape('play', now.playing ? 'pause' : 'play', now.playing ? words.pause : words.play)
+    shape('mute', now.muted || !now.level ? 'mute' : 'loud', now.muted ? words.menu_unmute : words.menu_mute)
+    shape('full', now.full ? 'small' : 'full', now.full ? words.menu_small : words.menu_full)
+    for (const act of ['before', 'after', 'locate']) b(act).toggleAttribute('disabled', !now.sounds)
+    for (const act of ['farther', 'normal']) b(act).toggleAttribute('disabled', !now.zoomed)
+    b('full').hidden = !now.canFill
+    b('folders').hidden = !now.folders
+    b('guides').setAttribute('aria-pressed', String(now.guides))
+    title.textContent = now.sounds
+    title.hidden = !now.sounds
+    seek.hidden = !now.place || !now.seeks
+    if (now.place && !seeking) {
+      place.value = String(now.place.of ? now.place.at / now.place.of : 0)
+      at.textContent = clock(now.place.at)
+      of.textContent = clock(now.place.of)
+    }
+    if (now.place) place.style.setProperty('--part', `${Number(place.value) * 100}%`)
+    if (document.activeElement !== level || !level.matches(':active')) level.value = String(now.muted ? 0 : now.level)
+    level.style.setProperty('--part', `${Number(level.value) * 100}%`)
+    for (const e of order.children) {
+      const { key } = /** @type {HTMLElement} */ (e).dataset
+      e.textContent = words[/** @type {'artist'} */ (key)]
+      e.setAttribute('aria-pressed', String(key === now.order))
+    }
+    for (const e of language.children) {
+      const { key } = /** @type {HTMLElement} */ (e).dataset
+      e.textContent = key === 'en' ? 'English' : 'Español'
+      e.setAttribute('aria-pressed', String(key === now.language))
+    }
+  }
+
+  opener.addEventListener('click', () => {
+    draw()
+    panel.showModal()
+    timer = window.setInterval(draw, 250)
+  })
+  // Outside it is its backdrop, which is the panel itself: that click closes it, and is for nothing else.
+  panel.addEventListener('click', (e) => {
+    const box = panel.getBoundingClientRect()
+    if (e.target === panel && e.detail && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom)) panel.close()
+  })
+  panel.addEventListener('close', () => {
+    clearInterval(timer)
+    seeking = false
+    if (!opener.matches(':focus-visible')) opener.blur() // the next Space is for the disc
+  })
+  return {
+    close: () => panel.close(),
+    /** @param {Words} to */
+    speak(to) {
+      words = to
+      place.setAttribute('aria-label', to.menu_place)
+      level.setAttribute('aria-label', to.menu_volume)
+      order.setAttribute('aria-label', to.menu_order)
+      language.setAttribute('aria-label', to.language)
+      draw()
+    }
+  }
+}

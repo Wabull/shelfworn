@@ -11,7 +11,8 @@ import { createRows } from './rows.js'
 import { createDance, createGesture, MOST, serpent } from './serpent.js'
 import { pull } from './spring.js'
 import { createStage, maskTexture, skinTexture } from './stage.js'
-import { createHud, FIRST } from './hud.js'
+import { createHud, FIRST, LONGER } from './hud.js'
+import { createMenu } from './menu.js'
 import { stand, touch } from './standing.js'
 import { listLayout, rowAt } from './tracklist.js'
 import { VIEWS } from './views/index.js'
@@ -861,6 +862,7 @@ function speak(to) {
   }))
   for (const b of $('languages').children) b.setAttribute('aria-pressed', String(/** @type {HTMLElement} */ (b).lang === to))
   $('note').textContent = said()
+  menu.speak(words)
   for (const e of document.querySelectorAll('#guides .gone')) e.remove()
   // For the server, which has a page of its own when the library cannot be read.
   document.cookie = `language=${to}; max-age=31536000; samesite=strict`
@@ -908,9 +910,10 @@ function show(/** @type {string} */ view) {
 }
 
 /** The next order. The disc that sounds, if it is in sight, stays where it is; or else the one in front. */
-function nextOrder() {
-  if (state.then) return
-  const by = ORDERS[(ORDERS.indexOf(rows.by()) + 1) % ORDERS.length]
+const nextOrder = () => orderBy(ORDERS[(ORDERS.indexOf(rows.by()) + 1) % ORDERS.length])
+/** @param {typeof ORDERS[number]} by */
+function orderBy(by) {
+  if (state.then || by === rows.by()) return
   const sounding = state.chosen ? -1 : placed.findIndex((p) => p.seen && p.album === now.albumId)
   const moved = rows.change(by, slots[sounding] ?? Math.round(state.goal))
   if (state.chosen) rows.settle()
@@ -1109,12 +1112,12 @@ function moveBy(seconds) {
 
 // --- Nothing on screen but the discs ------------------------------------------------------------------
 
-const CONTROLS = '#views, #close-up, #fresh'
+const CONTROLS = '#views, #close-up, #fresh, #more'
 const onControl = (/** @type {EventTarget | null} */ e) => e instanceof Element && e.closest(CONTROLS) !== null
 /** What moved last: a mouse stays on what it is on, a finger does not. @type {'mouse' | 'touch' | 'out'} */
 let pointer = 'out'
 const hud = createHud({
-  held: () => (pointer === 'mouse' && document.querySelector(CONTROLS.replace(/(#[\w-]+)/g, '$1:hover')) !== null) || hand.down || help.open || $('music').hasAttribute('open') || document.querySelector('button:focus-visible') !== null,
+  held: () => (pointer === 'mouse' && document.querySelector(CONTROLS.replace(/(#[\w-]+)/g, '$1:hover')) !== null) || hand.down || document.querySelector('dialog[open]') !== null || document.querySelector('button:focus-visible') !== null,
   changed(shown) {
     const { classList } = document.body
     classList.toggle('quiet', !shown)
@@ -1240,6 +1243,7 @@ canvas.addEventListener('pointerup', (e) => {
     // Twice on nothing: to the disc that sounds. A finger once on nothing shows the controls or hides them.
     if (e.timeStamp - hand.missed < 450) goToSounding()
     else if (e.pointerType === 'touch') hud.tapped()
+    else hud.come(LONGER)
     hand.missed = e.timeStamp
     return
   }
@@ -1375,6 +1379,36 @@ const KEY = {
   ...Object.fromEntries(VIEWS.map(({ id }, i) => [String(i + 1), { act: () => show(id) }]))
 }
 
+const menu = createMenu($('more'), /** @type {HTMLDialogElement} */ ($('menu')), {
+  act: {
+    before: KEY.p.act, play: playOrPause, after: KEY.n.act, locate: goToSounding, mute: KEY.m.act,
+    closer: KEY['+'].act, farther: KEY['-'].act, normal: () => zoomOut(), full: KEY.f.act,
+    first: KEY.Home.act, last: KEY.End.act, guides: KEY.h.act,
+    folders() {
+      menu.close()
+      $('to-music').click()
+    },
+    keys() {
+      menu.close()
+      help.showModal()
+    }
+  },
+  seek: (at) => void player.seek(at),
+  volume: setVolume,
+  order: (by) => orderBy(/** @type {typeof ORDERS[number]} */ (by)),
+  speak(to) {
+    remember('language', to)
+    speak(/** @type {import('./words.js').Language} */ (to))
+  },
+  now() {
+    const album = albums.find((a) => a.id === now.albumId)
+    return {
+      playing: now.playing, sounds: album ? `${album.title} · ${album.artist}` : '', place: player.position(), seeks: output !== 'aimp', level: sound.level, muted: sound.muted,
+      zoomed: zoom.toZ > 1, full: Boolean(document.fullscreenElement), canFill: document.fullscreenEnabled, order: rows.by(), guides: guides.on, folders: Boolean(atFirst), language
+    }
+  }
+})
+
 // Any touch calms Serpent, and does nothing else; so do Escape and Enter. The other keys do their own too.
 let hushed = false
 for (const what of /** @type {const} */ (['pointerdown', 'pointerup', 'click', 'wheel'])) {
@@ -1395,7 +1429,7 @@ addEventListener('keydown', (e) => {
 })
 
 addEventListener('keydown', (e) => {
-  if ($('music').hasAttribute('open')) return
+  if (document.querySelector('#music[open], #menu[open]')) return
   if (help.open) {
     if (e.key !== '?') return
     e.preventDefault()
