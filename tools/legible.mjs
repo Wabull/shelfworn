@@ -1,8 +1,9 @@
 // Whether everything on the controls is read over covers made to be hard: pale, of strong colours, half white
-// and half black, and one alone in the dark. Each letter is compared with what is right behind it on the page.
-// It fails under 4.5 to 1, or 3 to 1 for a drawing. The covers are invented.
+// and half black, and one alone in the dark. Each letter is compared with what is right round it on the page.
+// It fails under 4.5 to 1, or 3 to 1 for a drawing; and if the controls change anything of the picture outside
+// their own shape, as the light of a disc. The covers are invented.
 //
-//   node tools/legible.mjs [--over black,pale,colour,halves] [--moving] [--out folder] [--query light] [--view floor] [--gpu fast|integrated|none]
+//   node tools/legible.mjs [--over black,pale,colour,halves] [--moving] [--out folder] [--query light] [--view floor] [--scenes view,case] [--gpu fast|integrated|none]
 //
 // --moving looks also while the discs go by; --out keeps the pictures. `none` draws with the processor, and takes minutes.
 import assert from 'node:assert/strict'
@@ -12,9 +13,10 @@ import { parseArgs } from 'node:util'
 import sharp from 'sharp'
 import { openPage } from './browser.mjs'
 
-const { values } = parseArgs({ options: { over: { type: 'string', default: 'black,pale,colour,halves' }, moving: { type: 'boolean' }, out: { type: 'string' }, query: { type: 'string', default: '' }, view: { type: 'string', default: 'floor' }, size: { type: 'string', default: '1920x1080' }, gpu: { type: 'string', default: 'fast' } } })
+const { values } = parseArgs({ options: { over: { type: 'string', default: 'black,pale,colour,halves' }, moving: { type: 'boolean' }, out: { type: 'string' }, query: { type: 'string', default: '' }, view: { type: 'string', default: 'floor' }, size: { type: 'string', default: '1920x1080' }, scenes: { type: 'string', default: 'view,case' }, gpu: { type: 'string', default: 'fast' } } })
 const [WIDTH, HEIGHT] = values.size.split('x').map(Number)
 const LEAST = { text: 4.5, icon: 3 }
+const ROUND = 3 // points round a letter that the eye tells it from
 const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
 if (values.out) await mkdir(values.out, { recursive: true })
 
@@ -55,21 +57,68 @@ async function collection(over) {
 const linear = Float64Array.from({ length: 256 }, (_, i) => (i / 255 <= 0.04045 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4))
 
 const STILL = '*, *::before, *::after { transition: none !important; animation: none !important }'
-const READ = '#views button, #more, #close-up button, #note, #menu'
-const GONE = `${STILL} :is(${READ}), #menu * { -webkit-text-fill-color: transparent !important } :is(#more, #close-up, #menu) svg, #menu input { opacity: 0 !important }`
-const ALONE = `${STILL} #stage { opacity: 0 } body * { background-color: transparent !important; box-shadow: none !important } :is(${READ}), #menu * { -webkit-text-fill-color: #fff !important; color: #fff !important } #menu input { --cream: #fff } [aria-pressed]::before, [aria-pressed] span::before { display: none !important }`
+const READ = '#views button, #more, #close-up button, #note, #menu, #help'
+const CONTROLS = '#views, #close-up button, #fresh, #more, #note, dialog'
+/** Only the picture and the glass on it, and only the picture. */
+const GLASS_ONLY = `${STILL} #guides, :is(${CONTROLS}) * { opacity: 0 !important } :is(${CONTROLS}) { outline: none !important; box-shadow: none !important; -webkit-text-fill-color: transparent !important }`
+const PICTURE = `${STILL} body > :not(#stage), dialog { opacity: 0 !important }`
+const ALONE = `${STILL} #stage { opacity: 0 } body * { background-color: transparent !important; box-shadow: none !important; text-shadow: none !important; filter: none !important } :is(${READ}), :is(#menu, #help) * { -webkit-text-fill-color: #fff !important; color: #fff !important } #menu input { --cream: #fff } [aria-pressed]::before, [aria-pressed] span::before { display: none !important }`
 /** @param {import('puppeteer-core').Page} page */
 const shot = async (page) => {
   const { data, info } = await sharp(/** @type {Buffer} */ (await page.screenshot())).removeAlpha().raw().toBuffer({ resolveWithObject: true })
   return { data, width: info.width, height: info.height }
 }
+/** Changes how the page is seen, at the same moment. @param {import('puppeteer-core').Page} page @param {string} css */
+const set = (page, css) => page.evaluate(async (css) => {
+  document.getElementById('for-measuring')?.remove()
+  document.head.append(Object.assign(document.createElement('style'), { id: 'for-measuring', textContent: css }))
+  const { cds } = /** @type {any} */ (window)
+  document.body.classList.toggle('measured') // the glass looks again at where its pieces are
+  await Promise.resolve()
+  cds.render()
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+}, css)
 /**
- * Each thing that is read against what is right behind it. Three pictures of the same moment: as it is,
- * without its letters, and only its letters. Of each, the contrast that 95 of each 100 of its points have at the least.
+ * How many points of the picture are not as they would be with no controls, outside their shapes, and the most one changes.
+ * @param {import('puppeteer-core').Page} page
+ */
+async function outside(page) {
+  const picture = async (/** @type {string} */ css) => (await set(page, css), shot(page))
+  let off = await picture(PICTURE)
+  let on = off
+  // A cover can still be on its way, and that is not the controls: with none, it has to be twice the same.
+  for (let left = 10; left; left--) {
+    on = await picture(GLASS_ONLY)
+    const again = await picture(PICTURE)
+    if (off.data.every((v, i) => Math.abs(v - again.data[i]) < 3)) break
+    assert.ok(left > 1, 'the picture does not come to rest')
+    off = again
+    await wait(300)
+  }
+  await set(page, STILL) // without it the panel unfolds again
+  const boxes = await page.evaluate((controls) => [...document.querySelectorAll(controls)].filter((e) => e.checkVisibility({ opacityProperty: true })).map((e) => {
+    const { left, top, right, bottom } = e.getBoundingClientRect()
+    return [left - 1, top - 1, right + 1, bottom + 1]
+  }), CONTROLS)
+  await set(page, '')
+  let [changed, most] = [0, 0]
+  let at = [0, 0]
+  for (let y = 0, i = 0; y < on.height; y++) for (let x = 0; x < on.width; x++, i += 3) {
+    const by = Math.max(Math.abs(on.data[i] - off.data[i]), Math.abs(on.data[i + 1] - off.data[i + 1]), Math.abs(on.data[i + 2] - off.data[i + 2]))
+    if (by < 3 || boxes.some(([l, t, r, b]) => x >= l && x < r && y >= t && y < b)) continue
+    changed++
+    if (by > most) [most, at] = [by, [x, y]]
+  }
+  return { changed, most: `by up to ${most} of 255, at ${at}` }
+}
+/**
+ * Each thing that is read against what is round it. Two pictures of the same moment: as it is, and only its
+ * letters. Of each, the contrast that 95 of each 100 of its points have at the least.
  * @param {import('puppeteer-core').Page} page
  */
 async function contrast(page) {
-  const boxes = await page.evaluate(() => [...document.querySelectorAll('#views button, #more, #close-up button, #note.on, #menu .sounds, #menu .time, #menu button, #menu input')].flatMap((e) => {
+  await set(page, STILL) // the same moment in both, also when the discs are on their way
+  const boxes = await page.evaluate(() => [...document.querySelectorAll('#views button, #more, #close-up button, #note.on, #menu .sounds, #menu .time, #menu button, #menu input, #help :is(h1, p, dt, dd, button)')].flatMap((e) => {
     if (e.closest('[disabled]') || !e.checkVisibility({ opacityProperty: true })) return []
     /** @type {{ says: string, kind: 'text' | 'icon', x: number, y: number, width: number, height: number }[]} */
     const all = []
@@ -88,27 +137,23 @@ async function contrast(page) {
     }
     return all
   }))
-  const set = (/** @type {string} */ css) => page.evaluate(async (css) => {
-    document.getElementById('for-measuring')?.remove()
-    document.head.append(Object.assign(document.createElement('style'), { id: 'for-measuring', textContent: css }))
-    const { cds } = /** @type {any} */ (window)
-    cds.render()
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-  }, css)
-  await set(STILL) // the same moment in all three, also when the discs are on their way
   const as = await shot(page)
-  await set(GONE)
-  const without = await shot(page)
-  await set(ALONE)
+  await set(page, ALONE)
   const mask = await shot(page)
-  await set('')
+  await set(page, '')
   const light = (/** @type {Uint8Array} */ d, /** @type {number} */ i) => 0.2126 * linear[d[i]] + 0.7152 * linear[d[i + 1]] + 0.0722 * linear[d[i + 2]]
   return boxes.map((b) => {
     const all = []
     for (let y = Math.max(0, Math.floor(b.y)); y < Math.min(as.height, b.y + b.height); y++) for (let x = Math.max(0, Math.floor(b.x)); x < Math.min(as.width, b.x + b.width); x++) {
       const i = (y * as.width + x) * 3
       if (mask.data[i] < 245) continue
-      const [p, q] = [light(as.data, i), light(without.data, i)]
+      let [round, points] = [0, 0]
+      for (let v = Math.max(0, y - ROUND); v <= Math.min(as.height - 1, y + ROUND); v++) for (let u = Math.max(0, x - ROUND); u <= Math.min(as.width - 1, x + ROUND); u++) {
+        const j = (v * as.width + u) * 3
+        if (mask.data[j] < 8) (round += light(as.data, j), points++)
+      }
+      if (!points) continue // deep inside a thick letter
+      const [p, q] = [light(as.data, i), round / points]
       all.push((Math.max(p, q) + 0.05) / (Math.min(p, q) + 0.05))
     }
     all.sort((a, c) => a - c)
@@ -125,17 +170,19 @@ async function look(page, where) {
   const least = (/** @type {'text' | 'icon'} */ kind) => all.filter((b) => b.kind === kind).sort((a, b) => a.least - b.least)[0]
   const said = /** @type {const} */ (['text', 'icon']).map(least).filter(Boolean).map((b) => `${b.kind} ${b.least.toFixed(2)} "${b.says}"`)
   const under = all.filter((b) => b.least < LEAST[b.kind])
-  const dark = await page.evaluate(() => {
-    const seen = /** @type {any} */ (window).cds.placed().filter((/** @type {any} */ p) => p.seen)
-    return `${seen.filter((/** @type {any} */ p) => p.lit < 0.5).length} of ${seen.length} cases dark`
-  })
-  console.log(`${under.length ? 'BAD' : 'ok '} ${where}: at the least ${said.join(', ')}; ${dark}`)
+  const { changed, most } = await outside(page)
+  console.log(`${under.length || changed ? 'BAD' : 'ok '} ${where}: at the least ${said.join(', ')}; outside the controls ${changed} points changed${changed ? `, ${most}` : ''}`)
+  if (changed) unread.push(`${where}: ${changed} points outside the controls changed, ${most}`)
   unread.push(...under.map((b) => `${where}: "${b.says}" ${b.least.toFixed(2)}`))
 }
 /** Until what comes and goes has come, however busy the card is. @param {import('puppeteer-core').Page} page */
 const settle = (page) => page.evaluate(async (times) => {
   const { cds } = /** @type {any} */ (window)
   cds.freeze(true)
+  while (!cds.ready()) { // the covers on their way are part of the picture
+    cds.render()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
   for (let i = 0; i < times; i++) {
     cds.render()
     await new Promise((resolve) => setTimeout(resolve, 25))
@@ -158,7 +205,7 @@ for (const over of values.over.split(',')) {
       cds.hud.come(6e6)
       cds.show(view)
     }, values.view)
-    for (const scene of ['view', 'case']) {
+    for (const scene of values.scenes.split(',')) {
       await page.evaluate((scene) => {
         const { cds } = /** @type {any} */ (window)
         cds.freeze(false)
@@ -180,6 +227,11 @@ for (const over of values.over.split(',')) {
       await page.evaluate(() => /** @type {any} */ (window).cds.freeze(false))
       await page.keyboard.press('Escape')
       await wait(500)
+      if (scene === 'case') continue
+      await page.evaluate(() => /** @type {HTMLDialogElement} */ (document.getElementById('help')).showModal())
+      await wait(500)
+      await keep('view and keys')
+      await page.evaluate(() => /** @type {HTMLDialogElement} */ (document.getElementById('help')).close())
     }
   } finally {
     await close()

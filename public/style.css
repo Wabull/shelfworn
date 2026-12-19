@@ -22,7 +22,7 @@ button:focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
 #close-up button { display: inline-flex; align-items: center; gap: 0.55em; padding: 0.85em 1.4em; border-radius: 0.9em; }
 #close-up button[hidden] { display: none; }
 #close-up svg { width: 0.8em; height: 0.8em; fill: currentColor; }
-#note { position: fixed; left: 50%; bottom: 10vh; translate: -50% 0; margin: 0; padding: 0.6em 1.1em; border-radius: 99px; font: 400 var(--ui) / 1.3 var(--letters); color: var(--cream); opacity: 0; transition: opacity 0.25s; pointer-events: none; }
+#note { position: fixed; left: 50%; bottom: 11.5vh; translate: -50% 0; margin: 0; padding: 0.6em 1.1em; border-radius: 99px; font: 400 var(--ui) / 1.3 var(--letters); color: var(--cream); opacity: 0; transition: opacity 0.25s; pointer-events: none; }
 #note.on { opacity: 1; }
 #guides { position: fixed; inset: 0; overflow: hidden; pointer-events: none; font: 500 2.2rem / 1 var(--letters); letter-spacing: 0.04em; color: var(--cream); }
 #guides span { position: absolute; left: 0; top: 0; padding: 0.3em; white-space: nowrap; opacity: 0; transition: opacity 0.25s; transform-origin: 0 0; }
@@ -64,7 +64,7 @@ dialog h1 { margin: 0; font-size: 1.35em; font-weight: 600; color: var(--cream);
 .small { margin: 1.3em 0 0; text-align: center; font-size: 0.9em; color: var(--ash); }
 .solid { color: var(--cream); box-shadow: inset 0 0 0 1px rgb(255 250 244 / 0.22); }
 .solid:hover { box-shadow: inset 0 0 0 1px rgb(245 235 221 / 0.5); }
-.solid.main { color: var(--night); background: var(--cream); }
+.solid.main { text-shadow: none; color: var(--night); background: var(--cream); }
 .solid[disabled] { opacity: 0.4; cursor: default; }
 .solid[hidden], #to-music[hidden], #fresh[hidden] { display: none; }
 #fresh { position: fixed; right: 2.4vh; bottom: 2.9vh; font: 400 var(--ui) / 1 var(--letters); }
@@ -72,8 +72,7 @@ dialog h1 { margin: 0; font-size: 1.35em; font-weight: 600; color: var(--cream);
 
 /*
  * The controls are not what is looked at: the discs are. So they are few and quiet, as on the site:
- * plain words, ash until they are chosen, and round each group one thin line of the same glass as the
- * cases. That line is the part of the glass the page has; the rest is src/glass.js, on the picture.
+ * plain words, and round each group one thin line of the same glass as the cases. That line is the part of the glass the page has; the rest is src/glass.js, on the picture.
  * Without it, as on a page with no such picture, it is darker, so that it can be read.
  */
 :root {
@@ -82,10 +81,15 @@ dialog h1 { margin: 0; font-size: 1.35em; font-weight: 600; color: var(--cream);
   --quick: cubic-bezier(0.23, 1, 0.32, 1); --big: clamp(1rem, 2.15vh, 1.7rem);
 }
 body.glass { --glass: none; }
+/* The shade under the letters is as fine as they are: with it the glass can stay light over a white cover, and the discs are still seen. */
+body.glass :is(#views, #close-up, #fresh, #note, dialog) { --ash: var(--cream); text-shadow: 0 0 0.1em rgb(14 11 18 / 0.85), 0 0 0.25em rgb(14 11 18 / 0.9); }
+body.glass button { text-shadow: inherit; }
+body.glass kbd { background: rgb(14 11 18 / 0.25); }
+body.glass :is(#more, #menu, #close-up) svg { filter: drop-shadow(0 0 0.12em rgb(14 11 18 / 0.8)); }
 #views, #close-up button, #fresh, #more, #note, dialog { background: var(--glass); box-shadow: var(--edge); }
 dialog { color: var(--cream); }
-:is(#views button, #close-up button, #fresh, #more, #menu .choice button, #menu :is(.tile, .wide) span) { color: var(--ash); transition: opacity 0.25s, color 0.2s; }
-:is(#views, #menu .choice) button[aria-pressed="true"], :is(#views button, #close-up button, #fresh:not([disabled]), #more, #menu .choice button):is(:hover, :focus-visible), #menu :is(.tile, .wide):is(:hover, :focus-visible, [aria-pressed="true"]) span { color: var(--cream); }
+:is(#views button, #close-up button, #fresh, #more, #menu .choice button, #menu :is(.tile, .wide) span) { color: var(--cream); transition: opacity 0.25s, color 0.2s; }
+:is(#views, #menu .choice) button[aria-pressed="true"], :is(#views button, #close-up button, #fresh:not([disabled]), #more, #menu .choice button):is(:hover, :focus-visible), #menu :is(.tile, .wide):is(:hover, :focus-visible, [aria-pressed="true"]) span { color: #fff; }
 /* The one that is taken out, and nothing else: the box of the logo, tilted on the first letter as there. */
 :is(#views, #menu .choice) button[aria-pressed="true"]::before, #menu .tile[aria-pressed="true"] span::before { content: ""; position: absolute; width: 0.99em; height: 0.25em; margin: -0.42em 0 0 0.05em; border-radius: 1px; background: var(--pink); transform: rotate(-7deg); }
 #note.word { background: none; box-shadow: none; }
@@ -104,7 +108,7 @@ body:has(#menu[open]) #more, body:has(:is(#help, #music)[open]) :is(#views, #clo
 @media (min-width: 60rem) { #help { width: min(64em, 94vw); } #keys { grid-template-columns: max-content 1fr max-content 1fr; } }
 /* In a low window the panel comes down to the row, and through glass both would be read at once. */
 @media (max-height: 44rem) { body:has(#menu[open]) :is(#views, #close-up, #fresh) { opacity: 0; } }
-#views, #close-up, #fresh { font-size: min(var(--big), 3.2vw); }
+#views, #close-up, #fresh, #note { font-size: min(var(--big), 3.2vw); }
 #menu section + section { margin-top: 0.7em; padding-top: 0.7em; border-top: 1px solid rgb(245 235 221 / 0.1); }
 #menu .sounds { margin: 0.1em 0.4em 0.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9em; color: var(--cream); }
 #menu .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.3em; }

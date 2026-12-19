@@ -76,7 +76,7 @@ const stage = await createStage(canvas, {
     wake()
   }
 })
-const glass = createGlass(stage.renderer, (whole) => (whole ? wake() : again()), { clear: light })
+const glass = createGlass(stage.renderer, () => again(), { clear: light })
 /** Makes the picture's buffers for the window and the quality of now, or for less when the card has no room. */
 function fit() {
   while (!stage.resize(fixed ?? levels[quality.level()]) && quality.worse(performance.now()));
@@ -302,12 +302,20 @@ const wakes = createGesture()
 const restful = matchMedia('(prefers-reduced-motion: reduce)')
 /**
  * Serpent. `head`: the place of the disc that sounds when it wakes; `n`: how many dance; `shown`: how many of
- * them are seen, fewer when the card cannot keep up.
- * @type {{ on: boolean, head: number, n: number, shown: number, ear: ReturnType<NonNullable<import('./players/player.js').Player['ear']>> }}
+ * them are seen, fewer when the card cannot keep up; `awaits`: the album that was put on for it, until it sounds.
+ * @type {{ on: boolean, head: number, n: number, shown: number, ear: ReturnType<NonNullable<import('./players/player.js').Player['ear']>>, awaits: string | null }}
  */
-const snake = { on: false, head: 0, n: 1, shown: MOST, ear: null }
+const snake = { on: false, head: 0, n: 1, shown: MOST, ear: null, awaits: null }
 const FEWER = [1, 1, 0.8, 0.6, 0.45] // by the level of quality
 
+/** It dances to what sounds; in silence, it puts on the disc in front and comes with it. */
+function callSnake() {
+  if (snake.on || snake.awaits || state.chosen || restful.matches || !player.ear) return
+  if (now.playing) return wakeSnake()
+  const { id } = rows.album(Math.round(state.goal))
+  snake.awaits = id
+  void (id === now.albumId ? player.resume() : player.play(id))
+}
 function wakeSnake() {
   const at = rows.placeOf(now.albumId)
   if (snake.on || state.chosen || !now.playing || at < 0 || restful.matches) return
@@ -323,6 +331,7 @@ function wakeSnake() {
 }
 function calmSnake() {
   snake.on = false
+  snake.awaits = null
   wake()
 }
 /** Returns whether it is in the picture. */
@@ -699,7 +708,7 @@ function arrange() {
     if (out) pose.position.add(new Vector3(...[0, 1, 2].map((axis) => out * share(parts, (v) => v.out?.[axis] ?? 0))))
     // In the views the volume shows on the disc that sounds, or else on the one in front.
     const marked = now.albumId ? now.albumId === id : slot === Math.round(state.goal)
-    placed.push({ ...pose, skin, open: 0, spin, album: id, slot, focus: slot === Math.round(state.goal) ? keyboard.glow * (1 - parts[serpent.id]) : 0, fade: Math.max(0, 1 - gone), ...(marked ? { gauge: { ...gauge, trackShows: 0 } } : {}) })
+    placed.push({ ...pose, skin, open: 0, spin, album: id, focus: slot === Math.round(state.goal) ? keyboard.glow * (1 - parts[serpent.id]) : 0, fade: Math.max(0, 1 - gone), ...(marked ? { gauge: { ...gauge, trackShows: 0 } } : {}) })
     slots.push(slot)
   }
 }
@@ -707,7 +716,7 @@ function arrange() {
 /** @param {boolean} [onlyDiscs] when nothing else moved since the last picture */
 function render(onlyDiscs = false) {
   arrange()
-  stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), wide: state.chosen ? 0.55 + (restIn(canvas.clientWidth / canvas.clientHeight).wide - 0.55) * state.chosen.open : 0.7, fade: state.fade, close: state.chosen ? 1 : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom, lit: glass.lit, live: running }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
+  stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), wide: state.chosen ? 0.55 + (restIn(canvas.clientWidth / canvas.clientHeight).wide - 0.55) * state.chosen.open : 0.7, fade: state.fade, close: state.chosen ? 1 : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom, live: running }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
   glass.draw(state.scroll - state.goal)
   if (!onlyDiscs) placeGuides()
 }
@@ -815,13 +824,13 @@ function frame(/** @type {number} */ t) {
   const discs = turnDiscs(dt)
   before = t
   if (!moving && document.title !== caption) document.title = caption
-  calm = moving || discs === 'changing' || glass.dimming() ? 0 : calm + 1
+  calm = moving || discs === 'changing' ? 0 : calm + 1
   render(calm > 2)
   stage.feed(MOVING)
   // Only whole pictures say what the card can do, and not the first after a rest.
   if (lastWhole && calm <= 2 && quality.frame(t - lastWhole, t)) fit()
   lastWhole = calm <= 2 ? t : 0
-  if ((moving || !calm || stage.light() || discs !== 'still' || glass.changing()) && !document.hidden && !frozen) requestAnimationFrame(frame)
+  if ((moving || stage.light() || discs !== 'still' || glass.changing()) && !document.hidden && !frozen) requestAnimationFrame(frame)
   else {
     running = false
     before = 0
@@ -1061,6 +1070,7 @@ function say(text, ms = 4200) {
 
 const player = createPlayer(output, {
   trouble(what, about, codec = '') {
+    snake.awaits = null
     const text = () => (words[/** @type {keyof typeof words} */ (what)] ?? words.failed).replace('{format}', codec)
     say(() => (about ? `${about}: ${text()}` : text()))
   },
@@ -1071,6 +1081,10 @@ const player = createPlayer(output, {
   changed({ playing, albumId, trackId }) {
     if (now.playing === playing && now.albumId === albumId && now.trackId === trackId) return
     Object.assign(now, { playing, albumId, trackId })
+    if (playing && snake.awaits) {
+      if (albumId === snake.awaits) wakeSnake()
+      snake.awaits = null
+    }
     controls()
     wake()
     void buttons?.tell(now)
@@ -1420,7 +1434,7 @@ const menu = createMenu($('more'), /** @type {HTMLDialogElement} */ ($('menu')),
 let hushed = false
 for (const what of /** @type {const} */ (['pointerdown', 'pointerup', 'click', 'wheel'])) {
   addEventListener(what, (e) => {
-    if (what === 'pointerdown' || what === 'wheel') hushed = snake.on
+    if (what === 'pointerdown' || what === 'wheel') [hushed, snake.awaits] = [snake.on, null]
     if (!hushed) return
     e.stopPropagation()
     e.preventDefault()
@@ -1430,7 +1444,8 @@ for (const what of /** @type {const} */ (['pointerdown', 'pointerup', 'click', '
 }
 addEventListener('keydown', (e) => {
   hushed = false
-  if (!snake.on || ['1', '2', 'Shift', 'Control', 'Alt', 'AltGraph', 'Meta'].includes(e.key)) return
+  if (!(snake.on || snake.awaits) || ['1', '2', 'Shift', 'Control', 'Alt', 'AltGraph', 'Meta'].includes(e.key)) return
+  if (!snake.on) return void (snake.awaits = null)
   calmSnake()
   if (['Escape', 'Enter'].includes(e.key)) e.stopImmediatePropagation()
 })
@@ -1466,7 +1481,7 @@ addEventListener('keydown', (e) => {
   if (['Enter', 'Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key) && !e.shiftKey || tab) keyboard.used = true
   if (tab) nextTrack(e.shiftKey ? -1 : 1)
   else key.act()
-  if (!e.repeat && wakes(e.key, e.timeStamp / 1000)) wakeSnake()
+  if (!e.repeat && wakes(e.key, e.timeStamp / 1000)) callSnake()
   wake()
 })
 

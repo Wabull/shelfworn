@@ -2,15 +2,26 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createDance, createGesture, MOST, serpent } from '../src/serpent.js'
 
-test('only a quick back and forth, several times, wakes it', () => {
+test('only the first two views, twice and quickly, wake it', () => {
   const press = (/** @type {string} */ keys, every = 0.2) => {
     const gesture = createGesture()
     return [...keys].map((key, i) => gesture(key, i * every)).indexOf(true)
   }
-  assert.equal(press('121212'), 5)
-  assert.equal(press('212121'), 5)
-  for (const keys of ['12', '1212', '111111', '12312121', '121 21']) assert.equal(press(keys), -1, keys)
-  assert.equal(press('12121212', 0.8), -1, 'slowly')
+  assert.equal(press('1212'), 3)
+  assert.equal(press('2121'), 3)
+  assert.equal(press('1212', 0.79), 3, 'without hurry')
+  assert.equal(press('11212'), 4, 'a key pressed twice starts again')
+  assert.equal(press('12121212', 0.81), -1, 'slowly')
+})
+
+test('no other way of changing the view wakes it', () => {
+  for (const keys of ['12', '121', '212', '1122', '111111', '222222', '123456', '654321', '12312', '121 2', '21341', '131313', '232323', '12621', '1213 21']) {
+    const gesture = createGesture()
+    ;[...keys].forEach((key, i) => assert.ok(!gesture(key, i * 0.1), `${keys}, at the ${i + 1}`))
+  }
+  const gesture = createGesture()
+  assert.deepEqual([0, 0.2, 0.4, 2, 2.2, 2.4].map((at, i) => gesture('12'[i % 2], at)).filter(Boolean), [], 'a pause between one and the next starts again')
+  assert.deepEqual(['1', '2', '1', '2', '1', '2', '1', '2'].map((key, i) => gesture(key, 5 + i * 0.2)), [false, false, false, true, false, false, false, true], 'each time it takes four')
 })
 
 /** A drum of so many beats a minute, as the ear tells it. */

@@ -104,7 +104,7 @@ test('when nobody can tell how much is free, every window is at its best: the mo
   assert.equal(finest(laptop, 0, null), 1, 'the first two levels are the same there')
   assert.equal(finest(tv, laptop[0], null), 1)
   assert.equal(finest(needs(1302, 882, 1), 0, null), 0)
-  assert.ok(needs(7680, 4320, 1)[0] < 450, 'on the largest screen too')
+  assert.ok(needs(7680, 4320, 1)[0] < 550, 'on the largest screen too')
 })
 
 test('what the memory took away comes back with it, and what was too slow does not', () => {

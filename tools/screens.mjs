@@ -103,7 +103,7 @@ try {
     const coarser = cds.quality.level() - level
     const lowest = level === 4
     // At the same quality again, for the comparison.
-    const sharp = cds.stage.resize({ sharp: 1.25, samples: 4 })
+    const sharp = cds.stage.resize({ sharp: 1.25, samples: 8 })
     const b = read()
     let off = 0
     for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 3) off++

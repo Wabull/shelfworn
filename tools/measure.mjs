@@ -19,7 +19,7 @@ try {
     const gl = stage.renderer.getContext()
     return { card: gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL), size: [stage.size.x, stage.size.y], albums: /** @type {any} */ (window).cds.albums.length }
   })
-  console.log(`${info.card}\n${info.albums} albums, ${values.size}, drawn at ${info.size.join('x')} with 4 samples`)
+  console.log(`${info.card}\n${info.albums} albums, ${values.size}, drawn at ${info.size.join('x')} with 8 samples`)
   /** @type {Record<string, any>} */
   const states = { skewed: { view: 'skewed' }, wave: { view: 'wave' }, shelf: { view: 'shelf' }, arc: { view: 'arc' }, 'one open': { open: 1 } }
   for (const [name, s] of Object.entries(states)) {
