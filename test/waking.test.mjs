@@ -32,3 +32,14 @@ test('a card that is never soon gets whole pictures all the same', () => {
   const steps = move(createWaking(), { now: 0 }, 200, () => false)
   assert.equal(steps.at(-1), 0)
 })
+
+test('a movement that slows down is whole from there to its end, though it goes over and under', () => {
+  const [w, clock] = [createWaking(), { now: 0 }]
+  const go = (/** @type {number} */ far) => w.next((clock.now += 1000 / 60), far)
+  assert.deepEqual([1.2, 3, 8, 3].map(go), [3, 3, 3, 3], 'from rest, it starts light however slow')
+  assert.deepEqual([0.9, 1.1, 0.8, 2.5, 1.2, 0.3].map(go), [0, 0, 0, 0, 0, 0])
+  assert.equal(go(9), 3, 'pushed again')
+  go(0.2)
+  clock.now += 5000
+  assert.equal(go(1.2), 3)
+})

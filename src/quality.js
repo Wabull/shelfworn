@@ -15,8 +15,8 @@ export const LEVELS = [
   { sharp: 0.62, samples: 2 }
 ]
 /**
- * For a telephone, or a computer without a card of its own. `clear`: the plastic lets through what is
- * behind it without bending it, and the whole picture is drawn in one go instead of case by case.
+ * For a telephone, or a computer without a card of its own. `clear`: without the
+ * lines of the rings in the corners, which have half of all the triangles.
  * @type {Level[]}
  */
 export const LIGHT = [1, 0.8, 0.62, 0.5].map((sharp) => ({ sharp, samples: 2, clear: true }))

@@ -9,6 +9,8 @@ const REST = 700
 export const SOON = 7
 /** Pictures done soon before the next step. */
 const SURE = 2
+/** How much faster than what the eye can look at a movement that had slowed down has to go to be drawn light again. */
+const AGAIN = 4
 /** The most pictures at each step: a slow card is never soon, and one half awake does a whole picture just in time. */
 const MOST = [Infinity, 60, 15, 60]
 
@@ -21,11 +23,22 @@ export function createWaking() {
   let step = 3
   let last = -Infinity
   let [soon, drawn] = [0, 0]
+  /** Whether this movement got so slow that it was drawn whole. */
+  let slowed = false
   return {
-    /** The step a picture of something moving is drawn at. @param {number} now @returns {Step} */
-    next(now) {
-      if (now - last > REST) [step, soon, drawn] = [3, 0, 0]
+    /**
+     * The step a picture is drawn at. What comes to rest goes a little over and under any speed, and each change
+     * would be seen: it stays whole. @param {number} now @param {number} [far] how far things went since the last picture: under 1 the eye looks at them and does not follow them @returns {Step}
+     */
+    next(now, far = AGAIN) {
+      if (far < 1) {
+        slowed = true
+        return 0
+      }
+      if (now - last > REST) [step, soon, drawn, slowed] = [3, 0, 0, false]
       last = now
+      if (far >= AGAIN) slowed = false
+      if (slowed) return 0
       if (++drawn > MOST[step]) [step, soon, drawn] = [step === 2 ? 1 : 0, 0, 1]
       return step
     },
