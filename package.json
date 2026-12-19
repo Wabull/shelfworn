@@ -5,6 +5,7 @@
   "description": "A physical media launcher",
   "license": "GPL-3.0-or-later",
   "type": "module",
+  "main": "desktop/main.mjs",
   "scripts": {
     "start": "node server/index.mjs --open",
     "serve": "node server/index.mjs",
@@ -13,7 +14,9 @@
     "typecheck": "tsc -p .",
     "lint": "eslint .",
     "test": "node --test",
-    "check": "npm run typecheck && npm run lint && npm test"
+    "check": "npm run typecheck && npm run lint && npm test",
+    "app": "electron .",
+    "installer": "electron-builder --win --publish never"
   },
   "dependencies": {
     "sharp": "^0.35.6",
@@ -22,9 +25,13 @@
   "devDependencies": {
     "@types/node": "^24.0.0",
     "@types/three": "^0.182.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "eslint": "^9.0.0",
     "globals": "^16.0.0",
     "puppeteer-core": "^24.0.0",
     "typescript": "^5.9.0"
-  }
+  },
+  "author": "Shelfworn",
+  "homepage": "https://shelfworn.dev"
 }

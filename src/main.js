@@ -6,7 +6,7 @@ import { groups, orderFor, ORDERS } from './order.js'
 import { fill, forVersion, libraryNow, openMusic } from './library.js'
 import { headset } from './players/headset.js'
 import { createPlayer } from './players/player.js'
-import { createQuality, finest, LEVELS, LIGHT, needs } from './quality.js'
+import { createQuality, finest, isModest, LEVELS, LIGHT, needs } from './quality.js'
 import { createRows } from './rows.js'
 import { createDance, createGesture, MOST, serpent } from './serpent.js'
 import { pull } from './spring.js'
@@ -47,10 +47,6 @@ if (!albums.length) {
 for (const album of albums) Object.assign(album, { title: album.title || words.loose, artist: album.artist || words.unknown_artist })
 /** The pixels of a print in a row, and of one close up. Away from the PC they come over a telephone's connection, to a small screen. */
 const [LIST_PRINT, CLOSE_PRINT] = away ? [512, 1024] : [768, 1400]
-const light = away || query.has('light')
-const levels = light ? LIGHT : LEVELS
-/** For the tools: `?sharp=1.25` draws always the same. */
-const fixed = query.has('sharp') ? { ...levels[0], sharp: Number(query.get('sharp')) } : null
 /** What is remembered from one day to the next: the volume and the language. @param {string} key @param {string} [value] */
 function remember(key, value) {
   try {
@@ -65,9 +61,9 @@ const KEEP = 72 // skins kept on the graphics card; the ones not seen for longes
 const rows = createRows(albums, orderFor(remember('order')))
 /** Pictures since anything but a steady disc moved. */
 let calm = 0
-const quality = createQuality(levels.length, away ? 2 : 0) // a telephone starts low, and goes up when it can
 const stage = await createStage(canvas, {
-  light,
+  // `?light` and `?full` say it whatever the card is.
+  light: (card) => away || query.has('light') || (!query.has('full') && isModest(card)),
   taken() {
     quality.worse(performance.now())
   },
@@ -76,6 +72,11 @@ const stage = await createStage(canvas, {
     wake()
   }
 })
+const { light } = stage
+const levels = light ? LIGHT : LEVELS
+/** For the tools: `?sharp=1.25` draws always the same. */
+const fixed = query.has('sharp') ? { ...levels[0], sharp: Number(query.get('sharp')) } : null
+const quality = createQuality(levels.length, light ? 2 : 0) // light drawing starts low, and goes up when it can
 const glass = createGlass(stage.renderer, () => again(), { clear: light, look: query.get('glass') ?? undefined })
 /** Makes the picture's buffers for the window and the quality of now, or for less when the card has no room. */
 function fit() {

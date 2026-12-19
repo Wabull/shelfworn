@@ -1,0 +1,41 @@
+appId: dev.shelfworn.app
+productName: Shelfworn
+copyright: GPL-3.0-or-later
+directories: { output: dist, buildResources: desktop }
+# The page and the server as they are. What only the telephone's page or the tools need stays out.
+files:
+  - desktop/main.mjs
+  - server/**
+  - src/**
+  - public/**
+  - LICENSE
+  - '!node_modules/{sharp,@img,detect-libc,semver}/**'
+  - '!node_modules/three/{src,README.md}/**'
+  - '!node_modules/three/build/!(three.module.js|three.core.js)'
+  - '!**/*.d.ts'
+  # The builder leaves out every folder called "examples", and the page draws with these two.
+  - { from: node_modules/three/examples/jsm, to: node_modules/three/examples/jsm, filter: [loaders/GLTFLoader.js, utils/BufferGeometryUtils.js] }
+asar: true
+electronLanguages: [en-US, es, es-419]
+# Nobody can use the program to run something else, nor change what is in it.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  icon: desktop/icon.ico
+nsis:
+  artifactName: Shelfworn-Setup-${version}.exe
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: Shelfworn
+  deleteAppDataOnUninstall: false
+  include: desktop/installer.nsh
+  installerLanguages: [en_US, es_ES]
+publish: null

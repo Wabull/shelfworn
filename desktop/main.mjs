@@ -1,0 +1,84 @@
+// Shelfworn as a program of its own: the server, for this PC only, and a window that shows its page.
+// The page is like any web page: it has no Node, runs in its sandbox, and can go nowhere else.
+import { app, BrowserWindow, dialog, Menu, screen, session } from 'electron'
+import { join } from 'node:path'
+import { createApp } from '../server/app.mjs'
+import { dataFolder, openLibrary } from '../server/library/library.mjs'
+
+/** The first free one of these, always the same on most PCs: the page remembers the volume and the language by its address. */
+const PORTS = [...Array.from({ length: 10 }, (_, i) => 47810 + i), 0]
+const DATA = dataFolder()
+/** For the tools: nothing is heard, and the window is beyond every screen. One that is not shown at all draws once a second. */
+const HIDDEN = Boolean(process.env.SHELFWORN_HIDDEN)
+
+app.setAppUserModelId('dev.shelfworn.app')
+app.setPath('userData', join(DATA, 'window'))
+// On a laptop with two cards pages are drawn by the slow one unless they ask.
+app.commandLine.appendSwitch('force_high_performance_gpu')
+if (HIDDEN) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+Menu.setApplicationMenu(null)
+
+/** @type {BrowserWindow | undefined} */
+let window
+
+/** @param {import('node:http').Server} server @returns {Promise<string>} its address */
+async function listen(server) {
+  for (const port of PORTS) {
+    const open = await new Promise((resolve) => {
+      server.once('error', () => resolve(false))
+      server.listen(port, '127.0.0.1', () => resolve(true))
+    })
+    server.removeAllListeners('error')
+    if (open) return `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`
+  }
+  throw new Error('No port is free')
+}
+
+/** Windows' own window to choose a folder. @param {string} title */
+async function choose(title) {
+  const { canceled, filePaths } = await dialog.showOpenDialog(/** @type {BrowserWindow} */ (window), { title, properties: ['openDirectory'] })
+  return canceled ? null : filePaths[0]
+}
+
+async function start() {
+  // Somebody who had B-Side already said where the music is.
+  const library = await openLibrary({ data: DATA, before: join(process.env.LOCALAPPDATA || '', 'B-Side', 'cache', 'library.json') })
+  const address = await listen(createApp(library, { library, choose }))
+  void library.refresh().catch(console.error)
+
+  const pages = session.defaultSession
+  pages.setPermissionRequestHandler((_, what, answer) => answer(what === 'fullscreen'))
+  pages.setPermissionCheckHandler((_, what) => what === 'fullscreen')
+  pages.webRequest.onBeforeRequest(({ url }, answer) => answer({ cancel: !(url.startsWith(`${address}/`) || /^(blob|data|devtools):/.test(url)) }))
+
+  const { width, height } = screen.getPrimaryDisplay().workAreaSize
+  window = new BrowserWindow({
+    width: Math.round(Math.min(width * 0.9, 1600)), height: Math.round(Math.min(height * 0.9, 1000)), minWidth: 480, minHeight: 360,
+    title: 'Shelfworn', backgroundColor: '#000000', show: false, autoHideMenuBar: true, ...(HIDDEN ? { x: -30000, y: -30000, skipTaskbar: true, focusable: false } : {}),
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, spellcheck: false, autoplayPolicy: 'no-user-gesture-required' }
+  })
+  if (HIDDEN) {
+    window.webContents.setAudioMuted(true)
+    window.showInactive()
+  }
+  else window.once('ready-to-show', () => window?.show())
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.webContents.on('will-navigate', (event, url) => new URL(url).origin !== address && event.preventDefault())
+  window.webContents.on('will-attach-webview', (event) => event.preventDefault())
+  let fell = 0
+  window.webContents.on('render-process-gone', () => ++fell < 3 && window?.reload())
+  await window.loadURL(address)
+}
+
+if (!app.requestSingleInstanceLock()) app.quit()
+else {
+  app.on('second-instance', () => {
+    if (window?.isMinimized()) window.restore()
+    window?.focus()
+  })
+  app.on('window-all-closed', () => app.quit())
+  app.whenReady().then(start).catch((/** @type {Error} */ error) => {
+    dialog.showErrorBox('Shelfworn', `${error.message}\n\n${DATA}`)
+    app.exit(1)
+  })
+}

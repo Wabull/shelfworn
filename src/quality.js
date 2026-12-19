@@ -20,6 +20,15 @@ export const LEVELS = [
  */
 export const LIGHT = [1, 0.8, 0.62, 0.5].map((sharp) => ({ sharp, samples: 2, clear: true }))
 
+/**
+ * Whether what draws is the processor's own graphics, or the processor itself, and not a card: they
+ * need the light drawing. @param {string} name as the browser tells it
+ */
+export const isModest = (name) =>
+  (/Intel/i.test(name) && !/Arc.*\b[AB]\d{3}/i.test(name)) ||
+  /Radeon.*Graphics|Radeon(\(TM\))? \d{3}M\b/i.test(name) ||
+  /Adreno|Basic Render|SwiftShader|llvmpipe/i.test(name)
+
 /** Megabytes of the card left for the others, and for the covers still to come. */
 const SPARE = 500
 /** What is taken without asking when nobody can tell how much is free: as a 1080p window at its best. */

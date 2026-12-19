@@ -1,4 +1,5 @@
 node_modules/
+dist/
 # Screenshots and measurements show the owner's covers: they stay on this PC.
 shots/
 *.log

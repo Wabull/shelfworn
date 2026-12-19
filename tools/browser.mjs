@@ -55,7 +55,7 @@ export async function openPage({ width, height, gpu, query = '', ask = silentDj,
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
   }
   try {
-    await page.goto(`${outside ? `https://${outside}` : `http://127.0.0.1:${port}`}/?${query}`)
+    await page.goto(`${outside ? `https://${outside}` : `http://127.0.0.1:${port}`}/?${outside || /\blight\b|\bauto\b/.test(query) ? '' : 'full&'}${query}`)
     if (first) return { page, close, port, way, pid: Number(browser.process()?.pid) }
     await Promise.race([broken, page.waitForFunction(() => /** @type {any} */ (window).cds, { timeout: 60000 })])
     await page.evaluate(() => /** @type {any} */ (window).cds.freeze(true))
