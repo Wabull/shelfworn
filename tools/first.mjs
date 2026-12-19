@@ -145,7 +145,7 @@ try {
 }
 
 // A disk so slow that reading takes a while: what is ready can be seen, and the rest joins it.
-for (let i = 1; i <= 80; i++) await put(`../Slow/Somebody ${i}/Record ${i}/1.flac`, flacFile({ title: 'One' }))
+for (let i = 1; i <= 160; i++) await put(`../Slow/Somebody ${i}/Record ${i}/1.flac`, flacFile({ title: 'One' }))
 const slow = await openLibrary({ data: join(dir, 'slow data'), find: async () => [], read: async (path) => (await new Promise((resolve) => setTimeout(resolve, 900)), readTags(path)) })
 await slow.setFolders([join(dir, 'Slow')])
 while (!slow.albums.length) await new Promise((resolve) => setTimeout(resolve, 50))

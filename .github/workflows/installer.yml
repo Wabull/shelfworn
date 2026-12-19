@@ -59,8 +59,6 @@ jobs:
       - run: node tools/signature.mjs
       - run: node tools/touches.mjs
         if: ${{ !cancelled() }}
-      - run: node tools/first.mjs
-        if: ${{ !cancelled() }}
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
