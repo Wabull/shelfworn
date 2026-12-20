@@ -18,7 +18,7 @@ const make = (tag, more = {}, ...inside) => {
 }
 /** What the page is for, as a button: a link once there is where to go, and until then the same one saying so. @param {string | null} to @param {string} text @param {string} soon */
 const main = (to, text, soon) => (to ? make('a', { href: to, class: 'main' }, text) : make('p', { class: 'main soon' }, make('span', {}, text), ' ', make('b', {}, soon)))
-const link = (/** @type {string} */ to, /** @type {string} */ text) => make('a', { href: to, class: 'act' }, text)
+const link = (/** @type {string} */ to, /** @type {string} */ text) => make('a', { href: to, class: 'act', target: '_blank', rel: 'noopener' }, text)
 
 /** A goal's drawing moves when it comes into sight, and then rests. */
 const inSight = 'IntersectionObserver' in globalThis ? new IntersectionObserver((all) => all.forEach((e) => e.target.classList.toggle('seen', e.isIntersecting)), { threshold: 0.6 }) : null
@@ -44,7 +44,9 @@ export function write(language, support, artists) {
   const give = main(support.sponsors, says.donate, says.soon)
   if (support.sponsors) for (const [k, v] of [['target', '_blank'], ['rel', 'noopener']]) give.setAttribute(k, v) // what plays goes on
   $('giving').replaceChildren(give, make('p', {}, support.sponsors ? says.hands : says.not_open))
-  $('get').replaceChildren(main(support.links.windows, says.get_windows, says.soon))
+  const got = main(support.links.windows, says.get_windows, says.soon)
+  if (support.links.windows) for (const [k, v] of [['target', '_blank'], ['rel', 'noopener']]) got.setAttribute(k, v) // what plays goes on
+  $('get').replaceChildren(...(support.links.windows ? [got, make('p', {}, says.unsigned_note)] : [got]))
   const ways = /** @type {const} */ ([['android', says.on_the_way, says.get], ['source', says.closed, says.read]])
   $('ways').replaceChildren(...ways.map(([id, not, act]) => {
     const to = support.links[id]

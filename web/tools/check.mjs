@@ -256,18 +256,34 @@ const VISITS = {
     const { today, next, further } = support.goals
     assert.equal(await v.page.$$eval('#support-words li', (all) => all.length), [...today, ...next, ...further].length)
     assert.deepEqual(await v.page.$$eval('#support-words a', (all) => all.map((a) => /** @type {HTMLAnchorElement} */ (a).href)), [support.sponsors])
-    return 'takes a case out, puts it back, and Support opens with the goals of support.json, no amounts, and one link'
+    await v.page.keyboard.press('?')
+    await v.page.waitForSelector('#help[open]')
+    assert.equal(await v.page.$$eval('#keys section', (all) => all.length), 5, 'the keys screen is in five groups')
+    await v.page.keyboard.press('?')
+    await v.page.waitForSelector('#help:not([open])')
+    return 'takes a case out, puts it back, opens Support with support.json and no amounts, and shows the grouped keys'
   }],
   'an address with #download, and the way back': [{ screen: 'phone', hash: '#download', reduced: true }, async (v) => {
     await enter(v)
     await v.page.waitForSelector('#download-words:not([inert])', { timeout: 8000 })
-    assert.equal(await v.page.$$eval('#ways a, #get a', (all) => all.length), 0, 'a button for what does not exist')
-    assert.match(await v.page.$eval('#get', (e) => /** @type {HTMLElement} */ (e).innerText), /Coming soon/)
+    assert.deepEqual(await v.page.$$eval('#get a.main', (all) => all.map((a) => /** @type {HTMLAnchorElement} */ (a).href)), [support.links.windows])
+    assert.deepEqual(await v.page.$$eval('#ways a', (all) => all.map((a) => /** @type {HTMLAnchorElement} */ (a).href)), [support.links.source])
+    const en = await v.page.$eval('#download-words', (e) => /** @type {HTMLElement} */ (e).innerText)
+    assert.doesNotMatch(en, /empty|Coming soon/i)
+    assert.match(en, /Windows 10 or 11, 64-bit/i)
+    assert.match(en, /not signed[\s\S]*More info[\s\S]*Run anyway/i)
+    assert.match(en, /Android[\s\S]*Further on, with no date/i)
+    await v.page.click('#other')
+    const es = await v.page.$eval('#download-words', (e) => /** @type {HTMLElement} */ (e).innerText)
+    assert.doesNotMatch(es, /vacía|Pronto/i)
+    assert.match(es, /Windows 10 u 11, de 64 bits/i)
+    assert.match(es, /no tiene firma[\s\S]*Más información[\s\S]*Ejecutar de todas formas/i)
+    assert.match(es, /Android[\s\S]*Más adelante, sin fecha/i)
     await cds(v, 'state.chosen?.open > 0.9')
     await v.page.goBack()
     await cds(v, '!state.chosen')
     assert.equal(await v.page.$eval('[aria-current]', (e) => /** @type {HTMLElement} */ (e).dataset.tab), 'collection')
-    return 'opens on its case, and the telephone’s back button puts it away'
+    return 'opens on its case with Windows installer and source links in both languages, and the telephone’s back button puts it away'
   }],
   'a desk, with a disc playing': [{ screen: 'desk' }, async (v) => {
     await v.page.evaluate(() => {
@@ -344,7 +360,7 @@ const VISITS = {
     assert.deepEqual(await of(() => touchscreen.touchEnd()), [[8], 1], 'let go on another disc')
     assert.deepEqual(await of(() => touchscreen.tap(196, 380), 1500), [[12], 1], 'a disc taken out')
     assert.deepEqual(await of(() => touchscreen.tap(196, 390), 1500), [[15], 1], 'its case opened')
-    assert.deepEqual(await of(() => v.page.tap('#back'), 1800), [[6], 1], 'a button')
+    assert.deepEqual(await of(() => v.page.tap('#back'), 1800), [[12], 1], 'put back')
     await v.page.tap('#more')
     await v.page.waitForSelector('#menu[open]')
     assert.ok(await v.page.$$eval('#menu [hidden]', (all) => all.length > 0 && all.every((e) => !e.getClientRects().length)), 'the menu shows what there is not')

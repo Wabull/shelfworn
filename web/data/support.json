@@ -5,5 +5,9 @@
     "next": ["looks", "cassettes", "vinyl"],
     "further": ["video", "books", "comics", "games", "android"]
   },
-  "links": { "windows": null, "android": null, "source": null }
+  "links": {
+    "windows": "https://github.com/icacerescai/shelfworn/releases/latest/download/Shelfworn-Setup.exe",
+    "android": null,
+    "source": "https://github.com/icacerescai/shelfworn"
+  }
 }

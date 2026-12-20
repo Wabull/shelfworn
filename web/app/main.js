@@ -4,9 +4,9 @@ import { framing } from './engine/framing.js'
 import { phone } from './engine/phone.js'
 import { findLevel } from './engine/quality.js'
 import { without } from './engine/stage.js'
+import { didTouch, handTouches } from './engine/touches.js'
 import { languageFor } from './engine/words.js'
 import { enterBy, pileOf, rehearse } from './entrance.js'
-import { createFeedback, createSteps, playIn } from '../../src/feedback.js'
 import { frameFor, isPage, PAGES } from './frame.js'
 import { createPages, write } from './pages.js'
 import { showPlain } from './plain.js'
@@ -62,14 +62,6 @@ function nameCases(cds) {
   }
 }
 
-/** What the hand is doing: what is held, or repeats by itself, is not told again and again. */
-const hand = { down: false, repeats: false }
-for (const [what, down] of /** @type {const} */ ([['pointerdown', true], ['pointerup', false], ['pointercancel', false]])) addEventListener(what, (e) => {
-  if (e.isPrimary) Object.assign(hand, { down, repeats: false })
-}, true)
-addEventListener('keydown', (e) => (hand.repeats = e.repeat), true)
-addEventListener('keyup', () => (hand.repeats = false), true)
-
 // --- The app, loaded in the dark --------------------------------------------------------------------
 
 /** What the recordings are decoded for, and sounded at. */
@@ -86,24 +78,19 @@ const app = (async () => {
   frameFor(cds)
   const pages = createPages(cds)
   nameCases(cds)
-  /** Nothing until somebody has come in: no browser lets it. @type {ReturnType<typeof createFeedback>} */
-  let did = () => {}
   addEventListener('pointerup', () => cds.wake()) // let go where it already was, the picture has nothing new to draw
-  const steps = createSteps()
-  const was = { id: null, opening: false }
+  /** @type {string | null} */
+  let chosen = null
   framing.before = () => {
-    const c = cds.state.chosen
-    const now = { id: c?.album.id ?? null, opening: Boolean(c?.opening) }
-    if (now.id !== was.id) {
-      if (now.id && !hand.repeats) did('take')
+    const id = cds.state.chosen?.album.id ?? null
+    if (id !== chosen) {
+      chosen = id
       queueMicrotask(() => {
         pages.follow()
         nameCases(cds)
       })
-    } else if (now.opening !== was.opening) did(now.opening ? 'open' : 'close')
+    }
     queueMicrotask(pages.settle)
-    if (steps(cds.state.goal, hand.down || hand.repeats) && !now.id) did('next')
-    Object.assign(was, now)
   }
   const at = Math.max(0, cds.rows.placeOf('take-one-out'))
   cds.still({ view: 'pile', since: 60, goal: at, scroll: at })
@@ -114,17 +101,9 @@ const app = (async () => {
     await findLevel(cds)
     cds.still({ view: 'pile', since: 60 })
   }
-  addEventListener('click', (e) => e.target instanceof Element && e.target.closest('button, a.main') && !hand.repeats && did('button'), true)
+  addEventListener('click', (e) => e.target instanceof Element && e.target.closest('a.main') && didTouch('button'))
   const files = /** @type {Record<string, { data: Float32Array<ArrayBuffer>, start: number, gain: number }>} */ (await sounds)
-  return {
-    cds, pages, sounds: files,
-    hear: (/** @type {AudioContext} */ context) => {
-      const play = playIn(context, /** @type {any} */ (files), cds.now, cds.sound)
-      const feel = createFeedback({ play, vibrate: phone && navigator.vibrate ? (ms) => navigator.vibrate(ms) : null, still: () => still.matches })
-      return (did = (name) => void (kept('touches') !== 'off' && feel(name))) // the menu turns them off
-    }
-    }
-  }
+  return { cds, pages, sounds: files }
 })()
 app.then(() => (still.matches ? undefined : rehearse($('signature'), createIntro))).then(() => $('enter').classList.add('ready'), (error) => {
   console.warn(error)
@@ -172,7 +151,7 @@ $('enter').addEventListener('click', async () => {
   void context.resume() // the tap is what lets it
   $('enter').classList.add('gone')
   $('enter').setAttribute('tabindex', '-1')
-  const { cds, pages, sounds, hear } = await app
+  const { cds, pages, sounds } = await app
   // The signature has the same box, so the door's is gone before it begins.
   await Promise.allSettled([...document.querySelectorAll('#enter .box')].flatMap((box) => box.getAnimations()).filter((a) => a instanceof CSSTransition).map((a) => a.finished))
   const host = document.createElement('div')
@@ -182,8 +161,8 @@ $('enter').addEventListener('click', async () => {
   for (const id of ['enter', 'signature', 'pieces']) $(id).remove()
   $('stage').focus({ preventScroll: true })
   // With no pieces to see falling, the door still makes the sound it promised.
-  const did = hear(context)
-  if (still.matches) did('take')
+  await handTouches({ context, files: sounds })
+  if (still.matches) didTouch('take')
   cds.hud.come(NEW)
   const asked = location.hash.slice(1)
   history.replaceState(null, '', location.pathname + location.search)
@@ -195,6 +174,7 @@ $('views').addEventListener('click', (e) => {
   if (!view || !still.matches) return
   e.stopImmediatePropagation()
   void app.then(({ cds }) => {
+    if (view !== cds.state.view) didTouch('view')
     cds.still({ view, since: 60 })
     cds.freeze(false)
     $('stage').animate({ opacity: [0, 1] }, 240)

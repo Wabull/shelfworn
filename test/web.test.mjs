@@ -96,6 +96,21 @@ test('no link but to an address', () => {
   for (const to of [support.sponsors, ...Object.values(support.links)]) assert.ok(to === null || to.startsWith('https://'), to)
 })
 
+test('download offers the Windows installer, the source link, the unsigned notice, and Android without a date', async () => {
+  assert.equal(support.links.windows, 'https://github.com/icacerescai/shelfworn/releases/latest/download/Shelfworn-Setup.exe')
+  assert.equal(support.links.source, 'https://github.com/icacerescai/shelfworn')
+  assert.equal(support.links.android, null)
+  for (const [language, says] of Object.entries(SAYS)) {
+    assert.doesNotMatch(`${says.download_title} ${says.download_why}`, /empty|vacía/i, language)
+    assert.match(says.download_why, /Windows 10.*11.*64/i, language)
+    assert.match(says.unsigned_note, /signed|firma/i, language)
+    assert.match(says.on_the_way, /no date|sin fecha/i, language)
+  }
+  const html = await read('index.html')
+  assert.ok(html.includes('<div id="keys"></div>'), 'keys dialog holds grouped sections')
+  assert.doesNotMatch(html, /tray is still empty/i)
+})
+
 test('the headers written down for the home server are the ones the checks run with', async () => {
   const readme = (await read('README.md')).toLowerCase()
   for (const [name, value] of Object.entries(HEADERS)) assert.ok(readme.includes(name) && readme.includes(value.toLowerCase()), name)

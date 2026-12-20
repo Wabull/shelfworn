@@ -60,6 +60,7 @@ body:not(.outside, .arriving):is(.quiet, .coming) #more { opacity: 1; pointer-ev
 /* The page has its own button for the language, and a telephone has no keys. */
 #menu .ends .choice { display: none; }
 @media (pointer: coarse) { #menu section.ends { display: none; } }
+body:has(#help[open]) :is(#tabs, .page) { opacity: 0; }
 /* The graphics card was taken away: nothing, and not the white a browser leaves. */
 .dark #stage { visibility: hidden; }
 
