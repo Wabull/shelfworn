@@ -5,17 +5,19 @@
 //   node tools/gate.mjs size --discs 2000 [--card fast|integrated]
 //   node tools/gate.mjs stay [--rounds 60] [--card fast|integrated]
 //
-// --program another than dist/win-unpacked/Shelfworn.exe; --keep the folder of the made-up music (stages/gate).
+// --program another than dist/win-unpacked/Shelfworn.exe; --keep the folder of the made-up music (stages/gate);
+// --hz 60 as on a screen of 60 pictures a second, whatever this PC's is (views and rest).
 import { execFile, execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { parseArgs, promisify } from 'node:util'
 import { openProgram } from './app.mjs'
+import { atPaceOf } from './browser.mjs'
 import { waitForCard } from './card.mjs'
 import { manyDiscs } from './many.mjs'
 
-const { values, positionals: [part] } = parseArgs({ allowPositionals: true, options: { card: { type: 'string', default: 'integrated' }, discs: { type: 'string', default: '55' }, rounds: { type: 'string', default: '60' }, program: { type: 'string' }, keep: { type: 'string', default: 'stages/gate' } } })
+const { values, positionals: [part] } = parseArgs({ allowPositionals: true, options: { card: { type: 'string', default: 'integrated' }, discs: { type: 'string', default: '55' }, rounds: { type: 'string', default: '60' }, program: { type: 'string' }, hz: { type: 'string' }, keep: { type: 'string', default: 'stages/gate' } } })
 const fast = values.card === 'fast'
 const SCREEN = fast ? { width: 1280, height: 720, deviceScaleFactor: 3 } : { width: 1536, height: 864, deviceScaleFactor: 1.25 }
 
@@ -114,6 +116,14 @@ async function known(n) {
   await it.close()
 }
 
+/** Puts the page on the screen that is asked for. @param {import('puppeteer-core').Page} page */
+async function onScreen(page) {
+  await page.setViewport(SCREEN)
+  if (!values.hz) return
+  await page.evaluateOnNewDocument(atPaceOf, Number(values.hz))
+  await page.reload()
+}
+
 /** Pictures of a scene. @param {import('puppeteer-core').Page} page @param {string} scene */
 const pictures = (page, scene) => page.evaluate(async (scene) => {
   const { cds } = /** @type {any} */ (window)
@@ -185,7 +195,7 @@ const PARTS = {
     await known(Number(values.discs))
     const it = await open(Number(values.discs))
     try {
-      await it.page.setViewport(SCREEN)
+      await onScreen(it.page)
       await it.until('ready')
       await it.play()
       await it.page.waitForFunction(() => /** @type {any} */ (window).cds.now.playing, { timeout: 20000 })
@@ -214,7 +224,7 @@ const PARTS = {
       return u
     }
     try {
-      await it.page.setViewport(SCREEN)
+      await onScreen(it.page)
       await it.until('ready')
       await wait(6000)
       tellMemory(await look('nothing moves', LIMITS.still), 'just opened')
@@ -248,7 +258,7 @@ const PARTS = {
     it = await open(n)
     try {
       const again = await it.until('shown')
-      await it.page.setViewport(SCREEN)
+      await onScreen(it.page)
       await it.until('ready')
       await wait(4000)
       const albums = await it.page.evaluate(() => /** @type {any} */ (window).cds.albums.length)
@@ -298,7 +308,7 @@ const PARTS = {
     /** @type {Awaited<ReturnType<typeof uses>>[]} */
     const seen = []
     try {
-      await it.page.setViewport(SCREEN)
+      await onScreen(it.page)
       await it.until('ready')
       const rounds = Number(values.rounds)
       for (let k = 0; k <= rounds; k++) {
@@ -340,7 +350,7 @@ const PARTS = {
 }
 
 if (!PARTS[part]) throw new Error(`Which part? ${Object.keys(PARTS).join(', ')}`)
-console.log(`== ${part}, ${fast ? 'the fast card at 4K' : 'the processor’s graphics at 1080p'}`)
+console.log(`== ${part}, ${fast ? 'the fast card at 4K' : 'the processor’s graphics at 1080p'}${values.hz ? `, ${values.hz} a second` : ''}`)
 await PARTS[part]()
 console.log(bad.length ? `NOT YET: ${bad.length}` : 'it can go')
 process.exit(bad.length ? 1 : 0)
