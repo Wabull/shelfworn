@@ -19,6 +19,8 @@ import { createWaking, SOON } from './waking.js'
 /** Where the disc lies in the model, in centimetres (blender/case.py). */
 const DISC = new Vector2(0.73, 0)
 const DISC_RADIUS = 5.65
+/** The radius of the ring that tells how far the track is. */
+const RING = 5.745
 /** Cases less tall than this, in picture heights, are drawn the cheap way. */
 const SMALL = 0.2
 /** Copies of the picture that wake the card: about as much work as half a light picture. */
@@ -289,7 +291,7 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
   gaugePlate.setAttribute('normal', new Float32BufferAttribute(Array.from({ length: 6 }, () => [0, 0, 1]).flat(), 3))
   gaugePlate.setAttribute('uv', new Float32BufferAttribute(new Array(12).fill(0), 2))
   const gaugePrint = group(
-    [[gaugePlate, new ShaderMaterial({ vertexShader: SOLID.vertexShader, fragmentShader: SOLID.gauge, uniforms: { ...shared, uGauge, uRoll }, blending: NormalBlending, transparent: true, depthWrite: false, depthTest: false })]],
+    [[gaugePlate, new ShaderMaterial({ vertexShader: SOLID.vertexShader, fragmentShader: SOLID.gauge, uniforms: { ...shared, uGauge, uRoll, uRing: { value: RING } }, blending: NormalBlending, transparent: true, depthWrite: false, depthTest: false })]],
     caseMatrix
   )
 
@@ -767,12 +769,25 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     return best
   }
 
-  /** Whether a point of the page is on a case's disc. @param {Placed} c @param {number} x @param {number} y */
-  function onDisc(c, x, y) {
+  /** A point of the page on the plane of a case's disc, from its centre. @param {Placed} c @param {number} x @param {number} y */
+  function fromDisc(c, x, y) {
     setMatrices(c)
     aim(x, y, caseMatrix)
     hit.copy(ray.origin).addScaledVector(ray.direction, (0.16 - ray.origin.z) / ray.direction.z)
-    return Math.hypot(hit.x - DISC.x, hit.y - DISC.y) < DISC_RADIUS
+    return { x: hit.x - DISC.x, y: hit.y - DISC.y }
+  }
+  /** Whether a point of the page is on a case's disc. @param {Placed} c @param {number} x @param {number} y */
+  function onDisc(c, x, y) {
+    const at = fromDisc(c, x, y)
+    return Math.hypot(at.x, at.y) < DISC_RADIUS
+  }
+  /** Where a point of the page is round a case's disc: `turn`, from the top and to the right, 0 to 1; `near`: whether it is by the ring that tells how far the track is. Null from behind. @param {Placed} c @param {number} x @param {number} y */
+  function roundDisc(c, x, y) {
+    const at = fromDisc(c, x, y)
+    if (ray.direction.z >= 0) return null
+    const far = Math.hypot(at.x, at.y)
+    const up = c.tall ? (Math.PI / 2) * c.open : 0
+    return { turn: (((Math.atan2(at.x, at.y) - up) / (2 * Math.PI)) % 1 + 1) % 1, near: far > RING - 0.6 && far < RING + 0.6 }
   }
 
   /** The point of the track list under a point of the page, or null: off it, behind the tray or seen from outside. @param {Placed} c @param {number} x @param {number} y */
@@ -861,5 +876,5 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     return [Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1)]
   }
 
-  return { modest: light, card: name, draw, compile, warm, send, feed, reshape, extent, planeOf, lookedAt, inPicture, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn, /** Whether the last picture was light: one more has to come. */ light: () => lightness > 0 }
+  return { modest: light, card: name, draw, compile, warm, send, feed, reshape, extent, planeOf, lookedAt, inPicture, pick, onDisc, roundDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn, /** Whether the last picture was light: one more has to come. */ light: () => lightness > 0 }
 }

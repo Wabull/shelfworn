@@ -161,8 +161,12 @@ test('when coarser is no faster it does not go finer than it was', () => {
 
 test('a PC with no card of its own is not taken in by its first pictures: the finer level waits, and comes', () => {
   const [q, clock] = [createQuality(LIGHT.length, 3, true), start()]
-  play(q, 7, () => 16.7, clock)
+  play(q, 2, () => 16.7, clock)
   assert.equal(q.level(), 3)
+  play(q, 2, () => 16.7, clock)
+  assert.equal(q.level(), 2, 'the lowest level is seen: not for long')
+  play(q, 5, () => 16.7, clock)
+  assert.equal(q.level(), 2, 'and the next waits, with more covers by then')
   play(q, 60, () => 16.7, clock)
   assert.equal(q.level(), 0)
 })

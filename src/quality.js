@@ -60,6 +60,8 @@ const LOOK = 20 // frames looked at before deciding
 const MISSES = 6 // pictures too late for the screen, of the last sixty: more are felt
 const PATIENCE = 8000 // milliseconds of good frames before trying a finer level
 const MOST_PATIENCE = 240000
+/** And before the first finer one, from a level low enough to be seen: if the card cannot, it comes back and the next waits as long as any. */
+const FIRST = 2500
 /** Milliseconds a picture can take and still move evenly: to be finer, a screen of 144 a second does not have to be filled. */
 const EVEN = 1000 / 60
 
@@ -67,7 +69,7 @@ const middle = (/** @type {number[]} */ list) => [...list].sort((a, b) => a - b)
 
 /**
  * @param {number} [levels] @param {number} [first] the one to start at
- * @param {boolean} [wary] the first pictures, with few covers yet, are easier than what comes: the first finer level waits as long as any other
+ * @param {boolean} [wary] the first pictures, with few covers yet, are easier than what comes: the first finer level waits a little, and the next as long as any
  */
 export function createQuality(levels = LEVELS.length, first = 0, wary = false) {
   let level = first
@@ -139,7 +141,7 @@ export function createQuality(levels = LEVELS.length, first = 0, wary = false) {
         down = [] // it keeps up here
       }
       if (rose === changed && now - changed > 60000) patience = PATIENCE // the finer level held
-      return recent.length > LOOK * 2 && now - changed > patience && level > Math.max(most, highest) && missed === 0 && usual < Math.max(pace, EVEN) * 1.15 && move(level - 1, now)
+      return recent.length > LOOK * 2 && now - changed > (wary && rose === -Infinity ? FIRST : patience) && level > Math.max(most, highest) && missed === 0 && usual < Math.max(pace, EVEN) * 1.15 && move(level - 1, now)
     },
     /** The card could not do it: too little memory, or it was taken away. @param {number} now */
     worse: (now) => move(level + 1, now),

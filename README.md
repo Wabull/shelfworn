@@ -29,7 +29,7 @@ The controls come when you move the mouse, click on the background or press a ke
 | Open and close the lid | click on the case or the lid | `Enter` |
 | Choose a track | click on its name, inside the lid | `Tab` and `Enter`, with the lid open |
 | Play or pause | click on the disc, with the lid open | `Space` |
-| Move inside the track | the menu’s bar | 5 s at a time: `←` `→`, with the lid open |
+| Move inside the track | drag the ring round the disc, with the lid open, or the menu’s bar | 5 s at a time: `←` `→`, with the lid open |
 | Next or previous track | menu | `,` and `.`, or the media keys |
 | Volume, mute | menu, or the wheel with the lid open | `↑` `↓`, `M` |
 | Zoom in, normal size | menu, `Ctrl` and the wheel, or pinch | `+` `-`, `0` or `Esc` |

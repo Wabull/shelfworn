@@ -301,8 +301,8 @@ let placed = []
 /** The place on the shelf of each one in `placed`. @type {number[]} */
 let slots = []
 const now = { playing: false, albumId: /** @type {string | null} */ (null), trackId: /** @type {string | null} */ (null) }
-/** `moves`: it carries the picture, and not what is in it, until it lets go. */
-const hand = { down: false, moves: false, x: 0, y: 0, far: 0, at: 0, missed: 0 }
+/** `moves`: it carries the picture, and not what is in it, until it lets go; `rings`: it takes the track along the ring round the disc. */
+const hand = { down: false, moves: false, rings: false, x: 0, y: 0, far: 0, at: 0, missed: 0 }
 /** Whether the last thing used was the keyboard, and how much what it is on stands out. */
 const keyboard = { used: false, glow: 0, repeats: false }
 /** The marks round the disc: each shows until a moment, and then goes by itself. */
@@ -1335,6 +1335,25 @@ function moveBy(seconds) {
   wake()
 }
 
+/** The ring round the open disc that sounds tells how far the track is, and is there for a hand to take it, whenever the hand moves. */
+function showRing() {
+  const c = state.chosen
+  if (!c?.opening || state.then || output === 'aimp' || now.albumId !== c.album.id || !player.position()) return
+  gauge.trackUntil = performance.now() + 1500
+  wake()
+}
+/** Whether a point of the page is on that ring, while it shows. @param {number} x @param {number} y */
+const onRing = (x, y) => Boolean(gauge.trackShows > 0.3 && state.chosen?.opening && state.chosen.open > 0.9 && now.albumId === state.chosen.album.id && output !== 'aimp' && player.position() && stage.roundDisc(placed[0], x, y)?.near)
+/** Takes the track to where the hand is round the disc. It stops at its ends, and does not jump from one to the other. @param {number} x @param {number} y */
+function ringTo(x, y, first = false) {
+  const place = player.position()
+  const at = place && placed[0] ? stage.roundDisc(placed[0], x, y) : null
+  if (!place || !at) return
+  const was = (seeking ?? place.at) / place.of
+  seeking = Math.min(0.995, !first && Math.abs(at.turn - was) > 0.5 ? Math.round(was) : at.turn) * place.of
+  showRing()
+}
+
 // --- Nothing on screen but the discs ------------------------------------------------------------------
 
 const CONTROLS = '#views, #close-up, #fresh, #more'
@@ -1416,11 +1435,18 @@ const slack = (/** @type {PointerEvent} */ e) => (e.pointerType === 'touch' ? 12
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button > 1 || !e.isPrimary) return
   canvas.setPointerCapture(e.pointerId)
-  Object.assign(hand, { down: true, moves: e.ctrlKey || e.button === 1, x: e.clientX, y: e.clientY, far: 0, at: performance.now() })
+  const moves = e.ctrlKey || e.button === 1
+  Object.assign(hand, { down: true, moves, rings: !moves && onRing(e.clientX, e.clientY), x: e.clientX, y: e.clientY, far: 0, at: performance.now() })
   if (state.chosen) state.chosen.dyaw = state.chosen.dpitch = 0
+  if (hand.rings) {
+    clearTimeout(landing) // the keys' own jump
+    ringTo(e.clientX, e.clientY, true)
+  }
 })
 canvas.addEventListener('pointermove', (e) => {
   if (!e.isPrimary) return
+  if (hand.rings) return ringTo(e.clientX, e.clientY)
+  showRing()
   if (!hand.down) {
     canvas.classList.toggle('over', !state.then && !e.ctrlKey && stage.pick(placed, e.clientX, e.clientY) >= 0)
     reachFor(trackUnder(e.clientX, e.clientY))
@@ -1460,6 +1486,12 @@ canvas.addEventListener('pointerup', (e) => {
   const clicked = hand.down && !hand.moves && hand.far < slack(e)
   hand.down = false
   canvas.classList.remove('dragging')
+  if (hand.rings) {
+    hand.rings = false
+    if (seeking !== null) void player.seek(seeking)
+    seeking = null
+    return wake()
+  }
   // A hand that stopped before letting go does not throw the case.
   if (state.chosen && performance.now() - hand.at > 90) state.chosen.dyaw = state.chosen.dpitch = 0
   wake()
@@ -1479,9 +1511,11 @@ canvas.addEventListener('pointerup', (e) => {
   else if (c?.opening && stage.onDisc(placed[0], e.clientX, e.clientY)) playOrPause()
   else if (c) toggleLid()
   else choose(slots[i])
+  showRing() // a finger does not move before it comes down
 })
 canvas.addEventListener('pointercancel', () => {
-  hand.down = false
+  if (hand.rings) seeking = null
+  hand.down = hand.rings = false
 })
 // Ctrl and the wheel, or two fingers on the touchpad, which Chrome reports the same way. Anywhere on the page, or the browser would do its own.
 addEventListener('wheel', (e) => {
