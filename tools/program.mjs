@@ -43,6 +43,8 @@ const open = () => openProgram({
 
 /** @type {Awaited<ReturnType<typeof open>> | null} */
 let it = null
+/** How much there is to be seen on the screen: nothing but black is 0. */
+const bright = async () => Math.max(...(await sharp(await it?.page.screenshot()).stats()).channels.slice(0, 3).map((c) => c.stdev))
 try {
   it = await open()
   await it.page.waitForSelector('#music[open]', { timeout: 30000 })
@@ -55,10 +57,11 @@ try {
   await it.page.waitForFunction((path) => [...document.querySelectorAll('#folders label')].some((l) => l.textContent?.includes(path)), {}, music)
   await it.page.click('#done')
   await ready
-  // Their pictures are there; the next one drawn has them all.
-  await it.page.waitForFunction(() => /** @type {any} */ (window).cds.stage.drawn() > 3, { timeout: 5000 })
-  const seen = await it.page.evaluate(() => ({ discs: /** @type {any} */ (window).cds.albums.length, light: /** @type {any} */ (window).cds.stage.modest, card: /** @type {any} */ (window).cds.stage.card, drawn: /** @type {any} */ (window).cds.stage.drawn() }))
+  for (const end = performance.now() + 20000; (await bright()) <= 5; await wait(100)) assert.ok(performance.now() < end, 'the discs are ready, and there is nothing to be seen')
+  // A whole picture, to count them: once all is still, only the discs that turn are drawn, which can be none.
+  const seen = await it.page.evaluate(() => (/** @type {any} */ (window).cds.render(), { discs: /** @type {any} */ (window).cds.albums.length, light: /** @type {any} */ (window).cds.stage.modest, card: /** @type {any} */ (window).cds.stage.card, drawn: /** @type {any} */ (window).cds.stage.drawn() }))
   assert.equal(seen.discs, 13)
+  assert.ok(seen.drawn > 3, `${seen.drawn} in the picture`)
   step(`the ${seen.discs} discs of the folder appear, ${seen.drawn} in the picture, ${seen.light ? 'light' : 'full'} drawing on ${seen.card}`)
   if (software || integrated) assert.ok(seen.light && !/NVIDIA/.test(seen.card), 'without a card of its own the PC draws lightly')
 
@@ -103,7 +106,6 @@ try {
   step(`the next time it opens with them, the first picture after ${Math.round(performance.now() - it.began)} ms`)
 
   // A weak card, or its driver, falls now and then: Windows starts it again, and the discs have to be back.
-  const bright = async () => Math.max(...(await sharp(await it?.page.screenshot()).stats()).channels.slice(0, 3).map((c) => c.stdev))
   const whole = await bright()
   assert.ok(whole > 5, `there is something to be seen: ${whole}`)
   const cdp = await it.browser.target().createCDPSession()
