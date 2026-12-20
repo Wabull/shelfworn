@@ -46,6 +46,7 @@ jobs:
             dist/Shelfworn-Setup.exe.sha256
           if-no-files-found: error
           compression-level: 0
+          retention-days: 1
   # The page in a browser without a graphics card, with made-up discs.
   page:
     runs-on: windows-latest
@@ -65,6 +66,7 @@ jobs:
           name: pictures
           path: shots/
           if-no-files-found: ignore
+          retention-days: 1
   draft:
     if: github.ref_type == 'tag'
     needs: [windows, page]
