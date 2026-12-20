@@ -1,6 +1,6 @@
 // A worker: turns a cover into the disc's print and the spine's label away from the page's own
 // thread, so a case coming into view never holds a frame back.
-import { blankCover, bookletPage, bookletPages, discPrint, spineLabel, trackList } from './art.js'
+import { blankCover, discPrint, spineLabel, trackList } from './art.js'
 
 /** @typedef {import('./art.js').Album} Album */
 
@@ -24,14 +24,9 @@ function still(c) {
   return { data, width, height }
 }
 
-addEventListener('message', async (/** @type {MessageEvent<{ job: number, album: Album, least: number, most: number, label: number, titles?: string[], quiet?: number[], wide?: number, small?: boolean, song?: { title: string, lines: string[] }, page?: Parameters<typeof bookletPage>[2] }>} */ { data }) => {
+addEventListener('message', async (/** @type {MessageEvent<{ job: number, album: Album, least: number, most: number, label: number, titles?: string[], quiet?: number[], wide?: number, small?: boolean }>} */ { data }) => {
   const { job, album, least, most, label, titles, quiet, wide, small = false } = data
   const { image, native, blind = false } = await cover(album, most, small).catch(() => ({ image: blankCover(album), native: 4096, blind: false }))
-  if (data.song) return postMessage({ job, ...bookletPages(image, album, data.song.title, data.song.lines) })
-  if (data.page !== undefined) {
-    const art = bookletPage(image, album, data.page, most)
-    return postMessage({ job, art }, { transfer: [art.data.buffer] })
-  }
   if (titles) {
     const { list, lengths, vivid } = trackList(image, album, titles, wide, quiet)
     const ink = still(list)

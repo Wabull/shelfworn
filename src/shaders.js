@@ -230,41 +230,6 @@ void main() {
   float rule = uMark * step(0.0, p.x) * step(p.x, 1.0) * (1.0 - smoothstep(0.5, 1.5, abs(p.y - 0.93) / fwidth(p.y)));
   gl_FragColor = vec4(mix(col, vec3(0.60, 0.575, 0.52), rule * (1.0 - cover)), max(cover, rule * 0.45) * uInk);
 }`,
-  // A page of the booklet: its alpha is ink, so that the line that is sung can be lit and the others wait.
-  page: COMMON + /* glsl */ `
-uniform sampler2D uPage;
-uniform bool uPrinted;
-uniform vec3 uPaper;
-uniform vec3 uInk;
-uniform vec3 uLines[2];  // from where to where, in parts of the page, and how lit
-uniform float uFaint;
-uniform float uOver;     // how far the leaf over it has turned, 1 when there is none
-uniform float uThere;
-void main() {
-  vec3 n = normalize(vNormalWorld);
-  if (!gl_FrontFacing) n = -n;
-  vec3 v = toEye();
-  vec3 col = uPaper;
-  if (uPrinted && gl_FrontFacing) {
-    vec4 t = texture2D(uPage, vUv);
-    float lit = 0.0;
-    for (int i = 0; i < 2; i++) lit = max(lit, uLines[i].z * smoothstep(-0.004, 0.004, vUv.y - uLines[i].x) * smoothstep(-0.004, 0.004, uLines[i].y - vUv.y));
-    col = mix(t.rgb, uInk, t.a * mix(1.0 - uFaint, 1.0, lit));
-  }
-  float light = 0.62 + 0.42 * max(dot(n, normalize(vec3(-0.25, 0.35, 0.9))), 0.0);
-  light *= 1.0 - 0.34 * exp(-vUv.x * 13.0);                                             // into the fold
-  light *= 1.0 - 0.45 * (1.0 - uOver) * smoothstep(1.15, 0.0, vUv.x + uOver * 1.1);     // under the leaf
-  float sheen = room(normalize(reflect(-v, n)), 0.3) * 0.03;                            // coated paper
-  gl_FragColor = vec4(col * light * 0.86 + sheen, uThere);
-}`,
-  // What the booklet keeps the light from: soft, and wider below.
-  shade: COMMON + /* glsl */ `
-uniform float uThere;
-void main() {
-  vec2 d = max(abs(vLocal.xy - vec2(0.0, -0.35)) - vec2(5.4, 5.2), 0.0);
-  float s = max(0.0, 1.0 - length(d) / 2.1);
-  gl_FragColor = vec4(vec3(0.0), 0.8 * s * s * uThere);
-}`,
   // Two marks round the disc that come and go: how far the track is, and the volume.
   gauge: COMMON + /* glsl */ `
 uniform vec2 uDisc;

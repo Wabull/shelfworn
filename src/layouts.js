@@ -105,11 +105,8 @@ export function poseAmong(places, chance) {
 /** Where the chosen case rests: shut in the middle, and further back once its lid takes the left. */
 export const REST = { shut: { x: 0.1, z: -33.4 }, open: { x: 6.6, z: -38.2 }, yaw: 6.2 * DEG, pitch: 0.5 * DEG }
 
-/** Where it waits while its song is read: the words alone lie at its left, in its own plane; the booklet is held before its lid. */
-export const READ = {
-  words: { x: 10.4, z: -33.4, yaw: 17 * DEG, wide: 1.72 },
-  booklet: { x: 9.3, y: 0, z: -27.2, wide: 1.72, held: { x: -6.05, y: 0.25, z: -19.2, yaw: 5 * DEG, pitch: -2 * DEG }, /** In the lid, from the middle of the case. */ kept: { x: -13.4, z: -0.4 } }
-}
+/** Where it goes with the words of its song at its left, in its own plane: the middle of both, and how far from there the case is. */
+export const READ = { x: 0.6, z: -30.4, pivot: 10.25, yaw: 17 * DEG, wide: 1.72 }
 
 /** In a window this much narrower than tall, the opened pair lies on its side: each half has the whole width. */
 const TALL = 0.8

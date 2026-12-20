@@ -22,7 +22,10 @@ export function createLyrics({ ask, at, came }) {
   let song = null
   /** @type {Lyrics | null} */
   let found = null
+  let asking = false
   return {
+    /** Whether it is still to be known if it has any. */
+    asking: () => asking,
     /** The words of the song that sounds, if it has any. */
     now: () => found,
     /** The line that is sung, or will be in so many seconds. -1 before the first, and where nobody knows. @param {number} [ahead] */
@@ -33,11 +36,12 @@ export function createLyrics({ ask, at, came }) {
       song = track
       const had = found
       found = null
+      asking = track !== null
       if (had) came()
       const words = track ? await ask(track).catch(() => null) : null
-      if (track !== song || !words) return
-      found = words
-      came()
+      if (track !== song) return
+      ;[found, asking] = [words, false]
+      if (words || had) came()
     }
   }
 }

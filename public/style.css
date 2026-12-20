@@ -29,15 +29,13 @@ button:focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
 #guides span.on { opacity: 1; pointer-events: auto; cursor: pointer; }
 #guides span.on:hover { color: var(--cream); }
 .quiet #guides span { cursor: none; }
-/* The words of a song, in the plane of its case: no box, and they fade where they come from and where they go. */
-#lyrics { position: fixed; left: 0; top: 0; overflow: hidden; pointer-events: none; transform-origin: 0 0; opacity: 0; visibility: hidden; transition: opacity 0.3s, visibility 0.3s; font: 600 1rem / 1.36 var(--letters); letter-spacing: -0.012em; color: var(--cream); mask-image: linear-gradient(transparent, #000 20%, #000 80%, transparent); }
-#lyrics.on { opacity: 1; visibility: visible; transition: opacity 0.6s 0.25s, visibility 0s; }
+/* The words of a song, in the plane of its case: no box, and each line as bright as src/verses.js says. */
+#lyrics { position: fixed; left: 0; top: 0; height: 0; pointer-events: none; transform-origin: 0 0; visibility: hidden; font: 600 1rem / 1.36 var(--letters); letter-spacing: -0.012em; text-rendering: geometricPrecision; color: var(--cream); }
+#lyrics.on { visibility: visible; }
 #lyrics > div { transition: translate 0.6s cubic-bezier(0.3, 0.1, 0.2, 1); }
-#lyrics p { margin: 0; padding: 0.07em 0; text-wrap: balance; overflow-wrap: anywhere; }
+#lyrics p { margin: 0; padding: 0.07em 0; text-wrap: balance; overflow-wrap: anywhere; opacity: 0; transition: opacity 0.4s; }
 #lyrics p:empty { height: 0.75em; }
-#lyrics .timed p { opacity: 0.4; transition: opacity 0.35s; }
-#lyrics .timed p.on { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { #lyrics, #lyrics :is(div, p) { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { #lyrics :is(div, p) { transition: none !important; } }
 dialog { width: min(30rem, 92vw); max-height: 92vh; padding: 2.1em 2.4em 1.6em; border: 0; border-radius: 10px; font: 400 var(--ui) / 1.35 var(--letters); outline: none; }
 dialog::backdrop { background: none; }
 dialog[open] { animation: come 0.25s; }

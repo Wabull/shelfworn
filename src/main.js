@@ -2,9 +2,8 @@
 import { signature } from './signature.js' // before the rest: it plays while the rest loads
 import { Euler, Quaternion, Vector3 } from 'three'
 import { seeded } from './art.js'
-import { createBook } from './book.js'
 import { createLyrics } from './lyrics.js'
-import { createVerses, ROOM } from './verses.js'
+import { createVerses, ROOM, seenAt } from './verses.js'
 import { albumAt, CLOSE_UP, lensAt, only, poseAmong, poseBetween, READ, REST, reachOf, restIn, share, viewOf } from './layouts.js'
 import { groups, orderFor, ORDERS } from './order.js'
 import { fill, forVersion, libraryNow, openMusic } from './library.js'
@@ -160,14 +159,6 @@ const order = (/** @type {Album} */ album, /** @type {object} */ how) =>
     jobs.set(++lastJob, resolve)
     painter.postMessage({ job: lastJob, album, small: away, ...how })
   })
-/** The pages of the booklet for a song, and one of them, or the cover. */
-const layBooklet = (/** @type {Album} */ album, /** @type {string} */ title, /** @type {string[]} */ lines) => order(album, { least: 48, most: LIST_PRINT, label: 0, song: { title, lines } }) // the size the spine is made from: the same paper
-const printPage = async (/** @type {Album} */ album, /** @type {Parameters<typeof import('./art.js').bookletPage>[2]} */ page) => {
-  const { art } = await order(album, { least: 48, most: light ? 1024 : 1536, label: 0, page })
-  const texture = skinTexture(art, stage.anisotropy)
-  await send(texture)
-  return texture
-}
 /** @type {(album: Album, how: { least: number, most: number, label: number }) => Promise<{ print: Pixels, spine: Pixels | null, native: number, blind: boolean }>} */
 const paint = order
 /** @type {(album: Album, tracks: List['tracks'], wide?: number) => Promise<{ ink: Pixels, lengths: number[], vivid: [number, number, number] }>} */
@@ -287,7 +278,7 @@ const chances = new Map(albums.map(({ id }) => {
  * @typedef {{ tracks: import('./players/direct.js').Track[], layout: import('./tracklist.js').Layout, lengths: number[], ink: import('three').Texture,
  *   wide: number, vivid: [number, number, number], mark: number, lit: { row: number, rect: import('./tracklist.js').Row | null, amount: number }[], over: number }} List `over`: the line under the hand, or the keyboard
  * @typedef {{ album: Album, print: import('three').Texture | null, list: List | null, yaw: number, pitch: number, dyaw: number, dpitch: number,
- *   open: number, opening: boolean, reading: number, book: ReturnType<typeof createBook> | null }} Chosen `reading`: how far it is in its place for the lyrics
+ *   open: number, opening: boolean, reading: number, words: number }} Chosen `reading`: how far it has gone to leave room for the lyrics; `words`: how much of them there is
  */
 const state = {
   /** The view's id. */
@@ -309,8 +300,8 @@ let placed = []
 /** The place on the shelf of each one in `placed`. @type {number[]} */
 let slots = []
 const now = { playing: false, albumId: /** @type {string | null} */ (null), trackId: /** @type {string | null} */ (null) }
-/** `reads`: it moves the words; `moves`: it carries the picture, and not what is in it, until it lets go. */
-const hand = { down: false, moves: false, reads: false, x: 0, y: 0, far: 0, at: 0, missed: 0 }
+/** `moves`: it carries the picture, and not what is in it, until it lets go. */
+const hand = { down: false, moves: false, x: 0, y: 0, far: 0, at: 0, missed: 0 }
 /** Whether the last thing used was the keyboard, and how much what it is on stands out. */
 const keyboard = { used: false, glow: 0, repeats: false }
 /** The marks round the disc: each shows until a moment, and then goes by itself. */
@@ -482,106 +473,71 @@ function lightList(list, albumId, dt) {
 
 // --- The lyrics -------------------------------------------------------------------------------------
 
-/** One of the two ways to show them, until one is chosen: `?lyrics=booklet`. @type {'booklet' | 'words'} */
-const LOOK = query.get('lyrics') === 'booklet' ? 'booklet' : 'words'
 const lyrics = createLyrics({
   ask: (track) => answer(`/api/lyrics/${track}`),
   at: () => seeking ?? player.position()?.at ?? null,
   came: () => wake()
 })
-/** Whether the person wants them. They are there while the case close up is the one that sounds, and its song has them. */
-let reads = false
+/** Whether the person wants them, also for the next song and tomorrow. */
+let reads = remember('lyrics') === 'on'
 const verses = createVerses($('lyrics'))
-const readsHere = () => reads && !state.then && lyrics.now() !== null && state.chosen !== null && state.chosen.album.id === now.albumId
-/** The ones that do not follow the song: the person moves them. */
-const byHand = () => readsHere() && !lyrics.now()?.times
-/** Seconds before its first line is sung that a page starts to turn. */
-const AHEAD = 0.75
+/** Whether the case close up is the one that sounds, shut: the words go where its lid would open. */
+const sounds = (/** @type {Chosen | null} */ c) => c !== null && !c.opening && c.album.id === now.albumId
+const showsWords = () => reads && lyrics.now() !== null && sounds(state.chosen)
 
-/** Shows them, or puts them away. */
+/** Shows them, or hides them. Where they cannot be seen, it goes to where they can. */
 function toggleLyrics() {
   if (!lyrics.now() || state.then) return
   const c = state.chosen
-  const here = c?.album.id === now.albumId
-  reads = !(reads && here)
-  const opens = LOOK === 'booklet' && reads
-  if (!here) return choose(slotOf(rows.placeOf(now.albumId)), { opening: opens })
-  if (reads && c.opening !== opens) return toggleLid(true) // which is heard by itself
+  reads = !showsWords()
+  remember('lyrics', reads ? 'on' : 'off')
+  if (c?.album.id !== now.albumId) return choose(slotOf(rows.placeOf(now.albumId)))
+  if (c?.opening) return toggleLid() // which is heard by itself
   touches.did(reads ? 'take' : 'back')
   wake()
 }
 
-/** The person goes on, or back: a page, or some lines. @param {1 | -1} by @param {number} [lines] @returns {boolean} whether there was anything to move */
+/** The person goes on, or back, in the ones that do not follow the song. @param {1 | -1} by @param {number} [lines] @returns {boolean} whether there was anything to move */
 function readOn(by, lines = 6) {
-  if (!byHand()) return false
-  if (LOOK === 'words') verses.move(by * lines)
-  else if (state.chosen?.book?.leaf(by)) touches.did('next')
-  wake()
+  if (!showsWords() || lyrics.now()?.times) return false
+  verses.move(by * lines)
   return true
 }
 
-/** Returns whether the case, or its booklet, is still moving. @param {Chosen} c @param {number} dt */
+/** Returns whether the case is on its way to leave them room, or back, or they to be seen. @param {Chosen} c @param {number} dt */
 function stepLyrics(c, dt) {
   const words = lyrics.now()
-  const shows = readsHere()
-  if (LOOK === 'words') {
-    if (shows && words) {
-      verses.bring(words)
-      verses.light(lyrics.line())
-    }
-    verses.show(shows && !c.opening)
-    const goal = shows && !c.opening ? 1 : 0
-    const moving = c.reading !== goal
-    c.reading = goal ? Math.min(1, c.reading + dt / 0.75) : Math.max(0, c.reading - dt / 0.6)
-    return moving
+  const shows = showsWords()
+  if (shows && words) {
+    if (!c.reading || !c.words) verses.bring(words)
+    if (verses.has(words)) verses.light(lyrics.line())
   }
-  const title = c.list?.tracks.find((t) => t.id === now.trackId)?.title
-  if (shows && words && title !== undefined) {
-    c.book ??= createBook({ lay: (title, lines) => layBooklet(c.album, title, lines), print: (page) => printPage(c.album, page), wake: () => wake() })
-    void c.book.bring(words, title)
-  }
-  const { book } = c
-  if (!book) return false
-  const out = shows && c.opening && c.open > 0.97 && book.ready()
-  let moving = book.step(dt)
-  if (out && c.reading > 0.8) {
-    if (words?.times) book.openAt(lyrics.line(AHEAD))
-    else if (book.closed()) book.openAt(0)
-    book.light(lyrics.line())
-  } else if (!out) book.shut()
-  const before = c.reading
-  // It is closed before it goes in.
-  if (out) c.reading = Math.min(1, c.reading + dt / 1.15)
-  else if (book.closed() || c.reading < 1) c.reading = Math.max(0, c.reading - dt / 0.85)
-  moving ||= c.reading !== before || (out && c.reading < 1)
-  return moving || (!out && !book.closed())
+  // Between two songs it waits: the next one may have them too.
+  const room = shows || (reads && lyrics.asking() && sounds(c) && c.reading > 0) ? 1 : 0
+  const seen = shows && verses.has(words) && c.reading > 0.35 ? 1 : 0
+  const moving = c.reading !== room || c.words !== seen
+  c.reading = room ? Math.min(1, c.reading + dt / 0.6) : Math.max(0, c.reading - dt / 0.5)
+  c.words = seen ? Math.min(1, c.words + dt / 0.35) : Math.max(0, c.words - dt / 0.2)
+  return moving
 }
 
-/** Where the case close up is while its song is read, and the booklet. */
-const soft = (/** @type {number} */ t) => t * t * (3 - 2 * t)
-/** @template {Placed} P @param {P} p as it is when nothing is read @param {Chosen} c @returns {P} */
-function besideLyrics(p, c) {
+/** The case and the words beside it are one thing, that turns about its own middle. @template {Placed} P @param {P} p the case as it is without them @param {Chosen} c @returns {P} */
+function withWords(p, c) {
   if (!c.reading) return p
-  const k = soft(c.reading)
-  const to = READ[LOOK]
-  const turned = LOOK === 'words' ? new Quaternion().setFromEuler(new Euler(0, (READ.words.yaw - REST.yaw) * k, 0)) : new Quaternion()
-  return { ...p, position: p.position.clone().lerp(new Vector3(to.x - (p.pivot ?? 0), 0, to.z), k), quaternion: turned.multiply(p.quaternion) }
+  const k = c.reading * c.reading * (3 - 2 * c.reading)
+  const turned = new Quaternion().setFromEuler(new Euler(0, (READ.yaw - REST.yaw) * k, 0))
+  return { ...p, position: p.position.clone().lerp(new Vector3(READ.x, 0, READ.z), k), quaternion: turned.multiply(p.quaternion), pivot: mixed(p.pivot ?? 0, READ.pivot, k), words: k > 0.5 }
 }
-/** The booklet, between the lid and the hand. @param {Placed} p @param {Chosen} c */
-function heldBooklet(p, c) {
-  if (LOOK !== 'booklet' || !c.reading || !c.book) return null
-  const { held, kept } = READ.booklet
-  const k = soft(c.reading)
-  const inCase = new Vector3(kept.x + (p.pivot ?? 0), 0, kept.z).applyQuaternion(p.quaternion).add(p.position)
-  const position = inCase.lerp(new Vector3(held.x, held.y, held.z), k)
-  return { position, quaternion: p.quaternion.clone().slerp(new Quaternion().setFromEuler(new Euler(held.pitch, held.yaw, 0)), k), there: Math.min(1, c.reading / 0.16), book: c.book.now() }
-}
-/** The words alone lie in the plane of their case as it rests, however the hand turns it. */
+/** Puts them in the plane of their case, wherever it is. */
 function placeVerses() {
-  if (LOOK !== 'words' || !state.chosen?.reading) return
-  const { x, z, yaw } = READ.words
-  const plane = stage.planeOf({ ...placed[0], position: new Vector3(x, 0, z), quaternion: new Quaternion().setFromEuler(new Euler(REST.pitch, yaw, 0)), open: 0, pivot: 0 }, { at: [ROOM.left, ROOM.top, 0], right: [1, 0, 0], up: [0, 1, 0], left: 0 })
-  if (plane) verses.place(plane)
+  const c = state.chosen
+  const shut = placed[0]
+  const much = c && shut ? c.words * state.fade * Math.min(1, state.since / 0.6) : 0
+  const plane = much && shut ? stage.planeOf(shut, { at: [ROOM.left, ROOM.top, 0], right: [1, 0, 0], up: [0, 1, 0], left: 0 }) : null
+  if (!plane || !shut) return verses.show(0)
+  const middle = new Vector3(ROOM.left + ROOM.width / 2 + (shut.pivot ?? 0), 0, 0).applyQuaternion(shut.quaternion).add(shut.position)
+  verses.place(plane)
+  verses.show(much * seenAt(middle, new Vector3(0, 0, 1).applyQuaternion(shut.quaternion)))
 }
 
 /** Returns whether the marks, or the light on what the keyboard is on, are still changing. @param {number} dt */
@@ -790,8 +746,7 @@ function step(/** @type {number} */ dt) {
   const c = state.chosen
   if (!c) return moving
   if (stepLyrics(c, dt)) moving = true
-  // The lid waits for the booklet to be in.
-  const goal = c.opening || (LOOK === 'booklet' && c.reading > 0.02) ? 1 : 0
+  const goal = c.opening ? 1 : 0
   moving ||= c.open !== goal
   c.open = toward(c.open, goal, 7.5, dt)
   if (!hand.down && Math.abs(c.dyaw) + Math.abs(c.dpitch) > 0.002) {
@@ -829,7 +784,7 @@ function arrange() {
     const come = easeOut(state.since / 0.85)
     const o = c.open
     const { tall, roll, y } = restIn(canvas.clientWidth / canvas.clientHeight)
-    placed.push(besideLyrics({
+    placed.push(withWords({
       position: new Vector3(REST.shut.x, y * o, REST.shut.z + (REST.open.z - REST.shut.z) * o - 9 * (1 - come)),
       quaternion: new Quaternion().setFromEuler(new Euler(c.pitch + REST.pitch, c.yaw + REST.yaw * (1 - o * 0.55) - 0.16 * (1 - come), 0)).multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), roll * o)),
       skin: near.get(c.album.id)?.skin ?? { ...skin, print: c.print ?? skin.print },
@@ -891,7 +846,7 @@ function render(onlyDiscs = false) {
   } else {
     const { light: lit, moved } = serpent.view()
     const c = state.chosen
-    stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), held: c && placed[0] ? heldBooklet(placed[0], c) : null, wide: c ? mixed(0.55 + (restIn(canvas.clientWidth / canvas.clientHeight).wide - 0.55) * c.open, READ[LOOK].wide, soft(c.reading)) : 0.7, fade: state.fade * lit, close: state.chosen ? 1 : 0, bend: state.chosen ? state.chosen.open : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom: { ...zoom, x: zoom.x + moved }, live: running }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
+    stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), wide: c ? mixed(0.55 + (restIn(canvas.clientWidth / canvas.clientHeight).wide - 0.55) * c.open, READ.wide, c.reading) : 0.7, fade: state.fade * lit, close: state.chosen ? 1 : 0, bend: state.chosen ? state.chosen.open : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom: { ...zoom, x: zoom.x + moved }, live: running }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
   }
   glass.draw(state.scroll - state.goal)
   if (onlyDiscs) return
@@ -1136,8 +1091,9 @@ function bringClose(album, pose) {
   putBack()
   zoomOut(true)
   /** @type {Chosen} */
-  const c = { album, print: null, list: null, yaw: 0, pitch: 0, dyaw: 0, dpitch: 0, open: 0, opening: false, reading: 0, book: null, ...pose }
+  const c = { album, print: null, list: null, yaw: 0, pitch: 0, dyaw: 0, dpitch: 0, open: 0, opening: false, reading: 0, words: 0, ...pose }
   state.chosen = c
+  if (showsWords()) c.reading = 1 // it comes to its place already
   controls()
   return Promise.all([printClose(c), printList(c)])
 }
@@ -1171,17 +1127,14 @@ async function printList(/** @type {Chosen} */ c) {
 function putBack() {
   state.chosen?.print?.dispose()
   state.chosen?.list?.ink.dispose()
-  state.chosen?.book?.dispose()
   state.chosen = null
-  verses.show(false)
 }
 
-/** @param {number} slot @param {Partial<Chosen>} [pose] */
-function choose(slot, pose) {
+function choose(/** @type {number} */ slot) {
   if (state.chosen) state.goal = slot // so the next arrow counts from there
   cut(() => {
     state.goal = state.scroll = slot
-    void bringClose(rows.album(slot), pose)
+    void bringClose(rows.album(slot))
   })
 }
 
@@ -1258,7 +1211,6 @@ function turnTouches() {
 
 function leave() {
   if (!state.chosen) return
-  reads = false
   touches.did('back')
   cut(() => {
     putBack()
@@ -1267,11 +1219,9 @@ function leave() {
   })
 }
 
-/** @param {boolean} [toRead] otherwise what was being read is put away */
-function toggleLid(toRead = false) {
+function toggleLid() {
   const c = state.chosen
   if (!c) return
-  if (!toRead && readsHere()) reads = false
   c.opening = !c.opening
   if (c.opening) tellQuiet(c)
   controls()
@@ -1456,7 +1406,7 @@ function scrollBy(/** @type {number} */ amount) {
 /** The track under a point of the page, or -1. @param {number} x @param {number} y */
 function trackUnder(x, y) {
   const c = state.chosen
-  return c?.list && c.opening && c.open > 0.9 && !state.then && !stage.onBooklet(x, y) ? rowAt(c.list.layout, c.list.lengths, stage.onList(placed[0], x, y)) : -1
+  return c?.list && c.opening && c.open > 0.9 && !state.then ? rowAt(c.list.layout, c.list.lengths, stage.onList(placed[0], x, y)) : -1
 }
 function reachFor(/** @type {number} */ row) {
   const list = state.chosen?.list
@@ -1470,7 +1420,7 @@ const slack = (/** @type {PointerEvent} */ e) => (e.pointerType === 'touch' ? 12
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button > 1 || !e.isPrimary) return
   canvas.setPointerCapture(e.pointerId)
-  Object.assign(hand, { down: true, moves: e.ctrlKey || e.button === 1, reads: LOOK === 'words' && byHand() && stage.pick(placed, e.clientX, e.clientY) < 0, x: e.clientX, y: e.clientY, far: 0, at: performance.now() })
+  Object.assign(hand, { down: true, moves: e.ctrlKey || e.button === 1, x: e.clientX, y: e.clientY, far: 0, at: performance.now() })
   if (state.chosen) state.chosen.dyaw = state.chosen.dpitch = 0
 })
 canvas.addEventListener('pointermove', (e) => {
@@ -1490,7 +1440,6 @@ canvas.addEventListener('pointermove', (e) => {
     return moveZoom((2 * dx) / canvas.clientWidth, (-2 * dy) / canvas.clientHeight)
   }
   if (hand.far < slack(e)) return
-  if (hand.reads) return void readOn(dy > 0 ? -1 : 1, Math.abs(dy) / verses.tall())
   canvas.classList.add('dragging')
   reachFor(-1)
   if (c) {
@@ -1519,8 +1468,6 @@ canvas.addEventListener('pointerup', (e) => {
   if (state.chosen && performance.now() - hand.at > 90) state.chosen.dyaw = state.chosen.dpitch = 0
   wake()
   if (!clicked || state.then) return
-  const page = state.chosen && stage.onBooklet(e.clientX, e.clientY)
-  if (page) return void readOn(page.x < 0.3 ? -1 : 1)
   const i = stage.pick(placed, e.clientX, e.clientY)
   if (i < 0) {
     // Twice on nothing: to the disc that sounds. A finger once on nothing shows the controls or hides them.
@@ -1567,23 +1514,13 @@ function byFingers(/** @type {WheelEvent} */ e) {
   const notches = /** @type {WheelEvent & { wheelDeltaY: number }} */ (e).wheelDeltaY / 120
   return (roll.fingers ||= e.deltaMode === 0 && (e.deltaX !== 0 || !Number.isInteger(notches)))
 }
-let wheeled = 0
-/** The words go with the wheel; a page, with a notch or as much of the fingers. @param {number} d */
-function readWheel(d) {
-  if (LOOK === 'words') return void readOn(d < 0 ? -1 : 1, Math.abs(d) * 0.022)
-  if (wheeled * d < 0) wheeled = 0
-  wheeled += d
-  if (Math.abs(wheeled) < 90) return
-  readOn(wheeled < 0 ? -1 : 1)
-  wheeled = 0
-}
 canvas.addEventListener('wheel', (e) => {
   if (e.ctrlKey) return
   e.preventDefault()
   if (byFingers(e) && zoom.toZ > 1) return moveZoom((-2 * e.deltaX) / canvas.clientWidth, (2 * e.deltaY) / canvas.clientHeight)
   const d = (Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * (e.deltaMode ? 30 : 1)
   if (!state.chosen) return scrollBy(Math.max(-3, Math.min(3, d * 0.0085)))
-  if (byHand()) return readWheel(d)
+  if (readOn(d < 0 ? -1 : 1, Math.abs(d) * 0.022)) return
   if (state.chosen.opening) return setVolume(sound.level - d * 0.0004)
   state.chosen.yaw += d * 0.002
   wake()
@@ -1644,7 +1581,7 @@ const KEY = {
   'Ctrl ArrowUp': { act: () => moveZoom(0, -0.3, true), held: true },
   'Ctrl ArrowDown': { act: () => moveZoom(0, 0.3, true), held: true },
   Enter: { act: enter },
-  Escape: { act: () => (zoom.toZ > 1 ? zoomOut() : readsHere() ? toggleLyrics() : leave()) },
+  Escape: { act: () => (zoom.toZ > 1 ? zoomOut() : leave()) },
   '+': { act: () => zoomKey(1.25), held: true },
   '=': { act: () => zoomKey(1.25), held: true }, // where + needs Shift, the same key without it
   '-': { act: () => zoomKey(0.8), held: true },
@@ -1707,7 +1644,7 @@ const menu = createMenu($('more'), /** @type {HTMLDialogElement} */ ($('menu')),
     const album = albums.find((a) => a.id === now.albumId)
     return {
       playing: now.playing, sounds: album ? `${album.title} · ${album.artist}` : '', place: player.position(), seeks: output !== 'aimp', level: sound.level, muted: sound.muted,
-      zoomed: zoom.toZ > 1, full: Boolean(document.fullscreenElement), canFill: document.fullscreenEnabled, order: rows.by(), guides: guides.on, folders: Boolean(atFirst), touches: remember('touches') !== 'off', lyrics: lyrics.now() && readsHere(), reports: !away, language
+      zoomed: zoom.toZ > 1, full: Boolean(document.fullscreenElement), canFill: document.fullscreenEnabled, order: rows.by(), guides: guides.on, folders: Boolean(atFirst), touches: remember('touches') !== 'off', lyrics: lyrics.now() && showsWords(), reports: !away, language
     }
   }
 })
@@ -1905,7 +1842,7 @@ $('to-music').addEventListener('click', () => {
 Object.assign(window, {
   cds: {
     state, albums, frames, stage, glass, report, skins, show, choose, leave, toggleLid, wake, bringClose,
-    turnTouches, toggleLyrics, lyrics, READ,
+    turnTouches, toggleLyrics, lyrics,
     freeze(/** @type {boolean} */ on) {
       frozen = on
       if (!on) wake()
