@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
@@ -123,6 +124,38 @@ test('it is asked at their pace, saying who asks; silence and refusals are not a
   await assert.rejects(ask('broken'), Away)
   status = 404
   assert.equal(await picture(['https://x/front']), null)
+})
+
+test('an answer that is too long, or that never ends, is left half way', async (t) => {
+  let sent = 0
+  const server = createServer((req, res) => {
+    // Never says how long it is.
+    res.writeHead(200, { 'content-type': 'image/jpeg' })
+    if (req.url?.includes('slow')) return void res.write(JPEG)
+    if (!req.url?.includes('huge')) return void res.end(req.url?.includes('release') ? '{"a":1}' : JPEG)
+    const piece = Buffer.alloc(1 << 20, 32)
+    const more = () => {
+      if (res.destroyed || sent >= 200 << 20) return void res.end()
+      sent += piece.length
+      res.write(piece, more)
+    }
+    res.write(JPEG, more)
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)))
+  t.after(() => (server.close(), server.closeAllConnections()))
+  const here = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`
+  const { ask, picture } = createOnline({ wait: async () => {}, get: (url, how) => fetch(String(url).replace('https://musicbrainz.org', here), how) })
+  assert.deepEqual(await picture([`${here}/huge`, `${here}/front`]), JPEG, 'the next one is tried')
+  assert.ok(sent < 40 << 20, `a cover: ${sent >> 20} MB were taken`)
+  sent = 0
+  assert.deepEqual(await ask('huge/x'), {})
+  assert.ok(sent < 40 << 20, `an answer: ${sent >> 20} MB were taken`)
+  assert.deepEqual(await ask('release/x'), { a: 1 })
+
+  const whole = AbortSignal.timeout
+  t.mock.method(AbortSignal, 'timeout', (/** @type {number} */ ms) => (assert.ok(ms <= 60000), whole.call(AbortSignal, 200)))
+  await assert.rejects(picture([`${here}/slow`]), Away)
+  await assert.rejects(ask('slow/x'), Away)
 })
 
 test('the collection is filled in on its own, its files untouched, and it can be switched off', async () => {
