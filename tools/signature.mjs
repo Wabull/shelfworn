@@ -23,17 +23,24 @@ async function another(page, days) {
   await page.reload()
 }
 
-/** Runs in the page: writes down the time between the pictures of the signature, and when it has gone. */
+/**
+ * Runs in the page: writes down the time between the pictures of the signature, what was in them, and when it
+ * has gone. On a slow PC, who asks from outside comes when the moment is over.
+ */
 function watch() {
   const seen = /** @type {any} */ (window)
   seen.gaps = []
   seen.keys = []
+  seen.drew = { pile: false, letters: false, discs: false }
   for (const what of /** @type {const} */ (['keydown', 'keyup'])) addEventListener(what, (e) => seen.keys.push(`${what} ${e.code} ${e.repeat}`), true)
   let last = 0
   requestAnimationFrame(function tick(t) {
     const there = document.getElementById('signature')
     if (there && last) seen.gaps.push(t - last)
-    if (there || !seen.cds?.stage.drawn()) requestAnimationFrame(tick) // until there are discs to be seen
+    seen.drew.pile ||= [...document.querySelectorAll('#signature svg rect')].some((r) => Number(r.getAttribute('opacity')) > 0.5)
+    seen.drew.letters ||= [...document.querySelectorAll('#signature svg > g')].some((g) => g.querySelectorAll('path').length > 5 && /** @type {SVGGElement} */ (g).style.display !== 'none')
+    seen.drew.discs ||= seen.cds?.stage.drawn() > 0
+    if (there || !seen.drew.discs) requestAnimationFrame(tick) // until there are discs to be seen
     else seen.usable = performance.now()
     last = t
   })
@@ -54,10 +61,8 @@ try {
   await another(page, null)
   await page.waitForFunction(up)
   // By what it has drawn and not by the clock, which a slow PC leaves behind: the pile, and the first letters.
-  const pile = () => [...document.querySelectorAll('#signature svg rect')].some((r) => Number(r.getAttribute('opacity')) > 0.5)
-  const letters = () => [...document.querySelectorAll('#signature svg > g')].some((g) => g.querySelectorAll('path').length > 5 && /** @type {SVGGElement} */ (g).style.display !== 'none')
-  for (const [name, drawn] of /** @type {[string, () => boolean][]} */ ([['start', pile], ['middle', letters]])) {
-    await page.waitForFunction(drawn, { polling: 'raf', timeout: 20000 })
+  for (const [name, part] of [['start', 'pile'], ['middle', 'letters']]) {
+    await page.waitForFunction((part) => /** @type {any} */ (window).drew?.[part], { timeout: 20000 }, part)
     await page.screenshot({ path: `shots/signature-${name}.png` })
   }
   await page.waitForFunction(() => Number(getComputedStyle(document.getElementById('signature') ?? document.body).opacity) < 1 || !document.getElementById('signature'), { polling: 'raf', timeout: 60000 })

@@ -87,13 +87,20 @@ try {
   const asked = performance.now()
   await it.page.evaluate(() => {
     const { cds } = /** @type {any} */ (window)
+    // Written down here: the disc is short, and on a slow PC it can be over before somebody outside asks.
+    let playing = cds.now.playing
+    cds.heard = []
+    Object.defineProperty(cds.now, 'playing', { enumerable: true, get: () => playing, set: (is) => {
+      if (is !== playing) cds.heard.push([Math.round(performance.now()), is])
+      playing = is
+    } })
     return cds.player.play(cds.albums.find((/** @type {any} */ a) => a.title === 'Heard').id)
   })
   const { page } = it
-  await page.waitForFunction(() => /** @type {any} */ (window).cds.now.playing, { timeout: 60000, polling: 20 }).catch(async (error) => {
+  await page.waitForFunction(() => /** @type {any} */ (window).cds.heard.length > 0, { timeout: 60000, polling: 20 }).catch(async (error) => {
     throw new Error(`it does not play: ${JSON.stringify(await page.evaluate(() => {
       const { cds } = /** @type {any} */ (window)
-      return { note: document.getElementById('note')?.textContent, now: cds.now, place: cds.player.position(), audio: cds.player.output?.()?.context?.state, pictures: cds.frames.slice(-5) }
+      return { note: document.getElementById('note')?.textContent, now: cds.now, heard: cds.heard, place: cds.player.position(), audio: cds.player.output?.()?.context?.state, pictures: cds.frames.slice(-5) }
     }))}`, { cause: error })
   })
   step(`a track plays, after ${Math.round(performance.now() - asked)} ms`)
