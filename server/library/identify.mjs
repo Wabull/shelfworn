@@ -1,7 +1,7 @@
 // Which published disc one of the collection is, so what its files do not say can be filled in. It is
 // asked to MusicBrainz by artist and title, and believed only when the lengths of the tracks agree,
 // or when there is a single disc of that artist with that title. In doubt, it is none.
-import { keyOf, VARIOUS } from './model.mjs'
+import { keyOf, VARIOUS, written } from './model.mjs'
 import { clip } from './tags.mjs'
 
 /** @typedef {import('./model.mjs').Disc} Disc */
@@ -29,7 +29,7 @@ export function plain(title) {
   return name
 }
 /** A name without what people write in many ways. @param {string} s */
-const loosely = (s) => keyOf(s.replace(/&/g, ' and ')).replace(/^(the|los|las|el|la) /, '').replace(/ /g, '')
+const loosely = (s) => written(s.replace(/&/g, ' and ')).replace(/^(the|los|las|el|la) /, '').replace(/ /g, '')
 const sameTitle = (/** @type {string} */ a, /** @type {string} */ b) => loosely(plain(a)) === loosely(plain(b))
 /** @param {{ name: string, joinphrase?: string, artist?: { name: string } }[]} credit */
 const credited = (credit) => credit?.map((c) => c.name + (c.joinphrase ?? '')).join('') ?? ''

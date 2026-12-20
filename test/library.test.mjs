@@ -52,6 +52,42 @@ test('a folder says what the tags do not', () => {
   for (const [name, above, [artist, album, year]] of cases) assert.deepEqual(fromFolder(name, above), { artist, album, year }, `${above}/${name}`)
 })
 
+test('a disc’s folder inside another of the same disc is that disc, whichever name goes first', () => {
+  for (const [outer, inner, artist, album] of [
+    ['Ana - Hours', 'Hours - Ana', 'Ana', 'Hours'], ['Ana - Hours', 'Ana - Hours', 'Ana', 'Hours'],
+    ['Ana - Hours (Deluxe) [16Bit-44.1kHz]', 'Hours (Deluxe) - Ana', 'Ana', 'Hours (Deluxe)'], ['Ana - Hours (Deluxe)', 'Hours - Ana [FLAC 24-96]', 'Ana', 'Hours (Deluxe)'],
+    ['Ana & Beto - Hours - Live', 'Hours - Live - Ana & Beto', 'Ana & Beto', 'Hours - Live'], ['Ana - Ana', 'Ana - Ana', 'Ana', 'Ana'], ['Ana - ✨', '✨ - Ana', 'Ana', '✨']
+  ]) {
+    assert.deepEqual(fromFolder(inner, outer), { artist, album, year: null }, `${outer} / ${inner}`)
+    const [disc, ...more] = buildModel([1, 2].map((n) => audio(`${outer}\\${inner}\\0${n}. Song.flac`)))
+    assert.deepEqual([disc.artist, disc.title, disc.tracks.length, more.length], [artist, album, 2, 0])
+  }
+  assert.deepEqual(fromFolder('Nights - Beto', 'Ana - Hours'), { artist: 'Ana - Hours', album: 'Nights - Beto', year: null }, 'others are as they were')
+  // Its guests are still its artist's, though only the folder says whose it is.
+  assert.equal(buildModel([['Ana', 1], ['Ana & Beto', 2], ['Caro', 3]].map(([by, n]) => audio(`Ana - Hours\\Hours - Ana\\${n}.flac`, { artist: String(by), album: 'Hours', title: `S${n}` })))[0].artist, 'Ana')
+})
+
+test('a song whose name is only a symbol is as good as any', () => {
+  const songs = ['🪐', 'Dawn', 'Noon', '✨', 'Dusk', '❤️', 'Night', 'Again', '🌎', 'Never', '♾️', 'End']
+  const all = (/** @type {string} */ kind, /** @type {(song: string, i: number) => object} */ says, dir = 'Ana - Hours') => songs.map((song, i) => audio(`${dir}\\${String(i + 1).padStart(2, '0')}. ${song}.${kind}`, { durationMs: 200000, artist: 'Ana', album: 'Hours', ...says(song, i) }))
+  const plain = /[a-z]/i
+  for (const says of [(/** @type {string} */ title, /** @type {number} */ i) => ({ title, number: i + 1 }), () => ({}), (/** @type {string} */ title) => (plain.test(title) ? { title } : {})]) {
+    const [disc, ...more] = buildModel(all('flac', says))
+    assert.equal(more.length, 0)
+    assert.deepEqual(disc.tracks.map((t) => t.title), songs)
+  }
+  // In two formats, all or half of them in each, of one length and with no numbers: each is still itself.
+  const one = (/** @type {string} */ title, /** @type {string} */ kind) => audio(`Ana - Hours\\${title}.${kind}`, { durationMs: 200000, artist: 'Ana', album: 'Hours', title })
+  for (const files of [songs.flatMap((title) => [one(title, 'flac'), one(title, 'wav')]), songs.map((title, i) => one(title, i % 2 ? 'wav' : 'flac'))]) {
+    const [both, ...others] = buildModel(files)
+    assert.equal(others.length, 0)
+    assert.deepEqual(both.tracks.map((t) => t.title).sort(), [...songs].sort())
+  }
+  // And so are the discs, and who made them.
+  const discs = buildModel(['❤️', '♾️', '✨'].map((album, i) => audio(`All\\${i}.flac`, { artist: 'Ana', album, title: 'S' })))
+  assert.deepEqual([discs.length, new Set(discs.map((d) => d.id)).size], [3, 3])
+})
+
 test('without tags the folders make the discs, and CD1 and CD2 are one', () => {
   const discs = buildModel([
     audio('Ana\\Uno\\01 - First.flac'), audio('Ana\\Uno\\02 - Second.flac'),
