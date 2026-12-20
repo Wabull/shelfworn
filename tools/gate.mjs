@@ -118,10 +118,11 @@ async function known(n) {
 
 /** Puts the page on the screen that is asked for. @param {import('puppeteer-core').Page} page */
 async function onScreen(page) {
-  await page.setViewport(SCREEN)
-  if (!values.hz) return
-  await page.evaluateOnNewDocument(atPaceOf, Number(values.hz))
-  await page.reload()
+  if (values.hz) {
+    await page.waitForFunction(() => /** @type {any} */ (window).cds, { timeout: 60000, polling: 50 })
+    await page.evaluate(atPaceOf, Number(values.hz))
+  }
+  await page.setViewport(SCREEN) // another size, so it looks again at how fast the screen is
 }
 
 /** Pictures of a scene. @param {import('puppeteer-core').Page} page @param {string} scene */
