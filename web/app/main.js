@@ -170,6 +170,8 @@ $('enter').addEventListener('click', async () => {
   $('enter').classList.add('gone')
   $('enter').setAttribute('tabindex', '-1')
   const { cds, pages, sounds, hear } = await app
+  // The signature has the same box, so the door's is gone before it begins.
+  await Promise.allSettled([...document.querySelectorAll('#enter .box')].flatMap((box) => box.getAnimations()).filter((a) => a instanceof CSSTransition).map((a) => a.finished))
   const host = document.createElement('div')
   $('signature').append(host)
   const intro = createIntro(host, { version: 'stack', theme: 'dark', sound: true, audioContext: context, sounds: Object.fromEntries(Object.entries(sounds).map(([name, { data, start, gain }]) => [name, { src: data, start, gain }])) })

@@ -394,7 +394,11 @@ const wanted = process.argv.slice(2).filter((a) => !a.startsWith('--')).join(' '
 const waiting = Object.entries(VISITS).filter(([name]) => name.includes(wanted))
 /** @param {(typeof waiting)[number]} visit */
 async function go([name, [how, act]]) {
-  const v = await visit(how)
+  /** @type {Visit} */
+  const v = await visit(how).catch((/** @type {Error} */ error) => {
+    console.error(`NO  ${name}: it could not begin: ${error.message}`)
+    throw error
+  })
   try {
     const found = await act(v)
     assert.deepEqual(v.errors, [], 'errors')
