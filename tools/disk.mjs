@@ -99,10 +99,10 @@ try {
   // Without the silence of the wait it has to be the track, whole. The first play was cut short: the last beginning counts.
   const same = (/** @type {number} */ a, /** @type {number} */ b) => Math.abs(a - b) < 1 / 16384
   let begins = -1
-  for (let s = 0; s < heard.length - 600 && begins < 0; s++) {
+  for (let s = 0; s < heard.length - 600; s++) {
     let k = 0
     while (k < 500 && same(heard[s + k], original[k])) k++
-    if (k === 500 && s > 0) begins = s
+    if (k === 500) begins = s
   }
   assert.ok(begins >= 0, 'the track is in the recording')
   let [k, holes] = [0, 0]
