@@ -10,9 +10,9 @@ const dialog = /** @type {HTMLDialogElement} */ ($('music'))
 const path = /** @type {HTMLInputElement} */ ($('path'))
 const online = /** @type {HTMLInputElement} */ ($('online'))
 const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
-/** @param {string} what @param {object} [body] */
-async function ask(what, body) {
-  const res = await fetch(`/api/library${what}`, body && { method: 'POST', body: JSON.stringify(body) })
+/** @param {string} what */
+async function ask(what, body = {}) {
+  const res = await fetch(`/api/library${what}`, { method: 'POST', body: JSON.stringify(body) })
   if (!res.ok) throw new Error(`${what}: ${res.status}`)
   return res.json()
 }

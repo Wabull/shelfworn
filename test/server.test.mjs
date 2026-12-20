@@ -219,6 +219,41 @@ test('who comes from outside does not become this PC by saying so', async () => 
   })
 })
 
+test('the folders and AIMP are only for the page this very server sent', async () => {
+  /** @type {any[]} */
+  const done = []
+  const library = /** @type {any} */ ({ status: () => ({ folders: ['secret'] }), find: async () => (done.push('find'), []), refresh: async () => done.push('refresh'), setFolders: async () => done.push('folders'), setOnline: async () => done.push('online') })
+  await withServer([nothing, { library, ask: async (call) => (done.push(call.tool), { status: 200, body: {} }) }], async () => {
+    const here = `127.0.0.1:${port}`
+    const ask = async (/** @type {Record<string, string>} */ headers) => {
+      const all = []
+      for (const path of ['/api/library', '/api/library/find', '/api/library/folders', '/api/library/refresh', '/api/library/online', '/api/dj/now', '/api/%64j/now']) {
+        for (const method of ['GET', 'POST']) all.push(await get(path, { method, headers, body: method === 'POST' ? '{}' : undefined }))
+      }
+      return all
+    }
+    // What `tailscale serve` adds to all it brings, and nobody who comes through it can take away.
+    const brought = { 'x-forwarded-host': 'localhost:47800', 'x-forwarded-proto': 'https', 'x-forwarded-for': '100.64.0.7' }
+    for (const headers of /** @type {Record<string, string>[]} */ ([
+      { host: here }, { host: `localhost:${port}` }, // nothing says it is the page
+      { host: 'localhost:47800' }, { host: 'localhost:47800', origin: 'http://localhost:47800' }, { host: '127.0.0.1:1', origin: 'http://127.0.0.1:1' }, // another port's name
+      { host: here, origin: 'null' }, { host: here, origin: `http://localhost:${port}` }, { host: here, origin: `https://${here}` },
+      { host: here, origin: `http://${here}`, ...brought }, { host: `localhost:${port}`, origin: `http://localhost:${port}`, ...brought },
+      { host: here, origin: `http://${here}`, forwarded: 'for=100.64.0.7' }
+    ])) for (const said of await ask(headers)) assert.equal(said.status, 403, JSON.stringify(headers))
+    assert.deepEqual(done, [])
+    assert.equal((await get('/', { headers: { host: here, ...brought } })).status, 403, 'nor is the rest for who was brought here')
+    assert.equal((await get('/', { headers: { host: 'localhost:47800' } })).status, 403)
+
+    for (const host of [here, `localhost:${port}`]) {
+      const said = await get('/api/library', { method: 'POST', headers: { host, origin: `http://${host}` } })
+      assert.deepEqual([said.status, JSON.parse(said.bytes)], [200, { folders: ['secret'] }])
+      assert.equal((await get('/api/library/find', { method: 'POST', headers: { host, origin: `http://${host}` } })).status, 200)
+    }
+    assert.deepEqual(done, ['find', 'find'])
+  })
+})
+
 test('few covers are read at once, however many are asked for, and all of them come', async () => {
   let [now, most] = [0, 0]
   const cover = async () => {

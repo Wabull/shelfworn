@@ -173,7 +173,7 @@ try {
   await page.screenshot({ path: 'shots/first-broke.png' }).catch(() => {})
   console.error('As it was:', await page.evaluate(async () => ({
     note: document.getElementById('note')?.textContent, says: document.getElementById('music-says')?.textContent, panel: Boolean(document.querySelector('#music[open]')),
-    folders: (await (await fetch('/api/library')).json()).folders.map((/** @type {{ trouble: string | null }} */ f) => f.trouble)
+    folders: (await (await fetch('/api/library', { method: 'POST' })).json()).folders.map((/** @type {{ trouble: string | null }} */ f) => f.trouble)
   })).catch(String))
   throw error
 } finally {

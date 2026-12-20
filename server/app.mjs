@@ -22,6 +22,10 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const ABOUT = { version: JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')).version, windows: `${system()} ${release()}` }
 /** All there is for the page outside, besides its own files: orders to AIMP, the music's folders, this PC's card and whatever comes later are not. */
 const OUTSIDE = /^\/api\/(albums$|config$|(cover|tracks|audio)\/)/
+/** What opens the PC's folders or gives orders to AIMP: never without the page's own word for it. */
+const OURS = /^\/api\/(library|dj)(\/|$)/
+/** What a proxy says of whom it brings. `tailscale serve` always does, and nobody who comes through it can take it away. */
+const BROUGHT = ['forwarded', 'x-forwarded-for', 'x-forwarded-host']
 /** The sides a cover is made smaller to for the page outside, in pixels. */
 const SIZES = ['512', '1024']
 const WEEK = 'private, max-age=604800'
@@ -92,14 +96,19 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
       res.end(type.startsWith('application/json') ? JSON.stringify(body) : body)
     }
     try {
-      // Only this server's own page: no other site, and no other name that resolves here.
+      // Only this server's own page, at the port it is really at: no other site, no other name that resolves
+      // here, and nobody brought from outside, who could write this PC's name on all they send.
       const host = req.headers.host ?? ''
       const origin = req.headers.origin
-      if (!(away ? host === outside : /^(127\.0\.0\.1|localhost):\d+$/.test(host)) || (origin !== undefined && origin !== `${away ? 'https' : 'http'}://${host}`)) return send(403, { error: 'forbidden' })
+      const port = req.socket.localPort
+      const here = [`127.0.0.1:${port}`, `localhost:${port}`].includes(host) && !BROUGHT.some((name) => name in req.headers)
+      if (!(away ? host === outside : here) || (origin !== undefined && origin !== `${away ? 'https' : 'http'}://${host}`)) return send(403, { error: 'forbidden' })
       const url = new URL(req.url ?? '/', `http://${host}`)
       const path = decodeURIComponent(url.pathname)
 
       if (away && path.startsWith('/api/') && !OUTSIDE.test(path)) return send(403, { error: 'only_here' })
+      // A browser says whose page asks with every POST, and not with a GET: so all of these are asked for by POST.
+      if (OURS.test(path) && origin === undefined) return send(403, { error: 'forbidden' })
       /** Over a telephone's connection every byte counts. @param {Buffer | string} body @param {string} type @param {string} tag what it is, and which version */
       const squeezed = async (body, type, tag) => {
         const how = away ? /** @type {const} */ (['br', 'gzip']).find((h) => new RegExp(`\\b${h}\\b`).test(String(req.headers['accept-encoding']))) : undefined
@@ -114,20 +123,17 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
         for await (const chunk of req) if ((text += chunk).length > most) return null
         return text ? JSON.parse(text) : {}
       }
-      if (path.startsWith('/api/library')) {
+      if (/^\/api\/library(\/|$)/.test(path)) {
         if (!library) return send(404, { error: 'not found' })
-        if (req.method === 'GET') {
-          if (path === '/api/library') return send(200, library.status())
-          if (path === '/api/library/find') return send(200, await library.find())
-        }
         if (req.method !== 'POST') return send(405, { error: 'POST only' })
         const body = await sent(65536)
         if (!body) return send(413, { error: 'too large' })
+        if (path === '/api/library/find') return send(200, await library.find())
         if (path === '/api/library/choose') return send(200, { path: await choose(String(body.title ?? '').slice(0, 200)) })
         if (path === '/api/library/folders') await library.setFolders(body.folders)
         else if (path === '/api/library/refresh') void library.refresh()
         else if (path === '/api/library/online') await library.setOnline(body.on === true)
-        else return send(404, { error: 'not found' })
+        else if (path !== '/api/library') return send(404, { error: 'not found' })
         return send(200, library.status())
       }
       if (path.startsWith('/api/dj/')) {

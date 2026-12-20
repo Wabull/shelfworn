@@ -251,7 +251,7 @@ const PARTS = {
     let it = await open(n, true)
     await it.page.waitForFunction(() => /** @type {any} */ (window).cds?.shown(), { timeout: 120000, polling: 50 })
     const seen = performance.now() - it.began
-    const status = () => it.page.evaluate(async () => (await fetch('/api/library')).json())
+    const status = () => it.page.evaluate(async () => (await fetch('/api/library', { method: 'POST' })).json())
     while ((await status()).phase !== 'ready') await wait(50)
     const read = performance.now() - it.began
     await wait(1500)

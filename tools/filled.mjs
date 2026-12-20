@@ -78,7 +78,7 @@ try {
   await picture('4-switch')
   assert.equal(await page.$eval('#online', (e) => /** @type {HTMLInputElement} */ (e).checked), true)
   await page.click('#online')
-  await page.waitForFunction(() => fetch('/api/library').then((r) => r.json()).then((s) => !s.online))
+  await page.waitForFunction(() => fetch('/api/library', { method: 'POST' }).then((r) => r.json()).then((s) => !s.online))
   await page.keyboard.press('Escape')
   await until('albums.every((a) => !a.hasCover) && [...skins.values()].every((s) => s.skin && !s.skin.blind)')
   assert.equal(library.tracks(library.albums[0].id)[0].title, 'Track 01')
