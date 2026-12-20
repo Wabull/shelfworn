@@ -184,6 +184,13 @@ test('nothing runs in the page but its own files, nor in what it starts', async 
   for (const worker of ['/src/painter.js', '/src/players/feeder.js']) assert.equal((await get(worker)).policy, page.policy, worker)
 })
 
+test('a page the browser kept from before this policy is sent again, with it', async () => {
+  const { size, mtimeMs } = statSync(new URL('../public/index.html', import.meta.url))
+  const again = await get('/', { headers: { 'if-none-match': `"/_${size}_${Math.round(mtimeMs)}"` } })
+  assert.equal(again.status, 200)
+  assert.ok(again.policy)
+})
+
 test('a file that has not changed is not sent again', async () => {
   const first = await get('/src/main.js')
   assert.equal((await get('/src/main.js', { headers: { 'if-none-match': first.tag } })).status, 304)

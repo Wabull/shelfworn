@@ -29,6 +29,8 @@ const POLICY = [
   "default-src 'none'", `script-src ${["'self'", ...WRITTEN].join(' ')}`, "style-src 'self'", "style-src-attr 'unsafe-inline'", "img-src 'self' blob:", "font-src 'self'", "connect-src 'self' blob:", "media-src blob:",
   "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"
 ].join('; ')
+/** Part of every file's tag: a browser told that its copy is still good goes on with the policy it came with. */
+const RULES = createHash('sha1').update(POLICY).digest('hex').slice(0, 8)
 /** What opens the PC's folders or gives orders to AIMP: never without the page's own word for it. */
 const OURS = /^\/api\/(library|dj)(\/|$)/
 /** What a proxy says of whom it brings. `tailscale serve` always does, and nobody who comes through it can take it away. */
@@ -207,7 +209,7 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
       const file = fileFor(path)
       const info = file ? await stat(file).catch(() => null) : null
       if (!file || !info?.isFile()) return send(404, { error: 'not found' })
-      const tag = `${path} ${info.size} ${Math.round(info.mtimeMs)}`.replace(/[^\x21\x23-\x7e]/g, '_')
+      const tag = `${path} ${info.size} ${Math.round(info.mtimeMs)} ${RULES}`.replace(/[^\x21\x23-\x7e]/g, '_')
       if (req.headers['if-none-match']?.includes(`"${tag}"`)) return res.writeHead(304, { 'cache-control': 'no-cache', etag: `"${tag}"` }).end()
       return await squeezed(await readFile(file), TYPES[extname(file)] ?? 'application/octet-stream', tag, { 'content-security-policy': POLICY })
     } catch (error) {
