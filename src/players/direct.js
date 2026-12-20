@@ -12,12 +12,14 @@ import { createEar } from './ear.js'
  */
 
 const FADE = 0.012 // so stopping and starting never click
+const HEARD = { above: 2000, samples: 32768 } // how loud it is: above so many hertz, and over so many samples
 
 /** @param {import('./player.js').Listener} listener @param {import('./player.js').Where} where @returns {import('./player.js').Player & { output: () => { context: AudioContext, node: AudioNode, loud: GainNode } | null }} */
 export function directPlayer({ changed, trouble }, { far = false }) {
   const feeder = new Worker('/src/players/feeder.js', { type: 'module' })
   const ask = (/** @type {import('./feeder.js').Ask} */ what, /** @type {Transferable[]} */ ...give) => feeder.postMessage(what, give)
-  /** @type {{ context: AudioContext, node: AudioWorkletNode, gain: GainNode, loud: GainNode } | null} */
+  const samples = new Float32Array(HEARD.samples)
+  /** @type {{ context: AudioContext, node: AudioWorkletNode, gain: GainNode, loud: GainNode, meter: AnalyserNode } | null} */
   let out = null
   let level = 1
   const loudness = () => level ** 3 // the ear hears ratios, not amounts
@@ -37,6 +39,9 @@ export function directPlayer({ changed, trouble }, { far = false }) {
     const gain = new GainNode(context, { gain: 0 })
     const loud = new GainNode(context, { gain: loudness() })
     node.connect(gain).connect(loud).connect(context.destination)
+    // A branch that ends here: what goes to the speakers does not pass through it.
+    const meter = new AnalyserNode(context, { fftSize: HEARD.samples })
+    loud.connect(new BiquadFilterNode(context, { type: 'highpass', frequency: HEARD.above })).connect(meter)
     node.port.onmessage = ({ data }) => {
       if (data.session !== session || !tape) return
       const before = current(tape).index
@@ -48,7 +53,7 @@ export function directPlayer({ changed, trouble }, { far = false }) {
         tell()
       }
     }
-    out = { context, node, gain, loud }
+    out = { context, node, gain, loud, meter }
     const { port1, port2 } = new MessageChannel()
     node.port.postMessage({ feeder: port1 }, [port1])
     ask({ reel: port2, rate }, port2)
@@ -145,6 +150,11 @@ export function directPlayer({ changed, trouble }, { far = false }) {
     position,
     async seek(at) {
       if (tape) void run(tape.albumId, tape.tracks, current(tape).index, at, tape.paused)
+    },
+    loudness() {
+      if (!out) return null
+      out.meter.getFloatTimeDomainData(samples)
+      return 10 * Math.log10(samples.reduce((sum, x) => sum + x * x, 0) / samples.length + 1e-12)
     },
     ear: (n) => out && createEar(out.context, out.gain, n),
     output: () => out

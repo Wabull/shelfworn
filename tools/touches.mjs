@@ -38,6 +38,7 @@ try {
     await wait(200)
     return page.evaluate(() => [.../** @type {any} */ (window).heard])
   }
+  const press = (/** @type {string} */ what) => () => page.evaluate((what) => /** @type {HTMLElement} */ (document.querySelector(what)).click(), what)
   const call = (/** @type {string} */ what) => () => page.evaluate((what) => void /** @type {any} */ (window).cds[what](Math.round(/** @type {any} */ (window).cds.state.goal)), what)
   // The audio is brought once nothing moves, and without a card the discs take long to settle.
   const pictures = () => page.evaluate(() => /** @type {any} */ (window).cds.frames.length)
@@ -58,9 +59,17 @@ try {
   const [open] = await after(call('toggleLid'), 1)
   await page.evaluate(() => void (/** @type {any} */ (window).cds.now.playing = true))
   const [under] = await after(call('toggleLid'), 1)
-  assert.ok(open > 0 && under > 0 && under < open / 3, `${open} and ${under}`)
+  assert.ok(open > 0 && under > 0 && under < open / 2, `${open} and ${under}`)
   await page.evaluate(() => void (/** @type {any} */ (window).cds.now.playing = false))
   step(`taking a case, opening it and closing it are heard; with a disc sounding, ${Math.round(-20 * Math.log10(under / open))} dB less`)
+
+  assert.equal((await after(call('leave'), 1)).length, 1, 'putting it back')
+  await wait(1500)
+  for (const [what, act] of /** @type {[string, () => Promise<unknown>][]} */ ([
+    ['another view', () => page.keyboard.press('2')], ['another view, by its button', press('#views button:nth-child(3)')], ['another order', () => page.keyboard.press('s')],
+    ['the menu', press('#more')], ['closing the menu', () => page.keyboard.press('Escape')], ['the help', () => page.keyboard.type('?')], ['closing the help', () => page.keyboard.press('Escape')]
+  ])) assert.equal((await after(act)).length, 1, what)
+  step('putting it back, another view, another order, and the menu and the help are one sound each')
 
   assert.equal(await page.evaluate(() => /** @type {any} */ (window).cds.turnTouches()), false)
   assert.deepEqual(await after(call('toggleLid')), [])

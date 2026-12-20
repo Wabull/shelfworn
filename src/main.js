@@ -986,6 +986,7 @@ function controls() {
 
 function show(/** @type {string} */ view) {
   if (state.chosen || state.then) return
+  if (view !== state.view) touches.did('view')
   state.view = view
   state.goal = Math.round(state.goal)
   zoomOut()
@@ -998,6 +999,7 @@ const nextOrder = () => orderBy(ORDERS[(ORDERS.indexOf(rows.by()) + 1) % ORDERS.
 /** @param {typeof ORDERS[number]} by */
 function orderBy(by) {
   if (state.then || by === rows.by()) return
+  touches.did('order')
   const sounding = state.chosen ? -1 : placed.findIndex((p) => p.seen && p.album === now.albumId)
   const moved = rows.change(by, slots[sounding] ?? Math.round(state.goal))
   if (state.chosen) rows.settle()
@@ -1106,11 +1108,14 @@ const touches = createTouches({
     const { loadSounds } = await import(/** @type {string} */ ('/brand/shelfworn-intro.js'))
     return { context, files: await loadSounds(context) }
   },
+  music: () => player.loudness?.() ?? null,
   vibrate: matchMedia('(pointer: coarse)').matches && 'vibrate' in navigator ? (ms) => navigator.vibrate(ms) : null,
   still: () => restful.matches
 })
 for (const what of ['pointerdown', 'keydown']) addEventListener(what, touches.wake)
+// Last, when what the button does has been heard already if it has a sound of its own.
 addEventListener('click', (e) => e.target instanceof Element && e.target.closest('button') && touches.did('button'))
+addEventListener('close', (e) => e.target instanceof HTMLDialogElement && touches.did('shut'), true)
 addEventListener('keyup', () => {
   if (!keyboard.repeats) return
   keyboard.repeats = false
@@ -1126,6 +1131,7 @@ function turnTouches() {
 
 function leave() {
   if (!state.chosen) return
+  touches.did('back')
   cut(() => {
     putBack()
     zoomOut(true)
@@ -1209,8 +1215,21 @@ if (output !== 'aimp') player.volume(sound.level) // AIMP has its own
 /** With a case close up, its album; anywhere else whatever was sounding, or else the album in front. */
 function playOrPause() {
   const albumId = state.chosen?.album.id ?? now.albumId ?? rows.album(Math.round(state.goal)).id
+  const pauses = now.playing && albumId === now.albumId
+  if (!pauses) touches.did('play')
   if (albumId !== now.albumId) void player.play(albumId)
-  else void (now.playing ? player.pause() : player.resume())
+  else void (pauses ? player.pause() : player.resume())
+  if (pauses) touches.did('pause') // the music is gone already: it is heard as in silence
+}
+/** @param {1 | -1} by */
+function skip(by) {
+  if (now.albumId) touches.did('skip')
+  void player.skip(by)
+}
+/** @param {string} albumId @param {string} trackId */
+function playTrack(albumId, trackId) {
+  touches.did('play')
+  void player.play(albumId, trackId)
 }
 
 /** @param {number} level */
@@ -1379,7 +1398,7 @@ canvas.addEventListener('pointerup', (e) => {
   }
   const c = state.chosen
   const track = c?.list?.tracks[trackUnder(e.clientX, e.clientY)]
-  if (c && track) void player.play(c.album.id, track.id)
+  if (c && track) playTrack(c.album.id, track.id)
   else if (c?.opening && stage.onDisc(placed[0], e.clientX, e.clientY)) playOrPause()
   else if (c) toggleLid()
   else choose(slots[i])
@@ -1439,7 +1458,7 @@ function enter() {
   const c = state.chosen
   if (!c) return choose(Math.round(state.goal))
   const track = c.opening && keyboard.used ? c.list?.tracks[c.list.over] : undefined
-  if (track) void player.play(c.album.id, track.id)
+  if (track) playTrack(c.album.id, track.id)
   else toggleLid()
 }
 
@@ -1487,10 +1506,10 @@ const KEY = {
   0: { act: () => zoomOut() },
   ' ': { act: playOrPause },
   MediaPlayPause: { act: playOrPause },
-  n: { act: () => void player.skip(1) },
-  MediaTrackNext: { act: () => void player.skip(1) },
-  p: { act: () => void player.skip(-1) },
-  MediaTrackPrevious: { act: () => void player.skip(-1) },
+  n: { act: () => skip(1) },
+  MediaTrackNext: { act: () => skip(1) },
+  p: { act: () => skip(-1) },
+  MediaTrackPrevious: { act: () => skip(-1) },
   m: { act: () => setVolume(sound.level, !sound.muted) },
   Home: { act: () => goTo(0) },
   End: { act: () => goTo(albums.length - 1) },
@@ -1505,7 +1524,12 @@ const KEY = {
     }
   },
   f: { act: () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()) },
-  '?': { act: () => help.showModal() },
+  '?': {
+    act() {
+      touches.did('button')
+      help.showModal()
+    }
+  },
   ...Object.fromEntries(VIEWS.map(({ id }, i) => [String(i + 1), { act: () => show(id) }]))
 }
 
@@ -1652,10 +1676,11 @@ async function askPace() {
   quality.screen(times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b)[6])
 }
 document.addEventListener('visibilitychange', wake)
-/** The sounds of the hand, once nothing moves. */
+/** The sounds of the hand, once nothing moves, or soon if something does not stop: a disc that sounds turns all the time. */
 async function bringTouches() {
+  const end = performance.now() + 4000
   do await new Promise((resolve) => setTimeout(resolve, 400))
-  while (running)
+  while (running && performance.now() < end)
   touches.prepare()
 }
 
