@@ -81,6 +81,7 @@ const stage = await createStage(canvas, {
   taken() {
     clearTimeout(unanswered)
     unanswered = window.setTimeout(noCard, 8000)
+    rest() // a picture that was being drawn may have broken off half way: with the card back, all starts again
     quality.worse(performance.now())
   },
   given() {
@@ -866,6 +867,8 @@ function placeGuides() {
 
 let before = 0
 let running = false
+/** The picture that was asked for. */
+let next = 0
 let frozen = false
 /** When the last whole picture was drawn, if it was the one before. */
 let lastWhole = 0
@@ -892,12 +895,15 @@ function frame(/** @type {number} */ t) {
     fit()
   }
   lastWhole = calm <= 2 ? t : 0
-  if ((moving || stage.light() || discs !== 'still' || glass.changing()) && !document.hidden && !frozen) requestAnimationFrame(frame)
-  else {
-    running = false
-    before = 0
-    lastWhole = 0
-  }
+  if ((moving || stage.light() || discs !== 'still' || glass.changing()) && !document.hidden && !frozen) next = requestAnimationFrame(frame)
+  else rest()
+}
+/** No more pictures until somebody asks. */
+function rest() {
+  cancelAnimationFrame(next)
+  running = false
+  before = 0
+  lastWhole = 0
 }
 /** Nothing is drawn while nothing moves: a still shelf costs the graphics card nothing. */
 function wake() {
@@ -908,7 +914,7 @@ function wake() {
 function again() {
   if (running || frozen) return
   running = true
-  requestAnimationFrame(frame)
+  next = requestAnimationFrame(frame)
 }
 
 // --- Going places -----------------------------------------------------------------------------------
