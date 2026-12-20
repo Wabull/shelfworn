@@ -1,7 +1,7 @@
 // Just enough FLAC to hand its frames, one by one, to the browser's decoder: where the sound
 // starts, and where each frame ends. Pure: node --test checks it.
 
-import { join, whole } from './bytes.js'
+import { whole } from './bytes.js'
 
 const CRC8 = Uint8Array.from({ length: 256 }, (_, i) => {
   let c = i
@@ -14,21 +14,18 @@ const CRC16 = Uint16Array.from({ length: 256 }, (_, i) => {
   return c
 })
 
+// A file can say any size of itself. These are far more than any music has.
+const BLOCKS = 1024 // of names, covers and the like before the sound
+const FRAME = 4 << 20 // bytes: the largest there can be, of 65,535 samples in eight channels, takes about two million
+
 /**
- * The file's description, or null while `bytes` does not reach it yet. Covers sit before the
- * sound, so `start` can be megabytes away.
- * @param {Uint8Array} bytes
- * @returns {{ rate: number, channels: number, samples: number, block: number, start: number, description: Uint8Array<ArrayBuffer> } | null}
+ * The file's description, or null when there is not even that.
+ * @param {Uint8Array} bytes its first ones
+ * @returns {{ rate: number, channels: number, samples: number, block: number, description: Uint8Array<ArrayBuffer> } | null}
  */
 export function streamInfo(bytes) {
   if (bytes.length < 42) return null
   if (String.fromCharCode(...bytes.subarray(0, 4)) !== 'fLaC' || (bytes[4] & 0x7f) !== 0) throw new Error('not FLAC')
-  let start = 4
-  for (let last = false; !last; ) {
-    if (bytes.length < start + 4) return null
-    last = (bytes[start] & 0x80) !== 0
-    start += 4 + ((bytes[start + 1] << 16) | (bytes[start + 2] << 8) | bytes[start + 3])
-  }
   const description = bytes.slice(0, 42)
   description[4] = 0x80 // the only block the decoder is told about
   return {
@@ -36,9 +33,22 @@ export function streamInfo(bytes) {
     channels: ((bytes[20] >> 1) & 7) + 1,
     samples: (bytes[21] & 15) * 2 ** 32 + (((bytes[22] << 24) | (bytes[23] << 16) | (bytes[24] << 8) | bytes[25]) >>> 0),
     block: (bytes[8] << 8) | bytes[9],
-    start,
     description: /** @type {Uint8Array<ArrayBuffer>} */ (description)
   }
+}
+
+/** Where the sound starts. Covers sit before it, megabytes of them: they are stepped over, not read. @param {import('./bytes.js').Bytes} file */
+export async function soundStart(file) {
+  let start = 4
+  let here = { from: 0, bytes: await file.read(0) }
+  for (let n = 0; n < BLOCKS; n++) {
+    if (start + 4 > here.from + here.bytes.length) here = { from: start, bytes: await whole(file, start, 4096) }
+    const b = here.bytes.subarray(start - here.from)
+    if (b.length < 4) break
+    start += 4 + ((b[1] << 16) | (b[2] << 8) | b[3])
+    if (b[0] & 0x80) return start
+  }
+  throw new Error('unreadable')
 }
 
 /** Bytes a frame's header can take. */
@@ -88,18 +98,21 @@ export function findFrame(bytes, block) {
 
 /**
  * Cuts a FLAC's sound into frames. A frame ends where its checksum closes and the header of the
- * very next frame begins; a look-alike inside the sound passes neither test.
+ * very next frame begins; a look-alike inside the sound passes neither test. One that grows past any
+ * frame there can be is the last: what follows is damaged, or is no sound, and it gives null from then on.
  */
 export function frameCutter() {
   let held = new Uint8Array(0)
   let seen = 0 // bytes of the current frame already added to its checksum
   let crc = 0
   let closed = 0 // the last place where the checksum closed
+  let over = false
   /** @type {ReturnType<typeof header>} */
   let current = null
 
-  /** @param {Uint8Array} bytes @param {boolean} [last] @returns {Uint8Array<ArrayBuffer>[]} */
+  /** @param {Uint8Array} bytes @param {boolean} [last] @returns {Uint8Array<ArrayBuffer>[] | null} */
   return function cut(bytes, last = false) {
+    if (over) return null
     const all = new Uint8Array(held.length + bytes.length)
     all.set(held)
     all.set(bytes, held.length)
@@ -124,9 +137,11 @@ export function frameCutter() {
       }
       crc = ((crc << 8) & 0xffff) ^ CRC16[(crc >> 8) ^ all[i]]
     }
-    if (last) {
+    over = last || all.length - from > FRAME
+    if (over) {
       // What follows the last frame, if anything, is a tag.
-      const stop = crc === 0 ? all.length : closed
+      const stop = last && crc === 0 ? all.length : closed
+      if (!last && stop <= from) throw new Error('damaged FLAC')
       if (stop > from) frames.push(all.slice(from, stop))
       held = new Uint8Array(0)
       return frames
@@ -142,14 +157,10 @@ const LOOK = 1 << 17 // bytes read to find a frame: several fit
 
 /** @param {import('./bytes.js').Bytes} file @returns {Promise<import('./bytes.js').Sound>} */
 export async function openFlac(file) {
-  let head = await file.read(0)
-  let info = streamInfo(head)
-  while (!info && head.length < file.total) {
-    head = join(head, await file.read(head.length))
-    info = streamInfo(head)
-  }
+  const info = streamInfo(await whole(file, 0, 42))
   if (!info) throw new Error('empty_file')
-  const { rate, channels, samples, block, start, description } = info
+  const { rate, channels, samples, block, description } = info
+  const start = await soundStart(file)
 
   /**
    * Where to start reading to hear a sample: the place of a frame a little before it, and that
@@ -174,7 +185,9 @@ export async function openFlac(file) {
     while (from < file.total) {
       const bytes = await file.read(from)
       from += bytes.length
-      yield cut(bytes, from >= file.total)
+      const some = cut(bytes, from >= file.total)
+      if (!some) return
+      yield some
     }
   }
   return {

@@ -7,6 +7,8 @@ const PIECE = 1 << 20
 const TABLES = 128 << 20 // bytes of the whole `moov`, with its cover
 const PACKET = 16 << 20 // bytes of a packet
 const SAMPLES = 1 << 16 // in a packet
+const PACKETS = 1 << 24 // in a file: more than four days of music
+const TOGETHER = 4096 // packets handed over at once
 const BOXES = 8192 // one beside another
 const HOPS = 64 // boxes before the `moov`
 /** @typedef {{ type: string, from: number, to: number }} Box */
@@ -110,7 +112,7 @@ export async function openMp4(file) {
     const count = v.getUint32(stsz.from + 8)
     const same = v.getUint32(stsz.from + 4)
     // Each packet has its size in the list, or they all have one and fit in the file.
-    if (count > (same ? file.total / same : (stsz.to - stsz.from - 12) / 4)) throw new Error('unreadable')
+    if (count > PACKETS || count > (same ? file.total / same : (stsz.to - stsz.from - 12) / 4)) throw new Error('unreadable')
     const sizeOf = (/** @type {number} */ i) => same || v.getUint32(stsz.from + 12 + i * 4)
     /** Where each packet is, and one more: where the last one ends. */
     const places = new Float64Array(count)
@@ -149,7 +151,7 @@ export async function openMp4(file) {
       while (i < count) {
         // As many as lie together, at once.
         let end = i + 1
-        while (end < count && places[end] === places[end - 1] + sizeOf(end - 1) && places[end] + sizeOf(end) - places[i] <= PIECE) end++
+        while (end < count && end - i < TOGETHER && places[end] === places[end - 1] + sizeOf(end - 1) && places[end] + sizeOf(end) - places[i] <= PIECE) end++
         const from = places[i]
         const bytes = await whole(file, from, places[end - 1] + sizeOf(end - 1) - from)
         const some = []
