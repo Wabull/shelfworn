@@ -38,9 +38,12 @@ The controls come when you move the mouse, click on the background or press a ke
 | Show or hide letters and years | menu | `H` |
 | Go to another letter or other years | click on the letter or the year | `PgUp` `PgDn` |
 | Go to the disc that is playing | menu, or double click on the background | `L` |
+| Lyrics of what is playing, when its file has them | menu; those without times move with the wheel | `T`; `PgUp` `PgDn` |
 | Back | button | `Esc` |
 | Full screen | menu | `F` |
 | See the keys, choose the language (English or Spanish) | menu | `?` |
+
+Lyrics come only from your own files: written inside the song, or in an `.lrc` file of the same name beside it. Nothing is looked for on the internet.
 
 A laptop without a graphics card of its own gets a simpler plastic, so that it moves well.
 

@@ -1,5 +1,6 @@
 // What a cover does not bring is made from it: the disc's print and the worn paper of the spine.
 // Everything is drawn in memory and sent to the graphics card; nothing is saved.
+import { MARGIN, PAGE, printedOn, TYPE } from './booklet.js'
 import { drawing } from './frame.js'
 import { listLayout, PRINT } from './tracklist.js'
 
@@ -340,6 +341,63 @@ export function trackList(cover, album, titles, w = 1408, quiet = []) {
   let vivid = /** @type {Rgb} */ (colourful ? ink : [255, 226, 178])
   while (luma(vivid) < 0.76) vivid = mix(vivid, [255, 255, 255], 0.08)
   return { list: c, lengths, vivid }
+}
+
+/** The paper and the ink of an album's booklet: the spine's, with ink that reads. `vivid`: the title's. @typedef {{ paper: Rgb, ink: Rgb, vivid: Rgb }} Booklet */
+/** @param {CanvasImageSource} cover @returns {Booklet} */
+function bookletColours(cover) {
+  const { paper, ink, second } = coverColours(cover)
+  return luma(paper) < 0.42 ? { paper: mix(paper, [16, 16, 18], 0.15), ink: mix(second, [255, 250, 240], 0.5), vivid: ink } : { paper: mix(paper, [60, 56, 50], 0.14), ink: mix(second, [14, 12, 12], 0.75), vivid: ink }
+}
+
+/** What goes on each page of an album's booklet, for one song. @param {CanvasImageSource} cover @param {Album} album @param {string} title @param {string[]} lines */
+export function bookletPages(cover, album, title, lines) {
+  const { g } = canvas(1, 1)
+  const { face } = chances(album.id)
+  g.font = face.replace('{s}', '100')
+  return { pages: printedOn(title, lines, (text, size) => (g.measureText(text).width * size) / 100), ...bookletColours(cover) }
+}
+
+/**
+ * A page of the booklet: its paper, and how much ink there is in its alpha. The cover is all paper.
+ * @param {CanvasImageSource & { width: number, height: number }} cover @param {Album} album @param {{ rows: import('./booklet.js').Printed[], look: Booklet } | null} page null for the cover @param {number} side
+ * @returns {import('./painter.js').Pixels}
+ */
+export function bookletPage(cover, album, page, side) {
+  const { c, g } = canvas(side, side)
+  if (!page) {
+    const part = Math.min(cover.width, cover.height)
+    g.drawImage(cover, (cover.width - part) / 2, (cover.height - part) / 2, part, part, 0, 0, side, side)
+    const { data } = g.getImageData(0, 0, side, side)
+    for (let i = 3; i < data.length; i += 4) data[i] = 0
+    return { data, width: side, height: side }
+  }
+  const { rows, look: { paper, vivid } } = page
+  const cm = side / PAGE.width
+  const { face } = chances(album.id)
+  g.textBaseline = 'alphabetic'
+  g.fillStyle = '#fff'
+  for (const { line, text, y } of rows) {
+    g.font = face.replace('{s}', ((line < 0 ? TYPE.title : TYPE.size) * cm).toFixed(1))
+    g.fillText(text, MARGIN.left * cm, y * cm)
+  }
+  const { data } = g.getImageData(0, 0, c.width, c.height)
+  // The title is not a line that is sung: it goes on the paper in its own ink, always whole.
+  const heading = Math.max(0, ...rows.map(({ line, y }) => (line < 0 ? y + TYPE.title * 0.45 : 0))) * cm
+  const random = seeded(`${album.id} booklet`)
+  const cloud = clouds(random)
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const i = (y * side + x) * 4
+      const ink = data[i + 3] * (0.93 + 0.07 * random())
+      const [u, v] = [(x * 22) / side, (y * 22) / side]
+      const grain = 1 + (random() - 0.5) * 0.035 + (cloud(u, v) - 0.5) * 0.02
+      const title = y < heading ? ink / 255 : 0
+      for (let k = 0; k < 3; k++) data[i + k] = (paper[k] + (vivid[k] - paper[k]) * title) * grain
+      data[i + 3] = title ? 0 : ink
+    }
+  }
+  return { data, width: side, height: side }
 }
 
 /** Fine hairlines for the plastic: direction in red and green, depth in blue. */

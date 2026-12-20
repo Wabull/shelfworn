@@ -11,6 +11,12 @@ const LEAST = 13
 const STEEP = 50
 const FLAT = 0.3
 
+/** What lays a box of the page on a plane, its corner on the plane's first point. @param {Plane} plane @param {number} cm of the plane, for each of the box's pixels */
+export function laidOn({ from, right, up }, cm) {
+  const [a, b, c] = [right.clone().multiplyScalar(cm), up.clone().multiplyScalar(-cm), from.clone()].map((v) => v.divideScalar(from.z))
+  return `matrix3d(${[a.x, a.y, 0, a.z, b.x, b.y, 0, b.z, 0, 0, 1, 0, c.x, c.y, 0, 1].map((n) => Number(n.toPrecision(7))).join()})`
+}
+
 /**
  * @param {Plane} plane
  * @param {{ width: number, height: number, font: number, pad: number }} box the text's box in the page, the size of its letters and the room around them, in pixels
@@ -34,9 +40,8 @@ export function stand({ from, right, up }, { width, height, font, pad }, left) {
   const [x0, y0] = [pad + (width - 2 * pad) * left, height - pad - 0.14 * font]
   const start = from.clone().addScaledVector(right, -x0 * cm).addScaledVector(up, y0 * cm)
   if (start.z <= 0) return null
-  const [a, b, c] = [right.clone().multiplyScalar(cm), up.clone().multiplyScalar(-cm), start].map((v) => v.divideScalar(start.z))
   return {
-    transform: `matrix3d(${[a.x, a.y, 0, a.z, b.x, b.y, 0, b.z, 0, 0, 1, 0, c.x, c.y, 0, 1].map((n) => Number(n.toPrecision(7))).join()})`,
+    transform: laidOn({ from: start, right, up }, cm),
     at: (right, down) => point((right * width - x0) * cm, (y0 - down * height) * cm)
   }
 }

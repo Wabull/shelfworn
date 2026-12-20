@@ -11,6 +11,7 @@ import { hairlines } from './art.js'
 import { around, inLayers, touch } from './layers.js'
 import { lensFor, standBack } from './layouts.js'
 import { fineness, shownOf } from './quality.js'
+import { bentAt, PAGE } from './booklet.js'
 import { bevelsOf, onEdges } from './bevels.js'
 import { ROOM, BEFORE, BLUR, FINISH, GLASS, RIBBON, SOLID, STRETCH } from './shaders.js'
 import { onItsSide, PRINT } from './tracklist.js'
@@ -39,6 +40,7 @@ const SWEEP = new Box3(new Vector3(-21.4, -6.3, -0.7), new Vector3(7.2, 6.3, 14.
  * @typedef {{ x: number, y: number, width: number, height: number }} Row
  * @typedef {import('./layers.js').Rect} Rect
  * @typedef {{ ink: Texture, vivid: [number, number, number], lit: { rect: Row | null, amount: number }[], mark: number }} List its lines that stand out: `lit`, three at most; `mark` underlines the third
+ * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, there: number, book: import('./book.js').Book }} Held the booklet, out of its case; `there`: how much of it, while it comes out
  * @typedef {{ z: number, x: number, y: number }} Zoom how many times closer, and how far the picture moved, in half pictures
  * @typedef {{ track: number, trackShows: number, volume: number, volumeShows: number }} Gauge
  * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number, list?: List | null, tall?: boolean, gauge?: Gauge, focus?: number, fade?: number, seen?: boolean, bare?: boolean }} Placed `bare`: the disc alone, without its case; `tall`: it opens on its side, and its list is read that way; `focus`: lit as the one the keyboard is on; `fade`: how much of it there is, 1 if nothing is said; `seen`: filled in by draw
@@ -274,6 +276,73 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
       listInk.uLit.value[i] = rect ? amount : 0
       if (rect) listInk.uRows.value[i].set(rect.x / PRINT.width, rect.y / PRINT.height, rect.width / PRINT.width, rect.height / PRINT.height)
     })
+  }
+
+  // The booklet: a leaf that turns, the page under it, and what has been turned already.
+  const STRIPS = 28
+  const bookMatrix = new Matrix4()
+  const pageInk = { uPaper: { value: new Color() }, uInk: { value: new Color() }, uFaint: { value: 0 }, uThere: { value: 1 } }
+  const leafOf = () => {
+    const g = new BufferGeometry()
+    const index = Array.from({ length: STRIPS }, (_, i) => [0, 2, 1, 1, 2, 3].map((k) => i * 2 + k)).flat()
+    g.setIndex(index)
+    g.setAttribute('position', new Float32BufferAttribute(new Float32Array((STRIPS + 1) * 6), 3))
+    g.setAttribute('normal', new Float32BufferAttribute(new Float32Array((STRIPS + 1) * 6), 3))
+    g.setAttribute('uv', new Float32BufferAttribute(Array.from({ length: STRIPS + 1 }, (_, i) => [i / STRIPS, 1, i / STRIPS, 0]).flat(), 2))
+    const own = { uPage: { value: /** @type {Texture | null} */ (null) }, uPrinted: { value: false }, uLines: { value: [new Vector3(), new Vector3()] }, uOver: { value: 1 } }
+    const material = new ShaderMaterial({ vertexShader: SOLID.vertexShader, fragmentShader: SOLID.page, uniforms: { ...shared, ...pageInk, ...own }, side: DoubleSide, forceSinglePass: true, blending: NormalBlending, transparent: true })
+    let was = -1
+    return {
+      own, scene: group([[g, material]], bookMatrix),
+      /** @param {number} turned */
+      bend(turned) {
+        if (was === turned) return
+        was = turned
+        const { lean, curl } = bentAt(turned)
+        const [p, n] = [g.getAttribute('position'), g.getAttribute('normal')]
+        let [x, z] = [0, 0]
+        for (let i = 0; i <= STRIPS; i++) {
+          const a = lean + curl * ((i / STRIPS) - 0.15)
+          for (const [k, y] of [[0, -1], [1, 1]]) {
+            p.setXYZ(i * 2 + k, x - PAGE.width / 2, (y * PAGE.height) / 2, z)
+            n.setXYZ(i * 2 + k, -Math.sin(a), 0, Math.cos(a))
+          }
+          x += (Math.cos(a) * PAGE.width) / STRIPS
+          z += (Math.sin(a) * PAGE.width) / STRIPS
+        }
+        p.needsUpdate = n.needsUpdate = true
+      }
+    }
+  }
+  const shadePlate = new BufferGeometry()
+  shadePlate.setAttribute('position', new Float32BufferAttribute([[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]].flatMap(([x, y]) => [x * 7.6, y * 7.7, -0.6]), 3))
+  shadePlate.setAttribute('normal', new Float32BufferAttribute(Array.from({ length: 6 }, () => [0, 0, 1]).flat(), 3))
+  shadePlate.setAttribute('uv', new Float32BufferAttribute(new Array(12).fill(0), 2))
+  const shade = group([[shadePlate, new ShaderMaterial({ vertexShader: SOLID.vertexShader, fragmentShader: SOLID.shade, uniforms: { ...shared, ...pageInk }, blending: NormalBlending, transparent: true, depthWrite: false, depthTest: false })]], bookMatrix)
+  const leaves = { before: leafOf(), leaf: leafOf(), under: leafOf() }
+  /** Whether there is one in the last picture. */
+  let held = false
+  /** @param {Held} book */
+  function drawBooklet({ position, quaternion, there, book }) {
+    bookMatrix.compose(position, quaternion, one)
+    pageInk.uPaper.value.setRGB(book.paper[0] / 255, book.paper[1] / 255, book.paper[2] / 255, SRGBColorSpace)
+    pageInk.uInk.value.setRGB(book.ink[0] / 255, book.ink[1] / 255, book.ink[2] / 255, SRGBColorSpace)
+    pageInk.uFaint.value = book.faint
+    pageInk.uThere.value = there
+    renderer.render(shade, camera)
+    const lay = (/** @type {ReturnType<typeof leafOf>} */ leaf, /** @type {number} */ turned, /** @type {Texture | null} */ page, over = 1) => {
+      leaf.bend(turned)
+      leaf.own.uPage.value = page
+      leaf.own.uPrinted.value = Boolean(page)
+      leaf.own.uOver.value = over
+      // The lines of one page only: the one that is open.
+      const open = page === (book.turned >= 1 ? book.under : book.leaf)
+      book.lit.forEach(({ top, bottom, amount }, i) => leaf.own.uLines.value[i].set(top, bottom, open ? amount : 0))
+      renderer.render(leaf.scene, camera)
+    }
+    if (book.under && book.turned > 0) lay(leaves.under, 0, book.under, book.turned)
+    if (book.before) lay(leaves.before, 1, null)
+    if (book.turned < 1 || !book.before) lay(leaves.leaf, book.turned, book.leaf)
   }
 
   const uGauge = { value: new Vector4() }
@@ -535,7 +604,7 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
 
   /**
    * @param {Placed[]} cases
-   * @param {{ fov: number, wide: number, fade: number, close: number, bend: number, dim: number, flat: number, zoom: Zoom, live?: boolean }} view `live`: one of many, in movement: it may be light while the card wakes; `wide`: the narrowest window it fits in, by its width over its height; `bend`: how much the plastic bends what is behind, from 0 to 1: only close up, as it moves what is seen through it, and every picture of a movement has to have each thing in its place; `flat`: how much the cases lie at their own depths on one plane, instead of around the viewer
+   * @param {{ fov: number, wide: number, fade: number, close: number, bend: number, dim: number, flat: number, zoom: Zoom, live?: boolean, held?: Held | null }} view `held`: the booklet, before everything; `live`: one of many, in movement: it may be light while the card wakes; `wide`: the narrowest window it fits in, by its width over its height; `bend`: how much the plastic bends what is behind, from 0 to 1: only close up, as it moves what is seen through it, and every picture of a movement has to have each thing in its place; `flat`: how much the cases lie at their own depths on one plane, instead of around the viewer
    * @param {Placed[]} [turned] when nothing but these discs moved since the last picture, only they are drawn again
    */
   function draw(cases, view, turned) {
@@ -607,6 +676,8 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
         keepBehind(around(going.map(({ s }) => s.rect)))
       }
     }
+    held = Boolean(view.held)
+    if (view.held) drawBooklet(view.held)
     // With time to spare but not yet awake: work for nothing, or the card stays as it is, too slow for a whole picture.
     if (lightness === 2) for (let i = 0; i < CALLS; i++) keepBehind([0, 0, size.x, size.y])
     keepBehind(changed ?? [0, 0, size.x, size.y], on.shown)
@@ -666,7 +737,7 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     renderer.render(stretch.scene, flat)
   }
 
-  const groups = [solids, disc, pieces.body.lines, pieces.body.few, pieces.body.surface, pieces.body.plain, pieces.body.hollow, pieces.lid.lines, pieces.lid.surface, pieces.lid.plain, pieces.lid.hollow, listPrint, gaugePrint]
+  const groups = [solids, disc, pieces.body.lines, pieces.body.few, pieces.body.surface, pieces.body.plain, pieces.body.hollow, pieces.lid.lines, pieces.lid.surface, pieces.lid.plain, pieces.lid.hollow, listPrint, gaugePrint, leaves.leaf.scene, shade]
   /** The card's programs, made while the covers load: made when first needed, one stops the picture for a tenth of a second. */
   function compile() {
     renderer.setRenderTarget(on.target)
@@ -770,6 +841,17 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     return Math.hypot(hit.x - DISC.x, hit.y - DISC.y) < DISC_RADIUS
   }
 
+  /** The point of the open page of the booklet under a point of the page, in parts of it from its top left, or null. @param {number} x @param {number} y */
+  function onBooklet(x, y) {
+    if (!held) return null
+    aim(x, y, bookMatrix)
+    const far = -ray.origin.z / ray.direction.z
+    if (far < 0) return null
+    hit.copy(ray.origin).addScaledVector(ray.direction, far)
+    const at = { x: hit.x / PAGE.width + 0.5, y: 0.5 - hit.y / PAGE.height }
+    return at.x > 0 && at.x < 1 && at.y > 0 && at.y < 1 ? at : null
+  }
+
   /** The point of the track list under a point of the page, or null: off it, behind the tray or seen from outside. @param {Placed} c @param {number} x @param {number} y */
   function onList(c, x, y) {
     setMatrices(c)
@@ -856,5 +938,5 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     return [Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1)]
   }
 
-  return { modest: light, card: name, draw, compile, warm, send, feed, reshape, extent, planeOf, lookedAt, inPicture, pick, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn, /** Whether the last picture was light: one more has to come. */ light: () => lightness > 0 }
+  return { modest: light, card: name, draw, compile, warm, send, feed, reshape, extent, planeOf, lookedAt, inPicture, pick, onBooklet, onDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn, /** Whether the last picture was light: one more has to come. */ light: () => lightness > 0 }
 }
