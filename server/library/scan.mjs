@@ -1,7 +1,7 @@
 // What is in the music's folders: names, sizes and dates. No file is opened here, so none that lies
 // only in the cloud is downloaded; which ones do is found out too, and nobody opens them later.
 import { spawn } from 'node:child_process'
-import { access, readdir, stat } from 'node:fs/promises'
+import { access, readdir, realpath, stat } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { pathKey } from './model.mjs'
 import { isAudio } from './tags.mjs'
@@ -11,6 +11,7 @@ import { isAudio } from './tags.mjs'
 const IMAGE = /^\.(jpe?g|png|webp)$/i
 const SKIP = /^(\$recycle\.bin|system volume information|windows|program files.*|programdata|appdata|node_modules|\..*)$/i
 const AT_ONCE = 8 // folders looked into at the same time
+const DEEP = 24 // folders one inside another
 /** Offline, or to be brought on opening or on reading. */
 const IN_CLOUD = 0x1000 | 0x40000 | 0x400000
 
@@ -51,6 +52,43 @@ async function marksOf(paths) {
 export const isThere = (/** @type {string} */ path) => access(path).then(() => true, () => false)
 
 /**
+ * Goes through a folder and those inside it, some at a time, each one once by where it really is: a link to
+ * one already seen, or back to the one it lies in, leads nowhere new. Links wait until the folders
+ * themselves are done, so what is in both is known by its own name.
+ * @param {string} root
+ * @param {(dir: string) => Promise<{ dirs: string[], links: string[] }>} look what a folder has inside
+ * @param {() => boolean} stopped
+ * @returns {Promise<boolean>} whether something was left
+ */
+async function walk(root, look, stopped) {
+  // Some disks of other makes cannot say where a folder really is: then it is where it seems, and only so deep.
+  const real = (/** @type {string} */ path) => realpath(path).catch(() => path)
+  /** @type {{ dir: string, is: string, depth: number }[]} */
+  const next = [{ dir: root, is: await real(root), depth: 0 }]
+  /** @type {{ dir: string, depth: number }[]} */
+  const links = []
+  const seen = new Set([pathKey(next[0].is)])
+  const add = (/** @type {typeof next[number]} */ one) => {
+    const key = pathKey(one.is)
+    if (seen.has(key) || one.depth >= DEEP) return
+    seen.add(key)
+    next.push(one)
+  }
+  while (next.length + links.length && !stopped()) {
+    const link = next.length ? undefined : links.shift()
+    if (link) add({ ...link, is: await real(link.dir) })
+    const some = next.splice(0, AT_ONCE)
+    const found = await Promise.all(some.map(({ dir }) => look(dir)))
+    found.forEach(({ dirs, links: to }, i) => {
+      const { dir, is, depth } = some[i]
+      for (const one of dirs) add({ dir: one, is: is === dir ? one : join(is, basename(one)), depth: depth + 1 })
+      for (const one of to.sort()) links.push({ dir: one, depth: depth + 1 }) // always in the same order, so names do not change from one day to the next
+    })
+  }
+  return next.length + links.length > 0
+}
+
+/**
  * Goes through a folder and all inside it.
  * @param {string} root
  * @param {{ onFolder?: (files: number) => void, stopped?: () => boolean, marks?: typeof marksOf }} [how]
@@ -62,7 +100,6 @@ export async function scanFolder(root, { onFolder = () => {}, stopped = () => fa
   /** @type {string[]} */
   const closed = []
   const suspects = /** @type {FileRecord[]} */ ([])
-  const seen = new Set([pathKey(root)])
   let away = false
   const look = async (/** @type {string} */ dir) => {
     const inside = await readdir(dir, { withFileTypes: true }).catch(async (error) => {
@@ -71,15 +108,17 @@ export async function scanFolder(root, { onFolder = () => {}, stopped = () => fa
       return []
     })
     /** @type {string[]} */
-    const deeper = []
+    const dirs = []
+    /** @type {string[]} */
+    const links = []
     await Promise.all(inside.map(async (entry) => {
       const path = join(dir, entry.name)
       const kind = kindOf(path)
-      if (entry.isDirectory()) return void (SKIP.test(entry.name) || deeper.push(path))
+      if (entry.isDirectory()) return void (SKIP.test(entry.name) || dirs.push(path))
       // OneDrive's files and folders look like links: only what they are says it.
       if (!kind && !entry.isSymbolicLink()) return
       const info = await stat(path).catch(() => null)
-      if (info?.isDirectory()) return void (SKIP.test(entry.name) || deeper.push(path))
+      if (info?.isDirectory()) return void (SKIP.test(entry.name) || links.push(path))
       if (!info?.isFile() || !kind) return
       /** @type {FileRecord} */
       const file = { path, root, size: info.size, mtime: Math.round(info.mtimeMs), kind }
@@ -88,24 +127,9 @@ export async function scanFolder(root, { onFolder = () => {}, stopped = () => fa
       files.push(file)
     }))
     onFolder(files.length)
-    return deeper
+    return { dirs, links }
   }
-  let next = [root]
-  // Each level, some at a time. A folder that leads back to one already seen ends there: its path only grows so far.
-  for (let depth = 0; next.length && depth < 24 && !stopped(); depth++) {
-    const level = next
-    next = []
-    for (let i = 0; i < level.length && !stopped(); i += AT_ONCE) {
-      for (const found of await Promise.all(level.slice(i, i + AT_ONCE).map(look))) {
-        for (const dir of found) {
-          const key = pathKey(dir)
-          if (seen.has(key)) continue
-          seen.add(key)
-          next.push(dir)
-        }
-      }
-    }
-  }
+  await walk(root, look, stopped)
   for (let i = 0; i < suspects.length && !stopped(); i += 2000) {
     const some = suspects.slice(i, i + 2000)
     const said = await marks(some.map((f) => f.path))
@@ -137,18 +161,15 @@ foreach ($d in [IO.DriveInfo]::GetDrives()) { if ($d.IsReady -and $d.DriveType -
 export async function countDiscs(root, ms = 4000) {
   const until = performance.now() + ms
   const discs = new Set()
-  const next = [root]
-  while (next.length && performance.now() < until) {
-    const found = await Promise.all(next.splice(0, AT_ONCE).map(async (dir) => {
-      const inside = await readdir(dir, { withFileTypes: true }).catch(() => [])
-      if (inside.some((e) => !e.isDirectory() && isAudio(e.name))) discs.add(pathKey(/^(cd|dis[ck]|disco)[\s._-]*\d/i.test(basename(dir)) ? join(dir, '..') : dir))
-      // A link to a folder, or one of OneDrive's, has no kind of file in its name.
-      return inside.filter((e) => (e.isDirectory() || (e.isSymbolicLink() && !kindOf(e.name) && !extname(e.name))) && !SKIP.test(e.name)).map((e) => join(dir, e.name))
-    }))
-    next.push(...found.flat())
-    if (discs.size > 20000) break
-  }
-  return { discs: discs.size, more: next.length > 0 }
+  const more = await walk(root, async (dir) => {
+    const inside = await readdir(dir, { withFileTypes: true }).catch(() => [])
+    if (inside.some((e) => !e.isDirectory() && isAudio(e.name))) discs.add(pathKey(/^(cd|dis[ck]|disco)[\s._-]*\d/i.test(basename(dir)) ? join(dir, '..') : dir))
+    const all = inside.filter((e) => !SKIP.test(e.name))
+    const of = (/** @type {typeof all} */ some) => some.map((e) => join(dir, e.name))
+    // A link to a folder, or one of OneDrive's, has no kind of file in its name.
+    return { dirs: of(all.filter((e) => e.isDirectory())), links: of(all.filter((e) => e.isSymbolicLink() && !extname(e.name))) }
+  }, () => performance.now() > until || discs.size > 20000)
+  return { discs: discs.size, more }
 }
 
 /** @returns {Promise<{ path: string, discs: number, more: boolean }[]>} the ones with music first */

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, truncate, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, truncate, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
@@ -232,6 +232,22 @@ test('a disk that goes and comes back while it is open', async () => {
   // It goes in the middle of being gone through: what was seen until then is not all there is.
   await rename(music, `${music}-gone`)
   assert.deepEqual(await scanFolder(music), { files: [], closed: [], away: true })
+})
+
+test('music behind a link is found, and each folder is gone through once wherever links lead', async () => {
+  const dir = await folder({ 'music/Ana/One/1.flac': 'x', 'music/Ana/Two/1.flac': 'x', 'far/Beto/Three/1.flac': 'x', 'far/Beto/Four/1.flac': 'x' })
+  const music = join(dir, 'music')
+  const link = (/** @type {string} */ from, /** @type {string} */ to) => symlink(join(dir, to), join(dir, from), 'junction') // needs no permission
+  await link('music/A friend', 'far')
+  await link('music/Again', 'far/Beto')
+  await link('music/Ana/Back', 'music') // two that lead back: every turn through them would double the folders
+  await link('far/Round', 'music')
+  await link('music/Two too', 'music/Ana/Two')
+  await link('music/Nowhere', 'not there')
+  const { files, closed } = await scanFolder(music, { marks: async (paths) => paths.map(() => 0) })
+  assert.deepEqual(files.map((f) => f.path.slice(music.length + 1)), ['A friend\\Beto\\Four\\1.flac', 'A friend\\Beto\\Three\\1.flac', 'Ana\\One\\1.flac', 'Ana\\Two\\1.flac'])
+  assert.deepEqual(closed, [])
+  assert.deepEqual(await countDiscs(music), { discs: 4, more: false })
 })
 
 test('a reading cut half way goes on where it was', async () => {
