@@ -333,13 +333,13 @@ const PARTS = {
         if (k % Math.ceil(rounds / 12) === 0) {
           const u = await uses(it.pid, 0.1)
           seen.push(u)
-          console.log(`    after ${(k + 1) * 5} openings: ${u.ram.toFixed(0)} MB (${u.parts}); ${(fast ? u.dedicated : u.shared).toFixed(0)} MB of the graphics`)
+          console.log(`    after ${(k + 1) * 5} openings: ${u.own.toFixed(0)} MB asked for, ${u.ram.toFixed(0)} in use (${u.parts}); ${(fast ? u.dedicated : u.shared).toFixed(0)} MB of the graphics`)
         }
       }
-      // The first rounds fill what is kept on purpose: the covers last seen.
+      // The first rounds fill what is kept on purpose: the covers last seen. What is in use says little: Windows takes it back when others need it.
       const middle = (/** @type {number[]} */ list) => [...list].sort((a, b) => a - b)[list.length >> 1]
       const third = Math.floor(seen.length / 3)
-      for (const [name, of] of /** @type {[string, (u: typeof seen[number]) => number][]} */ ([['memory', (u) => u.ram], ['the graphics’ memory', (u) => (fast ? u.dedicated : u.shared)]])) {
+      for (const [name, of] of /** @type {[string, (u: typeof seen[number]) => number][]} */ ([['memory', (u) => u.own], ['the graphics’ memory', (u) => (fast ? u.dedicated : u.shared)]])) {
         const grown = middle(seen.slice(-third).map(of)) - middle(seen.slice(third, 2 * third).map(of))
         say(grown <= LIMITS.growth, `${name} grew ${grown.toFixed(0)} MB between the middle of the stay and its end`)
       }
