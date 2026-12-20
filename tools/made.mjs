@@ -16,11 +16,11 @@ const u64 = (/** @type {number} */ n, big = false) => {
 }
 export const JPEG = Buffer.from('/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==', 'base64')
 
-/** @typedef {{ title?: string, artist?: string, albumArtist?: string, album?: string, number?: number, disc?: number, year?: number, compilation?: boolean, cue?: string, picture?: Buffer }} Says */
+/** @typedef {{ title?: string, artist?: string, albumArtist?: string, album?: string, number?: number, disc?: number, year?: number, compilation?: boolean, cue?: string, picture?: Buffer, more?: Record<string, string> }} Says `more`: other names, as they are written in a FLAC */
 
 /** @param {Says} says */
-function vorbisComments({ title, artist, albumArtist, album, number, disc, year, compilation, cue }) {
-  const lines = Object.entries({ TITLE: title, ARTIST: artist, ALBUMARTIST: albumArtist, ALBUM: album, TRACKNUMBER: number, DISCNUMBER: disc, DATE: year, COMPILATION: compilation ? 1 : undefined, CUESHEET: cue }).flatMap(([k, v]) => (v === undefined ? [] : [Buffer.from(`${k}=${v}`)]))
+function vorbisComments({ title, artist, albumArtist, album, number, disc, year, compilation, cue, more }) {
+  const lines = Object.entries({ TITLE: title, ARTIST: artist, ALBUMARTIST: albumArtist, ALBUM: album, TRACKNUMBER: number, DISCNUMBER: disc, DATE: year, COMPILATION: compilation ? 1 : undefined, CUESHEET: cue, ...more }).flatMap(([k, v]) => (v === undefined ? [] : [Buffer.from(`${k}=${v}`)]))
   return Buffer.concat([u32(4), ascii('made'), u32(lines.length), ...lines.flatMap((l) => [u32(l.length), l])])
 }
 /** A FLAC with everything but its sound. @param {Says} says @param {{ rate?: number, seconds?: number, bits?: number }} [how] */

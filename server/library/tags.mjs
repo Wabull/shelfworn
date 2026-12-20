@@ -4,6 +4,7 @@
 // B-Side (MIT, see LICENSE in this folder).
 import { open } from 'node:fs/promises'
 import { extname } from 'node:path'
+import { bestOf, MOST, syltOf, usltOf } from './lyrics.mjs'
 
 /**
  * @typedef {{ offset: number, length: number } | { packed: true }} Picture where a cover lies in its file; `packed`: written as text among the tags
@@ -11,8 +12,8 @@ import { extname } from 'node:path'
  *   codec: string, title: string, artist: string, albumArtist: string, album: string,
  *   number: number | null, disc: number | null, year: number | null, compilation: boolean,
  *   sampleRate: number | null, channels: number | null, bits: number | null, durationMs: number | null,
- *   picture: Picture | null, cue: string, broken?: true
- * }} Tags `broken`: nothing in it says there is sound; `cue`: a whole disc in one file can say where its tracks begin
+ *   picture: Picture | null, cue: string, broken?: true, words?: (import('./lyrics.mjs').Said | { sylt: Buffer })[]
+ * }} Tags `broken`: nothing in it says there is sound; `words`: only where they are asked for, what it brings of the song's; `cue`: a whole disc in one file can say where its tracks begin
  * @typedef {(pos: number, len: number) => Promise<Buffer>} Read
  */
 
@@ -67,6 +68,11 @@ function comments(b) {
   return out
 }
 
+/** Where those who write names leave a song's words. */
+const WORDS = ['SYNCEDLYRICS', 'LYRICS', 'UNSYNCEDLYRICS', 'UNSYNCED LYRICS']
+/** @param {Tags} out @param {Record<string, string[]>} tags */
+const sung = (out, tags) => void out.words?.push(...WORDS.flatMap((k) => tags[k] ?? []).map((text) => ({ text })))
+
 /** @param {Record<string, string[]>} tags @returns {Partial<Tags>} */
 function named(tags) {
   const first = (/** @type {string[]} */ ...keys) => clip(keys.map((k) => tags[k]?.[0]).find(Boolean))
@@ -115,8 +121,11 @@ async function flac(read, start, out) {
         const samples = (b[13] & 15) * 2 ** 32 + b.readUInt32BE(14)
         Object.assign(out, { sampleRate: rate || null, channels: ((b[12] >> 1) & 7) + 1, bits: (((b[12] & 1) << 4) | (b[13] >> 4)) + 1, durationMs: rate && samples ? Math.round((samples * 1000) / rate) : null })
       }
-    } else if (type === 4 && size <= 1 << 20) add(out, named(comments(await read(p, size))))
-    else if (type === 6) {
+    } else if (type === 4 && size <= 4 * MOST.bytes) {
+      const tags = comments(await read(p, size))
+      add(out, named(tags))
+      sung(out, tags)
+    } else if (type === 6) {
       const pic = pictureHead(await read(p, Math.min(size, HEAD)))
       if (pic && pic.offset + pic.length <= size) pictures.push({ ...pic, offset: p + pic.offset })
     }
@@ -164,7 +173,7 @@ function apicHead(b, old) {
   return p > mime && p < b.length ? { front: b[mime] === 3, start: p } : null
 }
 /** The names the oldest version gave its frames. @type {Record<string, string>} */
-const OLD = { TT2: 'TIT2', TP1: 'TPE1', TP2: 'TPE2', TAL: 'TALB', TRK: 'TRCK', TPA: 'TPOS', TYE: 'TYER', TCP: 'TCMP', PIC: 'APIC' }
+const OLD = { TT2: 'TIT2', TP1: 'TPE1', TP2: 'TPE2', TAL: 'TALB', TRK: 'TRCK', TPA: 'TPOS', TYE: 'TYER', TCP: 'TCMP', PIC: 'APIC', ULT: 'USLT', SLT: 'SYLT' }
 
 /** @param {Read} read @param {number} at where the tag would start @param {Tags} out @returns {Promise<number>} its length, or 0 */
 async function id3(read, at, out) {
@@ -208,6 +217,11 @@ async function id3(read, at, out) {
     if (/^T[A-Z0-9]{3}$/.test(id) && id !== 'TXXX' && !packed && length < 4 * TEXT) {
       const body = (await part(p, length)).subarray(extra)
       text[id] ??= id3Text(major === 4 && (shifted || f[9] & 2) ? deunsync(body) : body)
+    } else if (out.words && (id === 'USLT' || id === 'SYLT') && !packed && length <= MOST.bytes) {
+      const body = (await part(p, length)).subarray(extra)
+      const plain = major === 4 && (shifted || f[9] & 2) ? deunsync(body) : body
+      const said = id === 'SYLT' ? { sylt: plain } : usltOf(plain) // how long a frame lasts is known further on
+      if (said) out.words.push(said)
     } else if (id === 'APIC' && !packed && !whole && !shifted && !(major === 4 && f[9] & 2) && length > 16) {
       const pic = apicHead(await part(p + extra, Math.min(length - extra, 1024)), major === 2)
       if (pic) pictures.push({ front: pic.front, offset: at + 10 + p + extra + pic.start, length: length - extra - pic.start })
@@ -339,6 +353,8 @@ async function mp4(read, size, out) {
   const t = (/** @type {string} */ k) => (tags[k] ? clip(b.toString('utf8', tags[k].start, Math.min(tags[k].end, tags[k].start + TEXT))) : '')
   const n = (/** @type {string} */ k) => (tags[k] && tags[k].end - tags[k].start >= 4 ? b.readUInt16BE(tags[k].start + 2) || null : null)
   add(out, { title: t('\xa9nam'), artist: t('\xa9ART'), albumArtist: t('aART'), album: t('\xa9alb'), number: n('trkn'), disc: n('disk'), year: yearIn(t('\xa9day')), compilation: Boolean(tags.cpil && b[tags.cpil.start]) })
+  const lyr = tags['\xa9lyr']
+  if (lyr) out.words?.push({ text: b.toString('utf8', lyr.start, Math.min(lyr.end, lyr.start + MOST.bytes)) })
   if (tags.covr && tags.covr.end > tags.covr.start) out.picture = { offset: at + tags.covr.start, length: tags.covr.end - tags.covr.start }
 }
 
@@ -385,6 +401,7 @@ async function ogg(read, size, out) {
   if (second) {
     const tags = comments(second.subarray(commentsAt(first)))
     add(out, named(tags))
+    sung(out, tags)
     if (tags.METADATA_BLOCK_PICTURE?.length) out.picture = { packed: true }
   }
   const tail = await read(Math.max(0, size - HEAD), HEAD)
@@ -499,6 +516,7 @@ async function apeTag(read, size, out) {
       p = stop + 1 + n
     }
     add(out, named(tags))
+    sung(out, tags)
     return
   }
 }
@@ -536,11 +554,11 @@ async function reader(file) {
   }
 }
 
-/** @param {string} path @returns {Promise<Tags>} what is not there is empty; a damaged file says as much as it can */
-export async function readTags(path) {
+/** @param {string} path @param {Partial<Tags>} [asked] @returns {Promise<Tags>} what is not there is empty; a damaged file says as much as it can */
+export async function readTags(path, asked = {}) {
   const ext = extOf(path)
   /** @type {Tags} */
-  const out = { codec: codecOf(path), title: '', artist: '', albumArtist: '', album: '', number: null, disc: null, year: null, compilation: false, sampleRate: null, channels: null, bits: null, durationMs: null, picture: null, cue: '' }
+  const out = { codec: codecOf(path), title: '', artist: '', albumArtist: '', album: '', number: null, disc: null, year: null, compilation: false, sampleRate: null, channels: null, bits: null, durationMs: null, picture: null, cue: '', ...asked }
   const file = await open(path, 'r')
   try {
     const { size } = await file.stat()
@@ -571,6 +589,13 @@ export async function readTags(path) {
   }
   if (READ.has(out.codec) && !out.sampleRate) out.broken = true
   return out
+}
+
+/** The words of the song in a file, read again when somebody is going to see them: the index does not keep them. @param {string} path @returns {Promise<import('./lyrics.mjs').Lyrics | null>} */
+export async function readLyrics(path) {
+  const { words = [], sampleRate } = await readTags(path, { words: [] })
+  const frame = sampleRate ? (sampleRate >= 32000 ? 1152 : 576) / sampleRate : 0 // of layer 3
+  return bestOf(words.flatMap((one) => ('sylt' in one ? (syltOf(one.sylt, frame) ?? []) : one)))
 }
 
 /** A cover out of the file it lies in. @param {string} path @param {Picture} picture @returns {Promise<Buffer | null>} */

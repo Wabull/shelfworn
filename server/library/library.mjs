@@ -6,11 +6,12 @@ import { isAbsolute, join, normalize } from 'node:path'
 import { imageType } from '../images.mjs'
 import { parseCue, textOf } from './cue.mjs'
 import { completed, identify, lacks, wants } from './identify.mjs'
+import { lyricsIn, MOST } from './lyrics.mjs'
 import { buildModel, isIn, pathKey } from './model.mjs'
 import { Away } from './online.mjs'
 import { PLAYS } from './same.mjs'
 import { findFolders, isStray, isThere, scanFolder } from './scan.mjs'
-import { readPicture, readTags } from './tags.mjs'
+import { readLyrics, readPicture, readTags } from './tags.mjs'
 
 /**
  * @typedef {import('./model.mjs').FileRecord} FileRecord
@@ -236,6 +237,15 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
     return { size: info.size, missing: null }
   }
 
+  /** The words in a file of their own. @param {string} path */
+  async function besides(path) {
+    const { size, blocks } = await stat(path)
+    // Only in the cloud, opening it would download it. The smallest ones take no room of their own either.
+    if ((blocks === 0 && size > 1024) || (await isStray(path, folders))) return null
+    const text = await upTo(path, MOST.bytes)
+    return text && lyricsIn(textOf(text))
+  }
+
   /** Looks whether each folder is still there: one that went says so at once, and one that is back is gone through again. */
   async function look() {
     for (const root of folders) {
@@ -344,6 +354,19 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
       if (!track) return null
       const { size, missing } = await place(track.file)
       return { path: track.file.path, size, type: TYPES[track.codec] ?? 'application/octet-stream', missing: missing ?? (PLAYS.has(track.codec) ? null : 'format') }
+    },
+    /**
+     * The words of a track, from the .lrc beside it or from its own file: read when they are asked for, and not kept.
+     * @param {string} id @returns {Promise<import('./lyrics.mjs').Lyrics | null>}
+     */
+    async lyrics(id) {
+      const track = tracks.get(id)
+      if (!track || track.from !== undefined || (await place(track.file)).missing) return null // of a whole disc in one file, nobody knows whose they are
+      const { path } = track.file
+      const beside = await besides(path.replace(/\.[^.\\/]+$/, '.lrc')).catch(() => null)
+      if (beside?.times) return beside
+      const inside = await readLyrics(path).catch(() => null)
+      return inside?.times ? inside : (beside ?? inside)
     },
     /** @returns {Status} */
     status: () => ({ phase, ...count, discs: albums.length, version, art, online, asking: online ? asking : 0, folders: folders.map((path) => ({ path, trouble: null, closed: 0, ...troubles.get(path) })) }),

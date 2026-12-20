@@ -21,7 +21,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 /** What a report of a problem says of this PC: no name of it, nor of anybody. */
 const ABOUT = { version: JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')).version, windows: `${system()} ${release()}` }
 /** All there is for the page outside, besides its own files: orders to AIMP, the music's folders, this PC's card and whatever comes later are not. */
-const OUTSIDE = /^\/api\/(albums$|config$|(cover|tracks|audio)\/)/
+const OUTSIDE = /^\/api\/(albums$|config$|(cover|tracks|lyrics|audio)\/)/
 /** The one script written in the page itself says where three.js is: it is let in by what it says. */
 const WRITTEN = [...(await readFile(join(ROOT, 'public', 'index.html'), 'utf8')).matchAll(/<script(?![^>]*\ssrc=)[^>]*>([^]*?)<\/script>/g)].map(([, text]) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`)
 /** What the page may load, run and ask: only this server's, and what it makes itself (`blob:`). A worker goes by what comes with its own file. */
@@ -89,6 +89,7 @@ export function rangeOf(range, size) {
 /**
  * @typedef {import('./library/library.mjs').Library} Library
  * @param {Pick<Library, 'albums' | 'cover'> & { tracks: (albumId: string) => { id: string, title: string, seconds: number }[],
+ *   lyrics?: (id: string) => Promise<import('./library/lyrics.mjs').Lyrics | null>,
  *   audio: (id: string) => Promise<{ path: string, size: number, missing: string | null, type?: string } | null> }} collection
  * @param {object} [options]
  * @param {typeof askDj} [options.ask] @param {string} [options.output] @param {typeof freeOnCard} [options.card] @param {(open: number) => void} [options.onWindows]
@@ -197,6 +198,7 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
       if (path === '/api/card') return send(200, { free: await card() })
       if (path === '/api/config') return send(200, away ? { output: 'direct', away, library: false } : { output, away, library: Boolean(library), about: ABOUT })
       if (path.startsWith('/api/tracks/')) return send(200, collection.tracks(path.slice('/api/tracks/'.length)))
+      if (path.startsWith('/api/lyrics/')) return send(200, (await collection.lyrics?.(path.slice('/api/lyrics/'.length))) ?? null)
       if (path.startsWith('/api/audio/')) {
         const track = await collection.audio(path.slice('/api/audio/'.length))
         if (!track) return send(404, { error: 'file_gone' })

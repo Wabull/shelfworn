@@ -11,6 +11,7 @@ const MOST = 999 // files, and tracks of all of them
 /** The text of a file that does not say how it was written. @param {Buffer} b */
 export function textOf(b) {
   if (b[0] === 0xff && b[1] === 0xfe) return b.toString('utf16le', 2)
+  if (b[0] === 0xfe && b[1] === 0xff) return Buffer.from(b.subarray(2, b.length - (b.length % 2))).swap16().toString('utf16le')
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(b)
   } catch {
