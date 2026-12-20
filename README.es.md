@@ -16,7 +16,7 @@ Cada álbum es una caja: el arte está impreso en el disco, y el lomo dice el ar
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/2-open-es-dark.svg"><img src="docs/readme/2-open-es-light.svg" width="100%" alt="La caja se abre como un libro: sus seis temas a la izquierda, el disco a la derecha. Un clic en el segundo tema lo enciende y el disco gira. El puntero toma la cuenta del anillo que rodea al disco y adelanta la canción."></picture>
 
-Hacé clic en la caja para abrirla, y en la tapa para cerrarla. Elegí un tema, o hacé clic en el disco. Mientras suena, mové el mouse y aparece un anillo alrededor del disco: arrastrá su cuenta para ir a otro momento del tema.
+Hacé clic en la caja para abrirla, y en la tapa para cerrarla. Elegí un tema, o hacé clic en el disco. Mientras suena, mové el mouse y aparece un anillo alrededor del disco: arrastrá el punto para ir a otro momento del tema.
 
 ## 3. Seguí la letra
 
