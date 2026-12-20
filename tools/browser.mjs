@@ -54,11 +54,13 @@ export function atPaceOf(hz) {
  */
 export function waitFromOutside(page) {
   const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  // One that is not waited for any more must not keep the tool from ending, a minute after its last word.
+  const atMost = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms).unref())
   page.waitForFunction = /** @type {any} */ (async (/** @type {string | Function} */ what, /** @type {{ timeout?: number, polling?: unknown }} */ { timeout = 30000, polling } = {}, /** @type {unknown[]} */ ...args) => {
     const asked = `(async () => Boolean(await (${typeof what === 'string' ? what : `(${what})(...${JSON.stringify(args)})`})))()`
     const end = performance.now() + timeout
     while (performance.now() < end) {
-      const is = await Promise.race([wait(timeout), page.evaluate(asked).catch((error) => {
+      const is = await Promise.race([atMost(timeout), page.evaluate(asked).catch((error) => {
         if (!/context was destroyed|Cannot find context|navigat/i.test(String(error))) throw error
       })])
       if (is) return

@@ -184,8 +184,11 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
       ...GLASS, uniforms: { ...shared, uTint: { value: tint } }, defines: { PLAIN: 1, ...(face ? { FACE: 1 } : {}) }, side: DoubleSide, forceSinglePass: true,
       transparent: true, blending: CustomBlending, blendSrc: OneFactor, blendDst: SrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor
     })
-  /** Only its depth: of a clear piece, just the wall nearest to the eye is seen. */
-  const hollow = new ShaderMaterial({ vertexShader: GLASS.vertexShader, fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }', side: DoubleSide, colorWrite: false })
+  /**
+   * Only its depth: of a clear piece, just the wall nearest to the eye is seen. A hair further back than it is: the wall is
+   * then drawn by another program, and where the last digit of the two came out different it was full of holes, others in each picture.
+   */
+  const hollow = new ShaderMaterial({ vertexShader: GLASS.vertexShader, fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }', side: DoubleSide, colorWrite: false, polygonOffset: true, polygonOffsetUnits: 16 })
 
   const caseMatrix = new Matrix4()
   const lidMatrix = new Matrix4()
