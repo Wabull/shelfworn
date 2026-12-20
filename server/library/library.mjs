@@ -6,10 +6,10 @@ import { isAbsolute, join, normalize } from 'node:path'
 import { imageType } from '../images.mjs'
 import { parseCue, textOf } from './cue.mjs'
 import { completed, identify, lacks, wants } from './identify.mjs'
-import { buildModel, pathKey } from './model.mjs'
+import { buildModel, isIn, pathKey } from './model.mjs'
 import { Away } from './online.mjs'
 import { PLAYS } from './same.mjs'
-import { findFolders, isThere, scanFolder } from './scan.mjs'
+import { findFolders, isStray, isThere, scanFolder } from './scan.mjs'
 import { readPicture, readTags } from './tags.mjs'
 
 /**
@@ -70,8 +70,7 @@ export function cleanFolders(said) {
     return path.length > 3 ? path.replace(/[\\/]+$/, '') : path
   })
   const each = [...new Map(paths.map((p) => [pathKey(p), p])).entries()]
-  const inside = (/** @type {string} */ key, /** @type {string} */ other) => key !== other && key.startsWith(other.endsWith('\\') ? other : `${other}\\`)
-  return each.filter(([key]) => !each.some(([other]) => inside(key, other))).map(([, path]) => path).slice(0, 32)
+  return each.filter(([key]) => !each.some(([other]) => key !== other && isIn(key, other))).map(([, path]) => path).slice(0, 32)
 }
 
 /**
@@ -167,11 +166,11 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
     const wrong = new Map()
     for (const root of folders) {
       const before = count.files
-      const got = await scan(root, { stopped, onFolder: (n) => (count.files = before + n) })
+      const got = await scan(root, { folders, stopped, onFolder: (n) => (count.files = before + n) })
       if (stopped()) return
       // What cannot be seen now is not lost: a disk that is not connected, a folder that does not open.
       const hidden = got.away ? [pathKey(root)] : got.closed.map(pathKey)
-      const was = hidden.length ? files.filter((f) => pathKey(f.root) === pathKey(root) && hidden.some((dir) => pathKey(f.path).startsWith(dir.endsWith('\\') ? dir : `${dir}\\`))) : []
+      const was = hidden.length ? files.filter((f) => pathKey(f.root) === pathKey(root) && hidden.some((dir) => isIn(pathKey(f.path), dir))) : []
       found.push(...got.files, ...was)
       count.files = before + got.files.length + was.length
       const music = found.some((f) => f.root === root && f.kind === 'audio')
@@ -227,6 +226,7 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
   /** The bytes' own path, or why they must not be asked for: opening a file that is only in the cloud would download it. @param {FileRecord} f @returns {Promise<{ size: number, missing: string | null }>} */
   async function place(f) {
     if (f.cloud) return { size: 0, missing: 'cloud_only' }
+    if (await isStray(f.path, folders)) return { size: 0, missing: 'file_gone' } // it was something else when it was found
     const info = await stat(f.path).catch(() => null)
     if (!info) return { size: 0, missing: (await isThere(f.root)) ? 'file_gone' : 'away' }
     if (info.size > 0 && info.blocks === 0 && !f.sure) return { size: 0, missing: 'cloud_only' }

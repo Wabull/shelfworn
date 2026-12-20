@@ -1,8 +1,9 @@
 // Shelfworn as a program of its own: the server, for this PC only, and a window that shows its page.
 // The page is like any web page: it has no Node, runs in its sandbox, and can go nowhere else.
 import { app, BrowserWindow, dialog, Menu, screen, session, shell } from 'electron'
+import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
-import { createApp } from '../server/app.mjs'
+import { createApp, KEY } from '../server/app.mjs'
 import { dataFolder, openLibrary } from '../server/library/library.mjs'
 import { createOnline } from '../server/library/online.mjs'
 import { ISSUES } from '../src/report.js'
@@ -47,7 +48,9 @@ async function choose(title) {
 async function start() {
   // Somebody who had B-Side already said where the music is.
   const library = await openLibrary({ data: DATA, before: join(process.env.LOCALAPPDATA || '', 'B-Side', 'cache', 'library.json') })
-  const address = await listen(createApp(library, { library, choose }))
+  // Another one each time, and only this window has it.
+  const key = randomBytes(32).toString('base64url')
+  const address = await listen(createApp(library, { library, choose, key }))
   void library.refresh().catch(console.error)
   library.watch()
   library.complete(createOnline())
@@ -56,6 +59,7 @@ async function start() {
   pages.setPermissionRequestHandler((_, what, answer) => answer(what === 'fullscreen'))
   pages.setPermissionCheckHandler((_, what) => what === 'fullscreen')
   pages.webRequest.onBeforeRequest(({ url }, answer) => answer({ cancel: !(url.startsWith(`${address}/`) || /^(blob|data|devtools):/.test(url)) }))
+  pages.webRequest.onBeforeSendHeaders(({ url, requestHeaders }, answer) => answer({ requestHeaders: url.startsWith(`${address}/`) ? { ...requestHeaders, [KEY]: key } : requestHeaders }))
 
   const { width, height } = screen.getPrimaryDisplay().workAreaSize
   window = new BrowserWindow({

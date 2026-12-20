@@ -76,6 +76,12 @@ try {
   await wait(400)
   assert.equal(it.page.url(), at)
   step('its page has no Node, opens no other page and reaches no other address')
+  // This is another program of the same PC, and another person's could be too: it can write any name, but has not the key.
+  for (const path of ['', 'api/albums', 'api/library']) {
+    const { status } = await fetch(at + path, { method: path === 'api/library' ? 'POST' : 'GET', headers: { origin: new URL(at).origin } })
+    assert.equal(status, 403, `another program was given /${path}`)
+  }
+  step('its server answers its own window and nobody else')
 
   const report = new URL(await it.page.evaluate(() => /** @type {any} */ (window).cds.report()))
   assert.equal(report.origin + report.pathname, 'https://github.com/icacerescai/shelfworn/issues/new')

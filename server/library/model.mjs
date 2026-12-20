@@ -24,6 +24,8 @@ export const keyOf = (s) =>
     .replace(/[øæœłđßþı]/g, (c) => LIGATURES[c]).split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean).join(' ')
 /** A path to compare: Windows does not tell capitals apart. @param {string} p */
 export const pathKey = (p) => win32.normalize(p).normalize('NFC').toLowerCase()
+/** Whether a path is a folder's or of something inside it; both as `pathKey` gives them. @param {string} key @param {string} folder */
+export const isIn = (key, folder) => key === folder || key.startsWith(folder.endsWith('\\') ? folder : `${folder}\\`)
 /** Always the same for the same thing. @param {string} prefix @param {string} text */
 const shortId = (prefix, text) => prefix + createHash('sha1').update(text).digest('base64url').slice(0, 12)
 

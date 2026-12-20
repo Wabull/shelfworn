@@ -1,5 +1,5 @@
 // The page, the albums, their covers and the DJ, on 127.0.0.1 only.
-import { createHash } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 import { createReadStream } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
@@ -33,6 +33,9 @@ const POLICY = [
 const RULES = createHash('sha1').update(POLICY).digest('hex').slice(0, 8)
 /** What opens the PC's folders or gives orders to AIMP: never without the page's own word for it. */
 const OURS = /^\/api\/(library|dj)(\/|$)/
+/** Where the program's window shows the key that the server gave it. */
+export const KEY = 'x-shelfworn-key'
+const same = (/** @type {string} */ a, /** @type {string} */ b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 /** What a proxy says of whom it brings. `tailscale serve` always does, and nobody who comes through it can take it away. */
 const BROUGHT = ['forwarded', 'x-forwarded-for', 'x-forwarded-host']
 /** The sides a cover is made smaller to for the page outside, in pixels. */
@@ -90,10 +93,11 @@ export function rangeOf(range, size) {
  * @param {object} [options]
  * @param {typeof askDj} [options.ask] @param {string} [options.output] @param {typeof freeOnCard} [options.card] @param {(open: number) => void} [options.onWindows]
  * @param {string} [options.outside] this server is the one for outside: it answers only to this name, and only to look and listen. Anyone can write any name on what they send, so who is at this PC is told by the port, never by the name
+ * @param {string} [options.key] who does not show it gets nothing: another person of this same PC can write any name too
  * @param {(bytes: Buffer, side: number) => Promise<{ bytes: Buffer, type: string }>} [options.shrink]
  * @param {Pick<Library, 'status' | 'find' | 'refresh' | 'setFolders' | 'setOnline'>} [options.library] @param {(title: string) => Promise<string | null>} [options.choose] Windows' window to choose a folder
  */
-export function createApp(collection, { ask = askDj, output = 'direct', card = freeOnCard, onWindows = () => {}, outside = '', shrink, library, choose = async () => null } = {}) {
+export function createApp(collection, { ask = askDj, output = 'direct', card = freeOnCard, onWindows = () => {}, outside = '', key = '', shrink, library, choose = async () => null } = {}) {
   let windows = 0
   const away = outside !== ''
   /** Squeezed files and small covers, as they were sent. */
@@ -114,6 +118,10 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
       if (!(away ? host === outside : here) || (origin !== undefined && origin !== `${away ? 'https' : 'http'}://${host}`)) return send(403, { error: 'forbidden' })
       const url = new URL(req.url ?? '/', `http://${host}`)
       const path = decodeURIComponent(url.pathname)
+      if (key && !same(String(req.headers[KEY] ?? ''), key)) return send(403, { error: 'forbidden' })
+      // The browser itself says when it is another site that asks, also where there is no origin. A link to the page is let in.
+      const from = req.headers['sec-fetch-site'] ?? 'same-origin'
+      if (!['same-origin', 'none'].includes(String(from)) && !(path === '/' && req.headers['sec-fetch-mode'] === 'navigate')) return send(403, { error: 'forbidden' })
 
       if (away && path.startsWith('/api/') && !OUTSIDE.test(path)) return send(403, { error: 'only_here' })
       // A browser says whose page asks with every POST, and not with a GET: so all of these are asked for by POST.

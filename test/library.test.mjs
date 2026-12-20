@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, truncate, utimes, writeFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, truncate, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
+import { promisify } from 'node:util'
 import { parseCue, textOf } from '../server/library/cue.mjs'
 import { cleanFolders, openLibrary } from '../server/library/library.mjs'
 import { buildModel, fromFolder } from '../server/library/model.mjs'
-import { countDiscs, findFolders, scanFolder } from '../server/library/scan.mjs'
+import { countDiscs, farEnd, findFolders, scanFolder } from '../server/library/scan.mjs'
 import { readPicture, readTags } from '../server/library/tags.mjs'
+import { programs } from '../server/programs.mjs'
 import { apeFile, dffFile, dsfFile, flacFile, id3Tag, JPEG } from '../tools/made.mjs'
 
 /** @type {string[]} */
@@ -248,6 +251,64 @@ test('music behind a link is found, and each folder is gone through once whereve
   assert.deepEqual(files.map((f) => f.path.slice(music.length + 1)), ['A friend\\Beto\\Four\\1.flac', 'A friend\\Beto\\Three\\1.flac', 'Ana\\One\\1.flac', 'Ana\\Two\\1.flac'])
   assert.deepEqual(closed, [])
   assert.deepEqual(await countDiscs(music), { discs: 4, more: false })
+})
+
+test('where links lead is found by what they say, without going there', async () => {
+  /** @type {Record<string, string>} */
+  const links = { 'D:\\M\\Far': '\\\\pc\\share', 'D:\\M\\Long': '\\\\?\\UNC\\pc\\share\\in', 'D:\\M\\On': 'E:\\Other\\Music', 'E:\\Other': 'D:\\M\\Far', 'D:\\M\\Near': '..\\N', 'D:\\M\\Own': '\\\\?\\D:\\N', 'D:\\A': 'D:\\B', 'D:\\B': 'D:\\A' }
+  /** @type {string[]} */
+  const asked = []
+  const end = (/** @type {string} */ path) => farEnd(path, async (at) => (asked.push(at), links[at] ?? Promise.reject(new Error('no link'))))
+  assert.equal(await end('D:\\M\\Far\\1.flac'), '\\\\pc\\share\\1.flac')
+  assert.equal(await end('D:\\M\\Long\\1.flac'), '\\\\?\\UNC\\pc\\share\\in\\1.flac')
+  assert.equal(await end('D:\\M\\On\\1.flac'), '\\\\pc\\share\\Music\\1.flac', 'through a folder that is itself a link')
+  for (const path of ['D:\\M\\Near\\1.flac', 'D:\\M\\Own\\1.flac', 'D:\\M\\1.flac', 'D:\\A\\1.flac']) assert.equal(await end(path), null, path)
+  assert.ok(asked.every((path) => !path.startsWith('\\\\pc') && !/unc/i.test(path)), 'nothing was asked to the other PC')
+})
+
+test('a link is not followed to another PC, nor a file’s out of the folders chosen', async (t) => {
+  const dir = await folder({ 'music/Ana/One/1.flac': 'x', 'music/Ana/One/cover.jpg': 'x', 'more/Beto/Two/1.flac': 'x', 'private/photo.jpg': 'x', 'private/talk.flac': 'x' })
+  const [music, more] = ['music', 'more'].map((name) => join(dir, name))
+  const FAR = '\\\\127.0.0.1\\nobody-shares-this'
+  try {
+    await symlink(join(dir, 'private/photo.jpg'), join(music, 'Ana/One/front.jpg'), 'file')
+  } catch {
+    return t.skip('this Windows does not let links be made')
+  }
+  await symlink(join(dir, 'private/talk.flac'), join(music, 'Ana/One/2.flac'), 'file')
+  await symlink(join(more, 'Beto/Two/1.flac'), join(music, 'Ana/One/3.flac'), 'file')
+  await symlink(`${FAR}\\cover.jpg`, join(music, 'Ana/One/back.jpg'), 'file')
+  await symlink(FAR, join(music, 'Far'), 'dir')
+  await symlink(join(music, 'Far'), join(dir, 'private/On'), 'junction') // two steps away
+  await symlink(join(dir, 'private/On/Inside'), join(music, 'Far too'), 'junction')
+  const began = performance.now()
+  const { files, closed } = await scanFolder(music, { folders: [music, more], marks: async (paths) => paths.map(() => 0) })
+  assert.deepEqual(files.map((f) => f.path.slice(music.length + 1)), ['Ana\\One\\1.flac', 'Ana\\One\\3.flac', 'Ana\\One\\cover.jpg'])
+  assert.deepEqual(closed, [], 'nobody tried to open them')
+  assert.deepEqual(await countDiscs(music), { discs: 1, more: false })
+  assert.ok(performance.now() - began < 2000)
+
+  // Changed for a link after it was found.
+  const library = await openLibrary({ data: join(dir, 'data') })
+  await library.setFolders([music])
+  while (library.status().phase !== 'ready') await new Promise((resolve) => setTimeout(resolve, 5))
+  const [disc] = library.albums
+  const [first] = library.tracks(disc.id)
+  assert.equal((await library.audio(first.id))?.missing, null)
+  await rm(join(music, 'Ana/One/1.flac'))
+  await symlink(join(dir, 'private/talk.flac'), join(music, 'Ana/One/1.flac'), 'file')
+  assert.equal((await library.audio(first.id))?.missing, 'file_gone')
+})
+
+test('Windows’ programs are its own, not others of the same name', async () => {
+  const dir = await folder({ 'empty/x': '' })
+  const system = join(process.env.SystemRoot ?? '', 'System32')
+  for (const name of ['powershell.exe', 'taskkill.exe', 'nvidia-smi.exe']) await copyFile(join(system, 'hostname.exe'), join(dir, name))
+  const none = { PATH: dir, Path: dir, SystemRoot: join(dir, 'empty'), ProgramFiles: join(dir, 'empty') }
+  assert.equal(programs(none).nvidia, null, 'the card’s is not looked for anywhere else')
+  const ask = `import { powershell } from ${JSON.stringify(new URL('../server/library/scan.mjs', import.meta.url).href)}; process.stdout.write((await powershell('"it is me"')).text)`
+  const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', ask], { cwd: dir, env: { ...process.env, PATH: `${dir};${process.env.PATH}` } })
+  assert.equal(stdout.trim(), 'it is me')
 })
 
 test('a reading cut half way goes on where it was', async () => {

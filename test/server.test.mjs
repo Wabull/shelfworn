@@ -6,7 +6,7 @@ import { connect } from 'node:net'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { brotliDecompressSync } from 'node:zlib'
-import { createApp, fileFor, pick, rangeOf } from '../server/app.mjs'
+import { createApp, fileFor, KEY, pick, rangeOf } from '../server/app.mjs'
 import { askDj, djCall } from '../server/dj.mjs'
 import { imageType } from '../server/images.mjs'
 
@@ -121,6 +121,31 @@ test('other sites and other names are turned away', async () => {
   assert.equal(asked.length, 0)
   assert.equal((await get('/api/dj/play', { method: 'POST', headers: { origin: `http://127.0.0.1:${port}` }, body })).status, 200)
   assert.deepEqual(asked, [{ tool: 'play', args: { albumId: 'a1' } }])
+})
+
+test('what a page of another site asks for is refused, also where it brings no origin', async () => {
+  const from = (/** @type {string} */ site, mode = 'no-cors') => ({ 'sec-fetch-site': site, 'sec-fetch-mode': mode })
+  for (const site of ['cross-site', 'same-site']) {
+    for (const path of ['/api/albums', '/api/card', '/api/cover/a1', '/api/audio/t1', '/api/alive', '/src/main.js']) assert.equal((await get(path, { headers: from(site) })).status, 403, `${path} ${site}`)
+    assert.equal((await get('/api/albums', { headers: from(site, 'navigate') })).status, 403)
+    assert.equal((await get('/', { headers: from(site, 'navigate') })).status, 200, 'a link somewhere else opens the page')
+  }
+  for (const site of ['same-origin', 'none']) assert.equal((await get('/api/albums', { headers: from(site) })).status, 200)
+})
+
+test('with a key, nothing is for who does not show it, whatever else they say', async () => {
+  const key = 'k'.repeat(43)
+  await withServer([nothing, { key, library: /** @type {any} */ ({ status: () => ({}) }) }], async () => {
+    const page = { origin: `http://127.0.0.1:${port}`, 'sec-fetch-site': 'same-origin' }
+    /** @type {Record<string, string>[]} */
+    const wrong = [{}, { [KEY]: '' }, { [KEY]: 'k' }, { [KEY]: 'j'.repeat(43) }]
+    for (const path of ['/', '/src/main.js', '/api/albums', '/api/config', '/api/card']) {
+      for (const shown of wrong) assert.equal((await get(path, { headers: { ...page, ...shown } })).status, 403, path)
+    }
+    assert.equal((await get('/api/library', { method: 'POST', headers: page })).status, 403)
+    assert.equal((await get('/', { headers: { [KEY]: key } })).status, 200)
+    assert.equal((await get('/api/library', { method: 'POST', headers: { ...page, [KEY]: key } })).status, 200)
+  })
 })
 
 test('the server knows when its last window closes', async () => {
