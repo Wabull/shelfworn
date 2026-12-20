@@ -107,6 +107,18 @@ try {
   await until((s) => s.help, 'the help')
   await wait(350)
   await picture('help')
+  const was = /** @type {import('puppeteer-core').Viewport} */ (page.viewport())
+  for (const [width, height] of [[1366, 768], [1366, 650], [1920, 1080]]) {
+    await page.setViewport({ ...was, width, height })
+    assert.deepEqual(await page.evaluate(() => ['en', 'es'].filter((language) => {
+      /** @type {any} */ (window).cds.speak(language)
+      const help = /** @type {HTMLElement} */ (document.getElementById('help'))
+      const tall = [...help.querySelectorAll('dd')].some((e) => e.offsetHeight > parseFloat(getComputedStyle(e).fontSize) * 1.9)
+      return tall || help.scrollHeight > help.clientHeight
+    })), [], `in ${width}x${height} they are all seen, one line each`)
+  }
+  await page.setViewport(was)
+  await page.evaluate(() => /** @type {any} */ (window).cds.speak('en'))
   await press('Space', 'ArrowDown')
   assert.ok((await look()).now.playing, 'behind the help the keys rest')
   while ((await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.lang)) !== 'es') await press('Tab')
@@ -140,9 +152,9 @@ try {
   await until((s) => !s.chosen, 'back')
   await press('ArrowRight', 'ArrowRight', 'ArrowRight')
   await until((s) => s.goal === 4, 'away')
-  await press('l')
+  await press('n')
   await until((s) => s.goal === 1, 'L goes to the disc that sounds')
-  step('Escape goes back, and L finds the disc that sounds')
+  step('Escape goes back, and N finds the disc that sounds')
 
   const last = (await page.evaluate(() => /** @type {any} */ (window).cds.albums.length)) - 1
   const front = (/** @type {number} */ goal) => ((goal % (last + 1)) + last + 1) % (last + 1)

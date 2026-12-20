@@ -2,6 +2,7 @@
 import { signature } from './signature.js' // before the rest: it plays while the rest loads
 import { Euler, Quaternion, Vector3 } from 'three'
 import { seeded } from './art.js'
+import { keyGroups } from './keys.js'
 import { createLyrics } from './lyrics.js'
 import { createVerses, ROOM, seenAt } from './verses.js'
 import { albumAt, CLOSE_UP, lensAt, only, poseAmong, poseBetween, READ, REST, reachOf, restIn, share, viewOf } from './layouts.js'
@@ -36,10 +37,10 @@ const query = new URLSearchParams(location.search)
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
 const canvas = /** @type {HTMLCanvasElement} */ ($('stage'))
 const answer = async (/** @type {string} */ what) => (await fetch(what)).json()
-const config = /** @type {Promise<{ output: string, away: boolean, library: boolean, about?: { version: string, windows: string } }>} */ (answer('/api/config'))
+const config = /** @type {Promise<{ output: string, away: boolean, library: boolean, lyrics?: boolean, about?: { version: string, windows: string } }>} */ (answer('/api/config'))
 /** How the collection is; null away from the PC, where its folders cannot be touched. */
 const library = config.then((c) => (c.library ? libraryNow() : null))
-const [albums, { output, away }, atFirst] = /** @type {[Album[], Awaited<typeof config>, Awaited<typeof library>]} */ (await Promise.all([answer(`/api/albums?n=${query.get('n') ?? 'all'}`), config, library]))
+const [albums, { output, away, lyrics: canRead = false }, atFirst] = /** @type {[Album[], Awaited<typeof config>, Awaited<typeof library>]} */ (await Promise.all([answer(`/api/albums?n=${query.get('n') ?? 'all'}`), config, library]))
 if (!away) new EventSource('/api/alive') // the server stops by itself when the last window closes
 let language = languageFor(remember('language') ?? navigator.language)
 let words = WORDS[language]
@@ -474,13 +475,13 @@ function lightList(list, albumId, dt) {
 // --- The lyrics -------------------------------------------------------------------------------------
 
 const lyrics = createLyrics({
-  ask: (track) => answer(`/api/lyrics/${track}`),
+  ask: async (track) => (canRead ? answer(`/api/lyrics/${track}`) : null), // where there is nobody to ask, nobody is
   at: () => seeking ?? player.position()?.at ?? null,
   came: () => wake()
 })
 /** Whether the person wants them, also for the next song and tomorrow. */
 let reads = remember('lyrics') === 'on'
-const verses = createVerses($('lyrics'))
+const verses = createVerses($('guides'))
 /** Whether the case close up is the one that sounds, shut: the words go where its lid would open. */
 const sounds = (/** @type {Chosen | null} */ c) => c !== null && !c.opening && c.album.id === now.albumId
 const showsWords = () => reads && lyrics.now() !== null && sounds(state.chosen)
@@ -1014,12 +1015,7 @@ function speak(to) {
   const text = (/** @type {string | undefined} */ key) => words[/** @type {keyof typeof words} */ (key)]
   for (const e of document.querySelectorAll('[data-word]')) e.textContent = text(/** @type {HTMLElement} */ (e).dataset.word)
   for (const e of document.querySelectorAll('[data-label]')) e.setAttribute('aria-label', text(/** @type {HTMLElement} */ (e).dataset.label))
-  $('keys').replaceChildren(...KEYS.flatMap(([keys, what]) => {
-    const [dt, dd] = [document.createElement('dt'), document.createElement('dd')]
-    dt.append(...keys.map((key) => Object.assign(document.createElement('kbd'), { textContent: key })))
-    dd.textContent = words[what]
-    return [dt, dd]
-  }))
+  $('keys').replaceChildren(...keyGroups(KEYS, words))
   for (const b of $('languages').children) b.setAttribute('aria-pressed', String(/** @type {HTMLElement} */ (b).lang === to))
   $('note').textContent = said()
   menu.speak(words)
@@ -1588,17 +1584,17 @@ const KEY = {
   0: { act: () => zoomOut() },
   ' ': { act: playOrPause },
   MediaPlayPause: { act: playOrPause },
-  n: { act: () => skip(1) },
+  '.': { act: () => skip(1) },
   MediaTrackNext: { act: () => skip(1) },
-  p: { act: () => skip(-1) },
+  ',': { act: () => skip(-1) },
   MediaTrackPrevious: { act: () => skip(-1) },
   m: { act: () => setVolume(sound.level, !sound.muted) },
   Home: { act: () => goTo(0) },
   End: { act: () => goTo(albums.length - 1) },
   PageUp: { act: () => void (readOn(-1) || goToGroup(-1)), held: true },
   PageDown: { act: () => void (readOn(1) || goToGroup(1)), held: true },
-  l: { act: goToSounding },
-  t: { act: toggleLyrics },
+  n: { act: goToSounding },
+  l: { act: toggleLyrics },
   s: { act: nextOrder },
   h: {
     act() {
@@ -1619,7 +1615,7 @@ const KEY = {
 keepUnderBar()
 const menu = createMenu($('more'), /** @type {HTMLDialogElement} */ ($('menu')), {
   act: {
-    before: KEY.p.act, play: playOrPause, after: KEY.n.act, locate: goToSounding, mute: KEY.m.act,
+    before: KEY[','].act, play: playOrPause, after: KEY['.'].act, locate: goToSounding, mute: KEY.m.act,
     closer: KEY['+'].act, farther: KEY['-'].act, normal: () => zoomOut(), full: KEY.f.act,
     first: KEY.Home.act, last: KEY.End.act, guides: KEY.h.act, lyrics: toggleLyrics,
     folders() {
@@ -1651,7 +1647,7 @@ const menu = createMenu($('more'), /** @type {HTMLDialogElement} */ ($('menu')),
 
 // Any touch calms Serpent, and does nothing else; so do Escape and Enter. The other keys do their own too, and
 // those of the music leave it there: paused, it rests.
-const MUSIC = [' ', 'm', 'n', 'p', 'ArrowUp', 'ArrowDown', 'MediaPlayPause', 'MediaTrackNext', 'MediaTrackPrevious']
+const MUSIC = [' ', 'm', ',', '.', 'ArrowUp', 'ArrowDown', 'MediaPlayPause', 'MediaTrackNext', 'MediaTrackPrevious']
 let hushed = false
 for (const what of /** @type {const} */ (['pointerdown', 'pointerup', 'click', 'wheel'])) {
   addEventListener(what, (e) => {
@@ -1815,7 +1811,6 @@ function tellFolders(all) {
 async function watchLibrary() {
   if (!atFirst) return
   forVersion(atFirst.version)
-  $('to-music').hidden = false
   const fresh = /** @type {HTMLButtonElement} */ ($('fresh'))
   let { art } = atFirst
   for (let now = atFirst; ; now = await libraryNow().catch(() => now)) {

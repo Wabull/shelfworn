@@ -47,8 +47,11 @@ export function seenIn(rows, room, up, lit) {
   return all
 }
 
-/** @param {HTMLElement} box */
-export function createVerses(box) {
+/** @param {HTMLElement} beside what they go after in the page */
+export function createVerses(beside) {
+  const box = document.createElement('div')
+  box.id = 'lyrics'
+  beside.after(box)
   const roll = box.appendChild(document.createElement('div'))
   /** @type {import('./lyrics.js').Lyrics | null} */
   let shown = null

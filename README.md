@@ -30,15 +30,15 @@ The controls come when you move the mouse, click on the background or press a ke
 | Choose a track | click on its name, inside the lid | `Tab` and `Enter`, with the lid open |
 | Play or pause | click on the disc, with the lid open | `Space` |
 | Move inside the track | the menu’s bar | 5 s at a time: `←` `→`, with the lid open |
-| Next or previous track | menu | `N` and `P`, or the media keys |
+| Next or previous track | menu | `,` and `.`, or the media keys |
 | Volume, mute | menu, or the wheel with the lid open | `↑` `↓`, `M` |
 | Zoom in, normal size | menu, `Ctrl` and the wheel, or pinch | `+` `-`, `0` or `Esc` |
 | Move the picture, zoomed in | `Ctrl` and drag, the middle button or two fingers; in the views, drag too | `Ctrl` and the arrows |
 | Change the order: artist, album or year | menu, or click on the view you are in | `S` |
 | Show or hide letters and years | menu | `H` |
 | Go to another letter or other years | click on the letter or the year | `PgUp` `PgDn` |
-| Go to the disc that is playing | menu, or double click on the background | `L` |
-| Lyrics of what is playing, when its file has them | menu; those without times move with the wheel | `T`; `PgUp` `PgDn` |
+| Go to the disc that is playing | menu, or double click on the background | `N` |
+| Lyrics of what is playing, when its file has them | menu; those without times move with the wheel | `L`; `PgUp` `PgDn` |
 | Back | button | `Esc` |
 | Full screen | menu | `F` |
 | See the keys, choose the language (English or Spanish) | menu | `?` |

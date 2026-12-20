@@ -55,7 +55,7 @@ try {
 
   await song('none')
   assert.equal(await entry(), null)
-  await page.keyboard.press('t')
+  await page.keyboard.press('l')
   await wait(400)
   assert.equal(await page.evaluate(() => /** @type {any} */ (window).cds.state.chosen), null)
   step('a song with none: no entry in the menu, and the key does nothing')
@@ -69,7 +69,7 @@ try {
   await page.evaluate(() => void /** @type {any} */ (window).cds.choose(3))
   await is('window.cds.state.chosen?.list && window.cds.state.since > 2')
   const alone = await pose()
-  await page.keyboard.press('t')
+  await page.keyboard.press('l')
   await is('window.read()')
   await at(9)
   await is(`window.read()?.lit === ${JSON.stringify(NASTY)}`)
@@ -173,7 +173,7 @@ try {
   await song('timed')
   await page.evaluate(() => void /** @type {any} */ (window).cds.choose(3))
   await is('window.read()')
-  await page.keyboard.press('t')
+  await page.keyboard.press('l')
   await is('window.cds.state.chosen.reading === 0')
   assert.deepEqual(await pose(), alone)
   assert.equal(await page.evaluate(() => localStorage.getItem('lyrics')), 'off')
@@ -181,7 +181,7 @@ try {
 
   await song('huge')
   const began = Date.now()
-  await page.keyboard.press('t')
+  await page.keyboard.press('l')
   await is('window.read()')
   step(`2000 lines of 400 letters are there ${Math.round((Date.now() - began) / 100) / 10} s later`)
 } finally {

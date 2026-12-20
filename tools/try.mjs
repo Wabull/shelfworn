@@ -164,7 +164,7 @@ try {
   await page.mouse.wheel({ deltaY: 900 })
   await wait(1500)
   assert.notEqual((await look()).goal, 0)
-  await page.keyboard.press('l')
+  await page.keyboard.press('n')
   await wait(1500)
   assert.equal((await look()).scroll, 0)
   step('L goes back to the album that sounds')
