@@ -6,13 +6,23 @@ import { openMp4 } from './mp4.js'
 import { openOgg } from './ogg.js'
 import { openPcm } from './pcm.js'
 
+const TAGS = 16 // blocks of names before the sound
+
 /** @param {import('./bytes.js').Bytes} file @returns {Promise<import('./bytes.js').Sound>} */
 export async function openSound(file) {
+  const sound = await open(file)
+  // What a file says of itself can be anything; an output at another rate than these cannot be made.
+  if (!(sound.rate >= 3000 && sound.rate <= 768000 && sound.channels >= 1 && sound.channels <= 8)) throw new Error('format')
+  return sound
+}
+/** @param {import('./bytes.js').Bytes} file */
+async function open(file) {
   let start = 0
   let head = await whole(file, 0, 16)
   if (!head.length) throw new Error('empty_file')
   // Names and a cover can come first, whatever the sound is.
-  while (text(head, 0, 3) === 'ID3') {
+  for (let tags = 0; text(head, 0, 3) === 'ID3'; tags++) {
+    if (tags === TAGS) throw new Error('unreadable')
     start += 10 + head.subarray(6, 10).reduce((size, b) => size * 128 + (b & 127), 0) + (head[5] & 16 ? 10 : 0)
     head = await whole(file, start, 16)
   }

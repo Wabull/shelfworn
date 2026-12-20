@@ -119,6 +119,18 @@ test('a whole disc in one file has the tracks of its cue', () => {
   assert.equal(textOf(Buffer.from('Canci\xf3n', 'latin1')), 'Canción')
 })
 
+test('a sheet full of spaces, or of tracks, is not read for ever', () => {
+  const began = performance.now()
+  const gap = ' '.repeat(200000)
+  for (const line of [`FILE a${gap}!`, `FILE ${gap}!`, `TITLE a${gap}b${gap}!`, `${gap}TITLE a${gap}`]) parseCue(line)
+  assert.ok(performance.now() - began < 500, `${Math.round(performance.now() - began)} ms`)
+  assert.deepEqual(parseCue('FILE My disc.wav WAVE\n  TRACK 01 AUDIO\n  INDEX 01 00:00:00  ').files.map((f) => [f.name, f.tracks.length]), [['My disc.wav', 1]])
+
+  const many = parseCue('FILE "a" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n'.repeat(20000))
+  assert.ok(many.files.length < 1000 && many.files.reduce((sum, f) => sum + f.tracks.length, 0) < 1000)
+  assert.ok(parseCue(`TITLE "${'x'.repeat(100000)}"`).title.length < 5000)
+})
+
 test('each format says what it is', async () => {
   const says = { title: 'Título', artist: 'Ana', albumArtist: 'Ana y Beto', album: 'Uno', number: 3, disc: 2, year: 1999, picture: JPEG }
   const dir = await folder({
@@ -255,13 +267,14 @@ test('music behind a link is found, and each folder is gone through once whereve
 
 test('where links lead is found by what they say, without going there', async () => {
   /** @type {Record<string, string>} */
-  const links = { 'D:\\M\\Far': '\\\\pc\\share', 'D:\\M\\Long': '\\\\?\\UNC\\pc\\share\\in', 'D:\\M\\On': 'E:\\Other\\Music', 'E:\\Other': 'D:\\M\\Far', 'D:\\M\\Near': '..\\N', 'D:\\M\\Own': '\\\\?\\D:\\N', 'D:\\A': 'D:\\B', 'D:\\B': 'D:\\A' }
+  const links = { 'D:\\M\\Far': '\\\\pc\\share', 'D:\\M\\Long': '\\\\?\\UNC\\pc\\share\\in', 'D:\\M\\On': 'E:\\Other\\Music', 'E:\\Other': 'D:\\M\\Far', 'D:\\M\\Near': '..\\N', 'D:\\M\\Next': '.\\Far', 'D:\\M\\Own': '\\\\?\\D:\\N', 'D:\\A': 'D:\\B', 'D:\\B': 'D:\\A' }
   /** @type {string[]} */
   const asked = []
   const end = (/** @type {string} */ path) => farEnd(path, async (at) => (asked.push(at), links[at] ?? Promise.reject(new Error('no link'))))
   assert.equal(await end('D:\\M\\Far\\1.flac'), '\\\\pc\\share\\1.flac')
   assert.equal(await end('D:\\M\\Long\\1.flac'), '\\\\?\\UNC\\pc\\share\\in\\1.flac')
   assert.equal(await end('D:\\M\\On\\1.flac'), '\\\\pc\\share\\Music\\1.flac', 'through a folder that is itself a link')
+  assert.equal(await end('D:\\M\\Next\\1.flac'), '\\\\pc\\share\\1.flac')
   for (const path of ['D:\\M\\Near\\1.flac', 'D:\\M\\Own\\1.flac', 'D:\\M\\1.flac', 'D:\\A\\1.flac']) assert.equal(await end(path), null, path)
   assert.ok(asked.every((path) => !path.startsWith('\\\\pc') && !/unc/i.test(path)), 'nothing was asked to the other PC')
 })

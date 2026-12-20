@@ -2,6 +2,7 @@
 // asked to MusicBrainz by artist and title, and believed only when the lengths of the tracks agree,
 // or when there is a single disc of that artist with that title. In doubt, it is none.
 import { keyOf, VARIOUS } from './model.mjs'
+import { clip } from './tags.mjs'
 
 /** @typedef {import('./model.mjs').Disc} Disc */
 /**
@@ -89,6 +90,8 @@ export const lacks = (disc) => ({
 /** Whether it is worth asking about: it has a name to ask by, and something is missing. @param {Disc} disc */
 export const wants = (disc) => Boolean(keyOf(disc.title)) && disc.tracks.length > 0 && Object.values(lacks(disc)).some(Boolean)
 
+/** Their ids go into addresses: only what looks like one does. @param {unknown} id */
+const isId = (id) => typeof id === 'string' && /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)
 /** @param {any} group */
 const yearOf = (group) => Number(/^\d{4}/.exec(group?.['first-release-date'] ?? '')?.[0]) || null
 
@@ -105,7 +108,7 @@ export async function identify(disc, ask) {
   let only = null
   if (artist) {
     const { 'release-groups': groups = [] } = await ask(search('release-group', [`releasegroup:${quoted(title)}`, ...by]))
-    const same = groups.filter((/** @type {any} */ g) => sameTitle(g.title, disc.title) && sameArtist(artist, g['artist-credit']))
+    const same = groups.filter((/** @type {any} */ g) => isId(g.id) && sameTitle(g.title, disc.title) && sameArtist(artist, g['artist-credit']))
     // «Greatest Hits» is the name of many, even of one artist's.
     if (same.length === 1 && artist !== VARIOUS) only = same[0]
     if (only && !missing.names && !missing.order) return foundIn(null, only, {})
@@ -117,7 +120,7 @@ export async function identify(disc, ask) {
   for (const terms of [[`release:${quoted(title)}`, ...by, here], ...(artist ? [[`release:${quoted(title)}`, ...by]] : [])]) {
     const { releases = [] } = await ask(search('release', terms))
     for (const r of releases) {
-      if (!sameTitle(r.title, disc.title) || (artist && !sameArtist(artist, r['artist-credit'])) || (r['track-count'] ?? 0) < count || editions.some((e) => e.id === r.id)) continue
+      if (!isId(r.id) || !sameTitle(r.title, disc.title) || (artist && !sameArtist(artist, r['artist-credit'])) || (r['track-count'] ?? 0) < count || editions.some((e) => e.id === r.id)) continue
       editions.push(r)
     }
     if (editions.length) break
@@ -132,11 +135,12 @@ export async function identify(disc, ask) {
   }).sort((a, b) => a.n - b.n || (times.get(b.r['release-group']?.id) ?? 0) - (times.get(a.r['release-group']?.id) ?? 0))
   for (const { r } of order.slice(0, artist ? LOOKED : SEARCHED)) {
     const release = await ask(`release/${r.id}?inc=recordings+artist-credits+release-groups`)
+    if (!isId(release.id) || !isId(release['release-group']?.id)) continue
     // With no artist to agree on, the lengths have to say it all.
     const few = artist ? (count === 1 ? 1 : 2) : 4
     for (const list of listsOf(release)) {
       const places = placesIn(disc.tracks, list, few)
-      if (places) return foundIn(release, release['release-group'], Object.fromEntries(disc.tracks.map((t, i) => [t.id, { title: list[places[i]].title, place: places[i] }])))
+      if (places) return foundIn(release, release['release-group'], Object.fromEntries(disc.tracks.map((t, i) => [t.id, { title: clip(list[places[i]].title), place: places[i] }])))
     }
   }
   // Which edition it is stays unknown, but not which disc.
@@ -145,7 +149,7 @@ export async function identify(disc, ask) {
 
 /** @param {any} release @param {any} group @param {Found['tracks']} tracks @returns {Found} */
 const foundIn = (release, group, tracks) => ({
-  release: release?.id ?? null, group: group.id, artist: credited((release ?? group)['artist-credit']), title: group.title, year: yearOf(group), tracks,
+  release: release?.id ?? null, group: group.id, artist: clip(credited((release ?? group)['artist-credit'])), title: clip(group.title), year: yearOf(group), tracks,
   art: [`${ART}/release-group/${group.id}/front-1200`, ...(release?.['cover-art-archive']?.front ? [`${ART}/release/${release.id}/front-1200`] : [])]
 })
 

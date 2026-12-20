@@ -35,6 +35,7 @@ export async function openOgg(file) {
     let held = new Uint8Array(0)
     while (from < file.total) {
       const more = await file.read(from)
+      if (!more.length) return // it is shorter than it was
       const bytes = held.length ? join(held, more) : more
       const base = from - held.length
       from += more.length
@@ -80,6 +81,7 @@ export async function openOgg(file) {
   const [id] = heads
   const opus = text(id, 0, 8) === 'OpusHead'
   if (!opus && text(id, 1, 7) !== 'vorbis') throw new Error('format')
+  if (heads.length < wanted || id.length < (opus ? 19 : 30)) throw new Error('unreadable')
   const rate = opus ? 48000 : view(id).getUint32(12, true)
   const channels = opus ? id[9] : id[11]
   const before = opus ? view(id).getUint16(10, true) : 0

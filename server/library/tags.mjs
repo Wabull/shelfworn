@@ -33,7 +33,7 @@ const extOf = (/** @type {string} */ path) => extname(path).slice(1).toLowerCase
 export const codecOf = (/** @type {string} */ path) => CODECS[extOf(path)] ?? ''
 export const isAudio = (/** @type {string} */ path) => extOf(path) in CODECS
 
-const clip = (/** @type {string | undefined} */ s) => (s ?? '').replace(/\0+$/, '').trim().slice(0, TEXT)
+export const clip = (/** @type {string | undefined} */ s) => (s ?? '').replace(/\0+$/, '').trim().slice(0, TEXT)
 /** "3", "3/12", "03 of 12" are 3. @param {string} v */
 export const numberIn = (v) => Number(/^\s*(\d{1,4})/.exec(v)?.[1]) || null
 /** The year of "2003-05-01". @param {string} v */

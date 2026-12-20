@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, open, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -10,12 +11,15 @@ import { buildModel } from '../server/library/model.mjs'
 import { AGENT, Away, createOnline } from '../server/library/online.mjs'
 import { flacFile, JPEG } from '../tools/made.mjs'
 
+/** An id as theirs, always the same for a name. @param {string} name */
+const id = (name) => createHash('md5').update(name).digest('hex').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-')
+
 const LENGTHS = [201, 184, 322, 95]
 const TITLES = ['Dawn', 'Noon', 'Dusk', 'Night']
-/** An edition as MusicBrainz tells it. @param {string} id @param {{ title?: string, artist?: string, group?: string, year?: string, songs?: [string, number][][], by?: string[], format?: string }} [how] */
-const edition = (id, { title = 'Hours', artist = 'Ana', group = `g-${title}-${artist}`, year = '1981-05-02', songs = [TITLES.map((t, i) => [t, LENGTHS[i]])], by } = {}) => ({
-  id, title, 'artist-credit': [{ name: artist }], 'track-count': songs.flat().length, 'cover-art-archive': { front: true },
-  'release-group': { id: group, title, 'first-release-date': year, 'artist-credit': [{ name: artist }] },
+/** An edition as MusicBrainz tells it. @param {string} name @param {{ title?: string, artist?: string, group?: string, year?: string, songs?: [string, number][][], by?: string[], format?: string }} [how] */
+const edition = (name, { title = 'Hours', artist = 'Ana', group = `g-${title}-${artist}`, year = '1981-05-02', songs = [TITLES.map((t, i) => [t, LENGTHS[i]])], by } = {}) => ({
+  id: id(name), title, 'artist-credit': [{ name: artist }], 'track-count': songs.flat().length, 'cover-art-archive': { front: true },
+  'release-group': { id: id(group), title, 'first-release-date': year, 'artist-credit': [{ name: artist }] },
   media: songs.map((list) => ({ format: 'CD', 'track-count': list.length, tracks: list.map(([t, s], i) => ({ title: t, length: s * 1000, 'artist-credit': [{ name: by?.[i] ?? artist }] })) }))
 })
 /** MusicBrainz with only these. @param {ReturnType<typeof edition>[]} editions */
@@ -63,8 +67,8 @@ test('of two discs with one title, the one with these lengths; with neither, non
   const other = edition('b', { group: 'other', year: '1999', songs: [[['Red', 100], ['Blue', 110], ['Green', 120], ['Grey', 130]]] })
   const { ask } = pretend([other, edition('a', { group: 'first' })])
   const named = (/** @type {number[]} */ lengths) => disc(lengths.map((s, i) => [`Ana\\Hours\\0${i + 1} - Song ${'abcd'[i]}.flac`, s]))
-  assert.equal((await identify(named(LENGTHS), ask))?.group, 'first')
-  assert.equal((await identify(named([100, 110, 120, 130]), ask))?.group, 'other')
+  assert.equal((await identify(named(LENGTHS), ask))?.group, id('first'))
+  assert.equal((await identify(named([100, 110, 120, 130]), ask))?.group, id('other'))
   assert.equal(await identify(named([50, 60, 70, 80]), ask), null)
 })
 
@@ -126,6 +130,39 @@ test('it is asked at their pace, saying who asks; silence and refusals are not a
   assert.equal(await picture(['https://x/front']), null)
 })
 
+test('an answer is fetched where they send for it, and nowhere else', async () => {
+  /** @type {string[]} */
+  const went = []
+  /** @type {Record<string, string>} */
+  const moved = {
+    'https://coverartarchive.org/good': 'https://archive.org/download/good', 'https://archive.org/download/good': '//dn7.ca.archive.org/0/good.jpg',
+    'https://coverartarchive.org/plain': 'http://archive.org/x', 'https://coverartarchive.org/here': 'http://127.0.0.1:47800/api/card', 'https://coverartarchive.org/port': 'https://archive.org:8443/x',
+    'https://coverartarchive.org/like': 'https://notarchive.org/x', 'https://coverartarchive.org/name': 'https://archive.org@evil.example/x', 'https://coverartarchive.org/round': 'https://coverartarchive.org/round'
+  }
+  const { picture } = createOnline({ wait: async () => {}, get: /** @type {any} */ (async (/** @type {string} */ url, /** @type {RequestInit} */ { redirect }) => {
+    went.push(url)
+    assert.equal(redirect, 'manual')
+    return moved[url] ? new Response(null, { status: 307, headers: { location: moved[url] } }) : new Response(JPEG)
+  }) })
+  assert.deepEqual(await picture(['https://coverartarchive.org/good']), JPEG)
+  assert.equal(went.pop(), 'https://dn7.ca.archive.org/0/good.jpg')
+  went.length = 0
+  assert.equal(await picture(['plain', 'here', 'port', 'like', 'name', 'round'].map((name) => `https://coverartarchive.org/${name}`)), null)
+  assert.ok(went.length < 15 && went.every((url) => url.startsWith('https://coverartarchive.org/')), went.join(' '))
+})
+
+test('what is no id of theirs goes into no address, and a name has an end', async () => {
+  const files = disc(LENGTHS.map((s, i) => [`Ana\\Hours\\Track 0${i + 1}.flac`, s]))
+  for (const wrong of [{ id: '../../ws/2/x?y=' }, { 'release-group': { ...edition('a')['release-group'], id: 'x/../y' } }]) {
+    const { ask, asked } = pretend([/** @type {any} */ ({ ...edition('a'), ...wrong })])
+    const found = await identify(files, ask)
+    assert.ok(![...asked, ...(found?.art ?? [])].some((address) => /\.\./.test(address)), asked.join(' '))
+    assert.deepEqual(found?.tracks ?? {}, {})
+  }
+  const long = await identify(files, pretend([edition('a', { songs: [TITLES.map((t, i) => [t + 'x'.repeat(1e5), LENGTHS[i]])] })]).ask)
+  assert.ok(Object.values(long?.tracks ?? {}).length === 4 && Object.values(long?.tracks ?? {}).every((t) => t.title.length < 5000))
+})
+
 test('an answer that is too long, or that never ends, is left half way', async (t) => {
   const server = createServer((req, res) => {
     // Never says how long it is.
@@ -178,7 +215,7 @@ test('the collection is filled in on its own, its files untouched, and it can be
   let pictures = 0
   const out = {
     ask: (/** @type {string} */ path) => (reachable ? mb.ask(path) : Promise.reject(new Away('no internet'))),
-    picture: async (/** @type {string[]} */ urls) => (pictures++, urls[0].includes('Half') ? null : JPEG)
+    picture: async (/** @type {string[]} */ urls) => (pictures++, urls[0].includes(id('g-Half-Caro')) ? null : JPEG)
   }
   const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
   const quick = { wait: () => wait(5) }

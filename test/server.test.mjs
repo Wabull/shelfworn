@@ -5,10 +5,12 @@ import { request } from 'node:http'
 import { connect } from 'node:net'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { brotliDecompressSync } from 'node:zlib'
+import { brotliDecompressSync, crc32, deflateSync } from 'node:zlib'
+import sharp from 'sharp'
 import { createApp, fileFor, KEY, pick, rangeOf } from '../server/app.mjs'
 import { askDj, djCall } from '../server/dj.mjs'
 import { imageType } from '../server/images.mjs'
+import { shrink } from '../server/shrink.mjs'
 
 const TONE = fileURLToPath(new URL('tone.flac', import.meta.url))
 const albums = ['a1 A', 'a2 A', 'a3 A', 'b1 B', 'c1 C', 'c2 C'].map((s) => ({ id: s.split(' ')[0], artist: s.split(' ')[1], title: s, year: null, tracks: 1, hasCover: true }))
@@ -55,9 +57,27 @@ test('few albums still show every artist', () => {
 
 test('a picture is known by its bytes', () => {
   assert.equal(imageType(Buffer.from([0xff, 0xd8, 0xff])), 'image/jpeg')
-  assert.equal(imageType(Buffer.from('\x89PNG\r\n', 'latin1')), 'image/png')
+  assert.equal(imageType(Buffer.from('\x89PNG\r\n\x1a\n', 'latin1')), 'image/png')
   assert.equal(imageType(Buffer.from('RIFF1234WEBP')), 'image/webp')
-  assert.equal(imageType(Buffer.from('<svg onload=x>')), null)
+  // A drawing in words that says it is another thing where somebody could look.
+  for (const not of ['<svg onload=x>', '<!--    WEBP--><svg/>', 'xPNG<svg/>', '\x89PNG\r\n', '\xff\xd8<svg/>', '']) assert.equal(imageType(Buffer.from(not, 'latin1')), null, not)
+})
+
+test('a small file with a picture of a million millions is not opened', async () => {
+  // A PNG's head, with its size and its sum, and nothing after it.
+  const huge = (/** @type {number} */ side) => {
+    const head = Buffer.from([0, 0, 0, 13, ...Buffer.from('IHDR'), 0, 0, 0, 0, 0, 0, 0, 0, 8, 2, 0, 0, 0, 0, 0, 0, 0])
+    head.writeUInt32BE(side, 8)
+    head.writeUInt32BE(side, 12)
+    head.writeUInt32BE(crc32(head.subarray(4, 21)), 21)
+    const body = deflateSync(Buffer.alloc(1000))
+    const data = Buffer.concat([Buffer.alloc(4), Buffer.from('IDAT'), body, Buffer.alloc(4)])
+    data.writeUInt32BE(body.length, 0)
+    data.writeUInt32BE(crc32(data.subarray(4, 8 + body.length)), 8 + body.length)
+    return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), head, data, Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82])])
+  }
+  await assert.rejects(shrink(huge(10000), 512), /pixel limit/)
+  assert.ok((await shrink(await sharp({ create: { width: 7000, height: 7000, channels: 3, background: '#234' } }).png().toBuffer(), 512)).bytes.length > 0, 'a large scan is')
 })
 
 test('the page is told how much of the card is free', async () => {

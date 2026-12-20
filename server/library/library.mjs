@@ -30,6 +30,7 @@ const AT_ONCE = 6 // files read at the same time
 const TYPES = { FLAC: 'audio/flac', MP3: 'audio/mpeg', AAC: 'audio/mp4', ALAC: 'audio/mp4', Vorbis: 'audio/ogg', Opus: 'audio/ogg', WAV: 'audio/wav', AIFF: 'audio/aiff' }
 
 const LARGEST = 64 << 20 // bytes of a picture
+const CUE = 1 << 18 // and of a sheet
 const AGAIN = 30 * 86400000 // what was not found is asked about again after a month
 const REST = 30000 // the first wait when nobody answers; each one after it is twice as long
 const LONGEST = 30 * 60000
@@ -49,18 +50,19 @@ async function save(path, what) {
   }
 }
 const load = async (/** @type {string} */ path) => JSON.parse(await readFile(path, 'utf8').catch(() => 'null')) // a damaged one says so
-/** A picture's own file, or null when it is larger than any: what is measured is what is read. @param {string} path */
-async function picture(path) {
+/** A whole file, or null when it is larger than it may be: what is measured is what is read. @param {string} path @param {number} most bytes */
+async function upTo(path, most) {
   const file = await open(path, 'r')
   try {
     const { size } = await file.stat()
-    if (size > LARGEST) return null
+    if (size > most) return null
     const b = Buffer.alloc(size)
     return b.subarray(0, (await file.read(b, 0, size, 0)).bytesRead)
   } finally {
     await file.close()
   }
 }
+const picture = (/** @type {string} */ path) => upTo(path, LARGEST)
 const loadOr = (/** @type {string} */ path) => load(path).catch(() => null)
 
 /** The folders as they are kept: whole paths, each once, and none that is inside another. @param {unknown} said */
@@ -135,7 +137,8 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
   async function readOne(f) {
     try {
       if (f.kind === 'cue') {
-        if (f.size < 1 << 18) f.sheet = parseCue(textOf(await readFile(f.path)))
+        const text = await upTo(f.path, CUE)
+        if (text) f.sheet = parseCue(textOf(text))
         delete f.unread
         return
       }

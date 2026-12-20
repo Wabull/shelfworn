@@ -8,6 +8,9 @@ export const AGENT = `Shelfworn/${version} ( https://shelfworn.dev )`
 const PACE = 1100 // at most one question a second, as MusicBrainz asks
 const MOST = 12 << 20 // bytes of an answer, be it a cover or words
 const PATIENCE = 30000 // for all of an answer, not only its start
+const MOVES = 5 // times an answer can be somewhere else
+/** Where they send for an answer, and nowhere else. @param {URL} url */
+const isTheirs = ({ protocol, host }) => protocol === 'https:' && /^(musicbrainz\.org|coverartarchive\.org|([\w-]+\.)*archive\.org)$/.test(host)
 const BUSY = 6 // times it is asked again when they say they are busy
 
 /** The service does not answer, or there is no internet: nothing was learnt, and it is asked again later. */
@@ -39,12 +42,24 @@ async function upTo(res, most = MOST) {
  */
 export function createOnline({ get = fetch, wait = (ms) => new Promise((resolve) => void setTimeout(resolve, ms).unref()) } = {}) {
   let last = -Infinity
+  /** Goes where it is sent, as long as it is theirs; or else there is nothing. @param {string} url @param {RequestInit} how */
+  async function follow(url, how) {
+    for (let moves = 0; ; moves++) {
+      const res = await get(url, { ...how, redirect: 'manual' })
+      const to = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null
+      if (!to) return res
+      await res.body?.cancel()
+      const next = URL.parse(to, url)
+      if (!next || !isTheirs(next) || moves === MOVES) return new Response(null, { status: 404 })
+      url = next.href
+    }
+  }
   /** @param {string} url @param {string} accept */
   async function polite(url, accept) {
     for (let tries = 1; ; tries++) {
       await wait(Math.max(0, last + PACE - performance.now()))
       last = performance.now()
-      const res = await get(url, { headers: { 'user-agent': AGENT, accept }, signal: AbortSignal.timeout(PATIENCE) }).catch((error) => {
+      const res = await follow(url, { headers: { 'user-agent': AGENT, accept }, signal: AbortSignal.timeout(PATIENCE) }).catch((error) => {
         throw new Away(String(error))
       })
       last = performance.now()

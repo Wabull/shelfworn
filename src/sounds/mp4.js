@@ -131,6 +131,7 @@ export async function openMp4(file) {
     let all = 0
     for (let i = 0; i < v.getUint32(stts.from + 4); i++) all += v.getUint32(stts.from + 8 + i * 8) * v.getUint32(stts.from + 12 + i * 8)
     const long = v.getUint32(stts.from + 12) * times // samples in a packet
+    if (!runs || !long) throw new Error('unreadable')
 
     // What the encoder added before and after: iTunes writes it in a note, the others in the list of edits.
     let [before, samples] = [0, all * times]

@@ -185,7 +185,7 @@ export async function openFlac(file) {
     while (from < file.total) {
       const bytes = await file.read(from)
       from += bytes.length
-      const some = cut(bytes, from >= file.total)
+      const some = cut(bytes, !bytes.length || from >= file.total) // without more, it is shorter than it was
       if (!some) return
       yield some
     }
