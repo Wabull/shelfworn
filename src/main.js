@@ -119,6 +119,8 @@ function fit() {
 }
 /** Since when the picture has to be drawn at another level, or 0. Each change is seen: it waits for things to stand still, or for the next second. */
 let owed = 0
+/** Milliseconds more for a finer one: nothing is wrong, and making its buffers in the middle of a movement costs two pictures. */
+const FINER_WAITS = 3000
 /** Megabytes of the card the buffers take. */
 let taken = 0
 const need = () => needs(canvas.clientWidth, canvas.clientHeight, devicePixelRatio)
@@ -965,7 +967,8 @@ function frame(/** @type {number} */ t) {
   render(calm > 2)
   stage.feed(MOVING)
   // Only whole pictures say what the card can do, and not the first after a rest.
-  if (!owed && lastWhole && calm <= 2 && quality.frame(t - lastWhole, t)) owed = t
+  const was = quality.level()
+  if (!owed && lastWhole && calm <= 2 && quality.frame(t - lastWhole, t)) owed = quality.level() < was ? t + FINER_WAITS : t
   // So slow that it stands still by itself: at once.
   if (owed && (!moving || t - owed > 1000 || (lastWhole && t - lastWhole > 100))) {
     owed = 0
