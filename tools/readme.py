@@ -328,7 +328,7 @@ def blend(a, b, k):
 
 # ---------------------------------------------------------------- 0. the name, and what it does
 def hero(theme):
-    p = Picture(760, 440, 16, 4.3, 'Shelfworn. Five music files turn, one after another, into five CDs in their cases.', theme)
+    p = Picture(760, 440, 16, 5.02, 'Shelfworn. Five music files turn, one after another, into five CDs in their cases.', theme)
     mark = (ROOT / 'web/static/wordmark.svg').read_text(encoding='utf8')
     paths = [line.strip() for line in mark.splitlines() if '<path' in line]
 
@@ -338,7 +338,7 @@ def hero(theme):
     p.add(f'<g{p.move("matrix", lambda t: (1, 0, 0, 1, 10 * up(t), -14 * up(t)))}>{paths[0].replace(PINK, p.c["pink"])}</g>')
     p.add(*(s.replace(CREAM, p.c['ink']) for s in paths[1:]), '</g>')
     for i, (kind, album) in enumerate(zip(['.flac', '.mp3', '.m4a', '.ogg', '.wav'], ['jumps', 'bus', 'lighthouse', 'garden', 'shelf'])):
-        x, y, go, home = 80 + i * 150, 320, 1.6 + i * .75, 13.6 + i * .25
+        x, y, go, home = 80 + i * 150, 320, 1.6 + i * 1.15, 13.6 + i * .25  # one at a time, so that between two of them nothing is half turned
 
         def done(t, go=go, home=home):
             return ease(t, go, go + 1.1) - ease(t, home, home + 1.1)
@@ -346,13 +346,16 @@ def hero(theme):
         def page(t, done=done, x=x, y=y):
             return max(.002, math.cos(math.pi * min(.5, done(t)))), 0, 0, 1, x, y - 26 * math.sin(math.pi * done(t))
 
+        def letters(t, done=done):  # gone before the sheet is narrow
+            return clamp((math.cos(math.pi * min(.5, done(t))) - .84) / .13),
+
         def pose(t, done=done, x=x, y=y, i=i):
             s, snake, a = done(t), ease(t, 8, 9) - ease(t, 11.8, 12.8), (t - 8) * TAU / 2.4 - i * 1.1
             return (x, y - 26 * math.sin(math.pi * s) + 26 * snake * math.sin(a), 1.02, turn(12 - 8 * snake * math.cos(a), 28 + 62 * clamp(2 - 2 * s), -7 * snake * math.cos(a)))
         p.add(f'<g{p.move("opacity", lambda t, done=done: (1 if done(t) < .5 else 0,))}><g{p.move("matrix", page)}>'
               f'<path d="M-40-62H24L48-38V54a8 8 0 0 1-8 8H-40a8 8 0 0 1-8-8V-54a8 8 0 0 1 8-8z" fill="{p.c["paper"]}" stroke="{p.c["soft"]}" stroke-width="2"/>'
               f'<path d="M24-62V-38H48" fill="none" stroke="{p.c["soft"]}" stroke-width="2"/><path d="M-28-28H6M-28-12H18" stroke="{p.c["line"]}" stroke-width="5" stroke-linecap="round"/>'
-              f'{text(kind, 0, 33, 31, 700, p.c["ink"], "middle")}</g></g>')
+              f'<g{p.move("opacity", letters)}>{text(kind, 0, 33, 31, 700, p.c["ink"], "middle")}</g></g></g>')
         p.add(box(p, album, pose, None, lambda t, done=done: 1 if done(t) >= .5 else 0))
     p.save(f'0-shelfworn-{theme}')
 
