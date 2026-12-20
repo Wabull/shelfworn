@@ -102,7 +102,9 @@ const [LIST_PRINT, CLOSE_PRINT] = light ? [512, 1024] : [768, 1400]
 const levels = light ? LIGHT : LEVELS
 /** For the tools: `?sharp=1.25` draws always the same. */
 const fixed = query.has('sharp') ? { ...levels[0], sharp: Number(query.get('sharp')) } : null
-const quality = createQuality(levels.length, light ? 2 : 0) // light drawing starts low, and goes up when it can
+/** A PC that draws with the processor's own graphics, and not a telephone. */
+const modest = light && !away
+const quality = createQuality(levels.length, modest ? 3 : light ? 2 : 0, modest) // light drawing starts low, and goes up when it can
 const beams = createBeams(stage.renderer)
 const glass = createGlass(stage.renderer, () => again(), { clear: light })
 /** Makes the picture's buffers for the window and the quality of now, or for less when the card has no room. */

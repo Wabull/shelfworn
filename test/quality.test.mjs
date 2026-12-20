@@ -158,3 +158,21 @@ test('when coarser is no faster it does not go finer than it was', () => {
   play(q, 120, (level) => [60, 45, 43, 42][level], clock)
   assert.equal(q.level(), 1)
 })
+
+test('a PC with no card of its own is not taken in by its first pictures: the finer level waits, and comes', () => {
+  const [q, clock] = [createQuality(LIGHT.length, 3, true), start()]
+  play(q, 7, () => 16.7, clock)
+  assert.equal(q.level(), 3)
+  play(q, 60, () => 16.7, clock)
+  assert.equal(q.level(), 0)
+})
+
+test('on a screen of 144 a second it is sharp again once it moves evenly, though it does not fill the screen', () => {
+  const [q, clock] = [createQuality(LIGHT.length, 3, true), start()]
+  q.screen(1000 / 144)
+  play(q, 60, (level) => [40, 15, 12, 9][level], clock)
+  assert.equal(q.level(), 1)
+  const { changes } = clock
+  play(q, 600, (level) => [40, 15, 12, 9][level], clock)
+  assert.ok(clock.changes - changes < 12, `${clock.changes - changes} changes in ten minutes`)
+})
