@@ -1,7 +1,7 @@
 // The person's own collection: which folders it is in, what was read of them, and keeping it from one
 // day to the next. The music is only read. What is written goes to the app's own folder: the folders
 // chosen, and the index, so the next time it opens at once and only what changed is read.
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, normalize } from 'node:path'
 import { imageType } from '../images.mjs'
 import { parseCue, textOf } from './cue.mjs'
@@ -49,6 +49,18 @@ async function save(path, what) {
   }
 }
 const load = async (/** @type {string} */ path) => JSON.parse(await readFile(path, 'utf8').catch(() => 'null')) // a damaged one says so
+/** A picture's own file, or null when it is larger than any: what is measured is what is read. @param {string} path */
+async function picture(path) {
+  const file = await open(path, 'r')
+  try {
+    const { size } = await file.stat()
+    if (size > LARGEST) return null
+    const b = Buffer.alloc(size)
+    return b.subarray(0, (await file.read(b, 0, size, 0)).bytesRead)
+  } finally {
+    await file.close()
+  }
+}
 const loadOr = (/** @type {string} */ path) => load(path).catch(() => null)
 
 /** The folders as they are kept: whole paths, each once, and none that is inside another. @param {unknown} said */
@@ -312,13 +324,12 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
     async cover(id) {
       const from = discs.get(id)?.cover
       if (!from && online && answers.get(id)?.cover) {
-        const bytes = await readFile(join(COVERS, id)).catch(() => null)
+        const bytes = await picture(join(COVERS, id)).catch(() => null)
         const type = bytes && imageType(bytes)
         return type ? { bytes, type } : null
       }
-      const { size, missing } = from ? await place(from.file) : { size: 0, missing: 'none' }
-      if (!from || missing || (!from.picture && size > LARGEST)) return null
-      const bytes = from.picture ? await readPicture(from.file.path, from.picture) : await readFile(from.file.path)
+      if (!from || (await place(from.file)).missing) return null
+      const bytes = from.picture ? await readPicture(from.file.path, from.picture) : await picture(from.file.path)
       const type = bytes && imageType(bytes)
       return type ? { bytes, type } : null
     },

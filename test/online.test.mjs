@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, open, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -200,6 +200,12 @@ test('the collection is filled in on its own, its files untouched, and it can be
   assert.deepEqual([of('Mine').names[0], of('Mine').year], ['My 0', 2001])
   assert.ok(!mb.asked.some((q) => /Mine/.test(q)), 'a disc that lacks nothing is not asked about')
   assert.deepEqual(library.albums.map((a) => a.id).sort(), before.map((a) => a.id).sort(), 'the ids are the same')
+  const saved = join(dir, 'data/covers', of('Hours').id)
+  const grown = await open(saved, 'r+')
+  await grown.truncate((64 << 20) + 1)
+  await grown.close()
+  assert.equal((await library.cover(of('Hours').id))?.bytes.length, undefined, 'one that was saved has the same limit as any other')
+  await writeFile(saved, JPEG)
   const asked = mb.asked.length
   await wait(40)
   assert.equal(mb.asked.length, asked, 'nothing is asked twice')

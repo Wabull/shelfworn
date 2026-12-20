@@ -163,15 +163,18 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
         const id = path.slice('/api/cover/'.length)
         const size = url.searchParams.get('size')
         if (size && !(shrink && SIZES.includes(size))) return send(400, { error: 'no such size' })
-        // Each can be large, and stays in memory until it has been taken.
+        // Each can be large, and stays in memory until it has been taken. Who leaves before does not stop its
+        // reading: its turn is over when both are.
         const done = await turns.take()
         if (!done) return send(503, { error: 'busy' })
-        res.on('close', done).setTimeout(SLOW, () => void res.destroy())
         if (res.destroyed) return done()
-        const cover = await (size && shrink ? once(`${size} ${id}`, async () => {
+        const taken = new Promise((resolve) => res.on('close', resolve).setTimeout(SLOW, () => void res.destroy()))
+        const reading = size && shrink ? once(`${size} ${id}`, async () => {
           const whole = await collection.cover(id)
           return whole && shrink(whole.bytes, Number(size))
-        }) : collection.cover(id))
+        }) : collection.cover(id)
+        void Promise.allSettled([reading, taken]).then(done)
+        const cover = await reading
         return cover ? send(200, cover.bytes, cover.type, size ? WEEK : 'private, max-age=3600') : send(404, { error: 'no cover' })
       }
       if (path === '/api/card') return send(200, { free: await card() })

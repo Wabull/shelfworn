@@ -269,6 +269,40 @@ test('few covers are read at once, however many are asked for, and all of them c
   })
 })
 
+test('who leaves before a cover is read does not make room for one more', async () => {
+  let [now, most, started] = [0, 0, 0]
+  /** @type {(() => void)[]} */
+  const reads = []
+  const cover = async () => {
+    started++
+    most = Math.max(most, ++now)
+    await new Promise((resolve) => reads.push(() => resolve(undefined)))
+    now--
+    return { bytes: Buffer.from([0xff, 0xd8, 1]), type: 'image/jpeg' }
+  }
+  const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  await withServer([{ ...nothing, cover }, {}], async () => {
+    for (let i = 0; i < 5; i++) {
+      const gone = Array.from({ length: 4 }, (_, k) => request({ host: '127.0.0.1', port, path: `/api/cover/a${i}${k}` }).on('error', () => {}))
+      for (const one of gone) one.end()
+      await wait(40)
+      for (const one of gone) one.destroy()
+      await wait(20)
+    }
+    assert.equal(most, 4, `${most} read at once`)
+    // Once those end, the next one is served: no place was lost.
+    const last = get('/api/cover/last')
+    for (let i = 0; i < 100 && started < 5; i++) {
+      for (const end of reads.splice(0)) end()
+      await wait(5)
+    }
+    for (const end of reads.splice(0)) end()
+    const all = setInterval(() => { for (const end of reads.splice(0)) end() }, 5)
+    assert.equal((await last).status, 200)
+    clearInterval(all)
+  })
+})
+
 test('the small covers kept take no more memory than they may', async () => {
   let made = 0
   const how = { outside: 'the-pc.example.ts.net', shrink: async () => (made++, { bytes: Buffer.alloc(1 << 20), type: 'image/webp' }) }
