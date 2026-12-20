@@ -57,7 +57,7 @@ const ALONE = 4.15
 /**
  * Draws the signature once where nobody sees it: the first time the card draws the word's shapes it stops for a
  * fifth of a second, and that would be in the middle of the entrance.
- * @param {HTMLElement} room @param {typeof import('./brand/shelfworn-intro.js').createIntro} create
+ * @param {HTMLElement} room @param {typeof import('../../public/brand/shelfworn-intro.js').createIntro} create
  */
 export async function rehearse(room, create) {
   const host = document.createElement('div')
@@ -73,7 +73,7 @@ export async function rehearse(room, create) {
 }
 
 /**
- * @param {{ intro: ReturnType<typeof import('./brand/shelfworn-intro.js').createIntro>, host: HTMLElement, cds: any, still: boolean, pieces: SVGSVGElement, piles: () => Box[], first: string }} _
+ * @param {{ intro: ReturnType<typeof import('../../public/brand/shelfworn-intro.js').createIntro>, host: HTMLElement, cds: any, still: boolean, pieces: SVGSVGElement, piles: () => Box[], first: string }} _
  */
 export async function enterBy({ intro, host, cds, still, pieces, piles, first }) {
   const arrive = () => {

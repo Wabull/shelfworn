@@ -17,7 +17,7 @@ const DIST = join(WEB, 'dist')
 const SITE = 'https://shelfworn.dev'
 
 /** Where the engine asks for one of these, it gets the page's own, which wraps it. */
-const SEAMS = { './stage.js': 'stage.js', './players/player.js': 'player.js', './players/headset.js': 'headset.js', './quality.js': 'quality.js', './library.js': 'library.js', './views/index.js': 'views.js', './words.js': 'words.js' }
+const SEAMS = { './stage.js': 'stage.js', './players/player.js': 'player.js', './players/headset.js': 'headset.js', './quality.js': 'quality.js', './library.js': 'library.js', './views/index.js': 'views.js', './words.js': 'words.js', './signature.js': 'signature.js', './touches.js': 'touches.js' }
 /** @type {import('esbuild').Plugin} */
 const seams = {
   name: 'seams',
@@ -26,6 +26,8 @@ const seams = {
       const own = SEAMS[/** @type {keyof typeof SEAMS} */ (path)]
       return own && dirname(importer) === join(ROOT, 'src') ? { path: join(WEB, 'app/engine', own) } : undefined
     })
+    // The app asks its server for the brand's file by this address.
+    b.onResolve({ filter: /^\/brand\// }, ({ path }) => ({ path: join(ROOT, 'public', path) }))
   }
 }
 

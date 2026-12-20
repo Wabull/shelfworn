@@ -2,6 +2,7 @@
 import { text, view, whole } from './bytes.js'
 
 const PIECE = 1 << 19
+const CHUNKS = 1000 // gone through to find the sound
 
 /** @param {import('./bytes.js').Bytes} file @returns {Promise<import('./bytes.js').Sound>} */
 export async function openPcm(file) {
@@ -10,7 +11,8 @@ export async function openPcm(file) {
   let how = null
   /** @type {{ from: number, size: number } | null} */
   let data = null
-  for (let at = 12; at + 8 <= file.total && !(how && data); ) {
+  for (let at = 12, chunks = 0; at + 8 <= file.total && !(how && data); chunks++) {
+    if (chunks === CHUNKS) throw new Error('unreadable')
     const head = await whole(file, at, 64)
     const v = view(head)
     const id = text(head, 0, 4)
@@ -29,6 +31,7 @@ export async function openPcm(file) {
   }
   if (!how || !data) throw new Error('empty_file')
   const { rate, channels, bits, float, big } = how
+  if (!channels || (float ? bits !== 32 && bits !== 64 : bits < 1 || bits > 32)) throw new Error('format')
   const wide = Math.ceil(bits / 8)
   const step = wide * channels
   // A size of nothing, or beyond the end, is one that was never filled in, or that did not fit.

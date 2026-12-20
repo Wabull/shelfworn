@@ -100,9 +100,10 @@ export async function openFrames(file, start, kind) {
     for (let from = sound; from < file.total; ) {
       const bytes = await file.read(from)
       from += bytes.length
-      const some = cut(bytes, from >= file.total)
+      const some = cut(bytes, !bytes.length || from >= file.total)
       if (skip < some.length) yield some.slice(skip)
       skip = Math.max(0, skip - some.length)
+      if (!bytes.length) return // it is shorter than it was
     }
   }
   return {

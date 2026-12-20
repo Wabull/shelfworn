@@ -11,7 +11,8 @@ import { codecOf } from './tags.mjs'
  * @typedef {{ path: string, root: string, size: number, mtime: number, kind: 'audio' | 'image' | 'cue', cloud?: true, sure?: true,
  *   unread?: true, tags?: Partial<import('./tags.mjs').Tags>, sheet?: import('./cue.mjs').Sheet }} FileRecord
  *   `cloud`: only in the cloud, never to be opened; `sure`: it takes no room on its disk and yet it is here; `unread`: it was not opened yet, or could not be
- * @typedef {{ id: string, title: string, seconds: number, codec: string, file: FileRecord, from?: number, to?: number }} Track `from`, `to`: its part of a file with a whole disc, in seconds
+ * @typedef {{ id: string, title: string, seconds: number, codec: string, file: FileRecord, number: number | null, named: boolean, from?: number, to?: number }} Track
+ *   `named`: its title is one, and not “Track 1”; `from`, `to`: its part of a file with a whole disc, in seconds
  * @typedef {{ id: string, title: string, artist: string, year: number | null, tracks: Track[], cover: { file: FileRecord, picture: import('./tags.mjs').Picture | null } | null }} Disc
  */
 
@@ -23,6 +24,8 @@ export const keyOf = (s) =>
     .replace(/[øæœłđßþı]/g, (c) => LIGATURES[c]).split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean).join(' ')
 /** A path to compare: Windows does not tell capitals apart. @param {string} p */
 export const pathKey = (p) => win32.normalize(p).normalize('NFC').toLowerCase()
+/** Whether a path is a folder's or of something inside it; both as `pathKey` gives them. @param {string} key @param {string} folder */
+export const isIn = (key, folder) => key === folder || key.startsWith(folder.endsWith('\\') ? folder : `${folder}\\`)
 /** Always the same for the same thing. @param {string} prefix @param {string} text */
 const shortId = (prefix, text) => prefix + createHash('sha1').update(text).digest('base64url').slice(0, 12)
 
@@ -46,9 +49,44 @@ export function fromFileName(name) {
   return { disc: m[1] ? Number(m[1]) : null, number: Number(m[2]) || null, title: stem.slice(m[0].length).trim() || stem.trim() }
 }
 
+/** What programs write when they do not know. @param {string | undefined} name */
+const known = (name) => (/^(?:unknown|unknown (?:artist|album)|(?:artista|[aá]lbum) desconocido|desconocido)$/i.test(name?.trim() ?? '') ? '' : name ?? '')
+/** The number of "Track 01" or "Pista 1", or of a name that is only its number; null when it is a name. @param {string} title @param {number | null} number what else says it */
+export function unnamed(title, number) {
+  const [, word, digits] = /^(audio\s*track|track|pista|tema|titel|piste|traccia|faixa|untitled|sin t[ií]tulo|unknown)?[\s._-]*(\d{0,3})$/i.exec(title.trim()) ?? []
+  if (digits === undefined) return null
+  const n = Number(digits) || null
+  return word || !digits || number === null || n === number ? { number: n } : null
+}
+
 const DISC_FOLDER = /^(?:cd|dis[ck]|disco)[\s._-]*(\d{1,2})(?!\d)/i
 const DISC_AT_END = /^(.*\S)[\s,_-]*[\s([](?:cd|dis[ck]|disco)[\s._-]*(\d{1,2})[)\]]?$/i
 const FORMAT = /\s*[[({][^[\](){}]*(?:flac|dsd|dsf|sacd|alac|mp3|kbps|khz|hz|\d\s*-?bit|hi-?res|24[-_ ]\d{2,3}|lossless|web|vinyl|remaster)[^[\](){}]*[\])}]\s*$/i
+
+/** A folder's name without what it says of the format. @param {string} name */
+function bare(name) {
+  while (FORMAT.test(name) && name.replace(FORMAT, '')) name = name.replace(FORMAT, '')
+  return name
+}
+/** A name to compare: its letters, or itself when it has none, as a symbol. @param {string} name */
+export function written(name) {
+  const key = keyOf(name)
+  return /[\p{L}\p{N}]/u.test(key) ? key : name.trim() // a symbol can have a mark of its own, which is no letter
+}
+/**
+ * "Artist - Album" with a folder inside that says the same, in that order or as "Album - Artist"; null when they
+ * are two things. The longer of the two albums says more of it.
+ * @param {string} folder @param {string} above @returns {{ artist: string, album: string } | null}
+ */
+function saidTwice(folder, above) {
+  const [[artist, ...rest], parts] = [above, folder].map((name) => bare(name).split(/\s+[-–—]\s+/))
+  if (!rest.length || parts.length < 2) return null
+  const is = (/** @type {string | undefined} */ name) => written(name ?? '') === written(artist)
+  const inner = is(parts[0]) ? parts.slice(1) : is(parts.at(-1)) ? parts.slice(0, -1) : []
+  const [a, b] = [rest, inner].map((some) => some.join(' - '))
+  if (!b || !(written(a).includes(written(b)) || written(b).includes(written(a)))) return null
+  return { artist, album: a.length >= b.length ? a : b }
+}
 
 /**
  * An album's folder: "Album", "1999 - Album", "Album (1999)", "Artist - Album", "Artist - 1999 - Album".
@@ -56,8 +94,8 @@ const FORMAT = /\s*[[({][^[\](){}]*(?:flac|dsd|dsf|sacd|alac|mp3|kbps|khz|hz|\d\
  * @returns {{ artist: string, album: string, year: number | null }}
  */
 export function fromFolder(folder, above) {
-  let name = folder
-  while (FORMAT.test(name) && name.replace(FORMAT, '')) name = name.replace(FORMAT, '')
+  const twice = saidTwice(folder, above)
+  let name = twice?.album ?? bare(folder)
   /** @type {number | null} */
   let year = null
   const dated = () => {
@@ -67,9 +105,10 @@ export function fromFolder(folder, above) {
     else if (back) [year, name] = [Number(back[2]), back[1]]
   }
   dated()
+  if (twice) return { artist: twice.artist, album: name, year }
   const [, who, what] = /^(.*?\S)\s+[-–—]\s+(\S.*)$/.exec(name) ?? []
   // "Artist/Album - Live" is one name; "Artist/Artist - Album" and, with nothing above, "Artist - Album" are two.
-  if (who && (!above || keyOf(who) === keyOf(above))) {
+  if (who && (!above || written(who) === written(above))) {
     name = what
     dated()
     return { artist: above || who, album: name, year }
@@ -95,7 +134,7 @@ const OWN = 40 // below it, the name says it is the cover
 
 // --- The collection -------------------------------------------------------------------------------------
 
-/** @typedef {{ dir: string, disc: number, number: number | null, artist: string, albumArtist: string, above: string, fallback: string, compilation: boolean, album: string, year: number | null, name: string, track: Track }} Loose a track before its disc is known */
+/** @typedef {{ dir: string, disc: number, number: number | null, artist: string, albumArtist: string, fallback: string, compilation: boolean, album: string, year: number | null, name: string, track: Track }} Loose a track before its disc is known */
 
 /** @param {FileRecord} file @param {import('./cue.mjs').Sheet | undefined} sheet what the cue next to it says @returns {Loose[]} */
 function loose(file, sheet) {
@@ -114,21 +153,27 @@ function loose(file, sheet) {
   const above = steps.at(-2) ?? ''
   const folder = fromFolder(steps.at(-1) ?? '', above)
   const said = fromFileName(name)
-  const album = disc ? (t.album ?? '').replace(/(?<=\S)[\s,_-]*[\s([](?:cd|dis[ck]|disco)[\s._-]*\d{1,2}[)\]]?$/i, '') : t.album
+  const album = disc ? known(t.album).replace(/(?<=\S)[\s,_-]*[\s([](?:cd|dis[ck]|disco)[\s._-]*\d{1,2}[)\]]?$/i, '') : known(t.album)
   const codec = t.codec || codecOf(file.path)
   const seconds = (t.durationMs ?? 0) / 1000
   const common = {
-    dir, artist: t.artist ?? '', albumArtist: t.albumArtist ?? '', above, fallback: folder.artist, compilation: Boolean(t.compilation),
+    dir, artist: known(t.artist), albumArtist: known(t.albumArtist), fallback: folder.artist, compilation: Boolean(t.compilation),
     album: album || sheet?.title || folder.album, year: t.year || sheet?.year || folder.year, name, disc: t.disc || disc || said.disc || 1
   }
   const id = shortId('t', pathKey(file.path))
-  if (!sheet) return [{ ...common, number: t.number || said.number, track: { id, title: t.title || said.title, seconds, codec, file } }]
+  if (!sheet) {
+    const own = t.title && !unnamed(t.title, t.number ?? null) ? t.title : ''
+    const title = own || (unnamed(said.title, said.number) ? t.title : '') || said.title
+    const blank = unnamed(title, t.number || said.number)
+    const number = t.number || said.number || blank?.number || unnamed(said.title, null)?.number || null
+    return [{ ...common, number, track: { id, title, seconds, codec, file, number, named: !blank } }]
+  }
   const { tracks } = sheet.files[0]
   return tracks.map(({ number, title, performer, start }, i) => {
     const to = tracks[i + 1]?.start
     return {
       ...common, number, artist: performer || sheet.performer || common.artist, albumArtist: common.albumArtist || sheet.performer,
-      track: { id: shortId('t', `${pathKey(file.path)}#${number}`), title: title || `${number}`, seconds: Math.max(0, (to ?? seconds) - start), codec, file, from: start, ...(to ? { to } : {}) }
+      track: { id: shortId('t', `${pathKey(file.path)}#${number}`), title: title || `${number}`, seconds: Math.max(0, (to ?? seconds) - start), codec, file, number, named: Boolean(title), from: start, ...(to ? { to } : {}) }
     }
   })
 }
@@ -139,12 +184,12 @@ function artistOf(list) {
   if (said.length) return mostOf(said)
   const own = list.map((t) => t.artist).filter(Boolean)
   if (!own.length) return list[0].fallback
-  if (new Set(own.map(keyOf)).size === 1) return own[0]
+  if (new Set(own.map(written)).size === 1) return own[0]
   const leads = own.map(lead)
-  if (new Set(leads.map(keyOf)).size === 1) return leads[0]
+  if (new Set(leads.map(written)).size === 1) return leads[0]
   // Guests on somebody's disc are still that somebody's disc.
-  const { above } = list[0]
-  if (above && leads.some((name) => keyOf(name) === keyOf(above))) return above
+  const { fallback } = list[0]
+  if (fallback && leads.some((name) => written(name) === written(fallback))) return fallback
   return VARIOUS
 }
 
@@ -185,7 +230,7 @@ export function buildModel(files) {
   for (const f of files) {
     if (f.kind !== 'audio') continue
     for (const one of loose(f, sheets.get(f.path))) {
-      const key = `${pathKey(one.dir)}|${keyOf(one.album)}`
+      const key = `${pathKey(one.dir)}|${written(one.album)}`
       const group = groups.get(key)
       if (group) group.push(one)
       else groups.set(key, [one])
@@ -210,10 +255,10 @@ export function buildModel(files) {
         : [...around.sort((a, b) => a.rank - b.rank), ...scans()].map(({ file }) => ({ file, picture: null }))[0] ?? null
     const years = list.flatMap((t) => t.year ?? [])
     const disc = {
-      id: shortId('l', `${keyOf(artist)}|${keyOf(album)}|${pathKey(dir)}`),
+      id: shortId('l', `${written(artist)}|${written(album)}|${pathKey(dir)}`),
       title: album, artist, year: years.length ? mostOf(years) : null, cover,
       // On a disc by several, each track says whose it is.
-      tracks: list.map(({ track, artist: by }) => (keyOf(artist) === keyOf(VARIOUS) && by && keyOf(by) !== keyOf(artist) ? { ...track, title: `${by} – ${track.title}` } : track))
+      tracks: list.map(({ track, artist: by }) => (written(artist) === written(VARIOUS) && by && written(by) !== written(artist) ? { ...track, title: `${by} – ${track.title}` } : track))
     }
     return { disc, list }
   })

@@ -24,7 +24,7 @@ The three before the last open the installed Chrome, hidden and muted, and refus
 
 ## Sound and vibration
 
-`app/feedback.js` has what each thing done sounds like and, on a telephone that can, how long it vibrates: taking a disc, coming to the next one, opening, closing, a button. It is one or both, never vibration alone, and neither over the music. There is no vibration for who asks for less movement. It knows nothing of the page, so the app can use it as it is.
+`src/feedback.js` has what each thing done sounds like and, on a telephone that can, how long it vibrates: taking a disc, coming to the next one, opening, closing, a button. It is one or both, never vibration alone, and neither over the music. There is no vibration for who asks for less movement. The app uses the same file.
 
 ## How loud things are
 

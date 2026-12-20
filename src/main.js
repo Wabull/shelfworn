@@ -1,12 +1,17 @@
 // The page: which view, which case is in focus, what the person's hand does, and playing the album.
+import { signature } from './signature.js' // before the rest: it plays while the rest loads
 import { Euler, Quaternion, Vector3 } from 'three'
 import { seeded } from './art.js'
-import { albumAt, CLOSE_UP, lensAt, only, poseAmong, poseBetween, REST, reachOf, restIn, share, viewOf } from './layouts.js'
+import { keyGroups } from './keys.js'
+import { createLyrics } from './lyrics.js'
+import { createVerses, ROOM, seenAt } from './verses.js'
+import { albumAt, CLOSE_UP, lensAt, only, poseAmong, poseBetween, READ, REST, reachOf, restIn, share, viewOf } from './layouts.js'
 import { groups, orderFor, ORDERS } from './order.js'
 import { fill, forVersion, libraryNow, openMusic } from './library.js'
 import { headset } from './players/headset.js'
 import { createPlayer } from './players/player.js'
 import { createQuality, finest, isModest, LEVELS, LIGHT, needs } from './quality.js'
+import { reportAddress } from './report.js'
 import { createRows } from './rows.js'
 import { createBeams, colourOf } from './beams.js'
 import { createGesture, createSerpent, DISC, FAR, lens, unit } from './serpent.js'
@@ -16,6 +21,7 @@ import { createGlass } from './glass.js'
 import { createHud, FIRST, LONGER } from './hud.js'
 import { createMenu } from './menu.js'
 import { stand, touch } from './standing.js'
+import { createTouches } from './touches.js'
 import { keepUnderBar } from './strip.js'
 import { listLayout, rowAt } from './tracklist.js'
 import { VIEWS } from './views/index.js'
@@ -31,16 +37,18 @@ const query = new URLSearchParams(location.search)
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
 const canvas = /** @type {HTMLCanvasElement} */ ($('stage'))
 const answer = async (/** @type {string} */ what) => (await fetch(what)).json()
-const config = /** @type {Promise<{ output: string, away: boolean, library: boolean }>} */ (answer('/api/config'))
+const config = /** @type {Promise<{ output: string, away: boolean, library: boolean, lyrics?: boolean, about?: { version: string, windows: string } }>} */ (answer('/api/config'))
 /** How the collection is; null away from the PC, where its folders cannot be touched. */
 const library = config.then((c) => (c.library ? libraryNow() : null))
-const [albums, { output, away }, atFirst] = /** @type {[Album[], Awaited<typeof config>, Awaited<typeof library>]} */ (await Promise.all([answer(`/api/albums?n=${query.get('n') ?? 'all'}`), config, library]))
+const [albums, { output, away, lyrics: canRead = false }, atFirst] = /** @type {[Album[], Awaited<typeof config>, Awaited<typeof library>]} */ (await Promise.all([answer(`/api/albums?n=${query.get('n') ?? 'all'}`), config, library]))
 if (!away) new EventSource('/api/alive') // the server stops by itself when the last window closes
 let language = languageFor(remember('language') ?? navigator.language)
 let words = WORDS[language]
 if (!albums.length) {
   // Nothing to show yet: where the music is comes first, and then the page starts again.
   document.documentElement.lang = language
+  signature?.ready()
+  await signature?.over
   if (atFirst) await openMusic(words, null)
   else $('note').replaceChildren(words.from_pc)
   $('note').classList.toggle('on', !atFirst)
@@ -56,21 +64,41 @@ function remember(key, value) {
     return null // a browser that keeps nothing
   }
 }
+/** The music's folders that are not connected now. */
+const folders = { away: /** @type {Set<string>} */ (new Set()) }
 const KEEP = 72 // skins kept on the graphics card; the ones not seen for longest go first
 
 const rows = createRows(albums, orderFor(remember('order')))
+/** Without the card there is nothing but black: it is said, and stays said. */
+function noCard() {
+  $('note').textContent = words.no_card
+  $('note').classList.remove('word')
+  $('note').classList.add('on')
+}
+let unanswered = 0
 /** Pictures since anything but a steady disc moved. */
 let calm = 0
 const stage = await createStage(canvas, {
   // `?light` and `?full` say it whatever the card is.
   light: (card) => away || query.has('light') || (!query.has('full') && isModest(card)),
   taken() {
+    clearTimeout(unanswered)
+    unanswered = window.setTimeout(noCard, 8000)
+    rest() // a picture that was being drawn may have broken off half way: with the card back, all starts again
     quality.worse(performance.now())
   },
   given() {
+    clearTimeout(unanswered)
+    $('note').classList.remove('on')
     fit()
     wake()
   }
+}).catch(async (error) => {
+  console.error(error)
+  signature?.ready()
+  await signature?.over
+  noCard()
+  return new Promise(() => {})
 })
 const light = away || stage.modest
 /** The pixels of a print in a row, and of one close up. A telephone's screen is small, and graphics without a card of their own take the PC's memory. */
@@ -78,7 +106,9 @@ const [LIST_PRINT, CLOSE_PRINT] = light ? [512, 1024] : [768, 1400]
 const levels = light ? LIGHT : LEVELS
 /** For the tools: `?sharp=1.25` draws always the same. */
 const fixed = query.has('sharp') ? { ...levels[0], sharp: Number(query.get('sharp')) } : null
-const quality = createQuality(levels.length, light ? 2 : 0) // light drawing starts low, and goes up when it can
+/** A PC that draws with the processor's own graphics, and not a telephone. */
+const modest = light && !away
+const quality = createQuality(levels.length, modest ? 3 : light ? 2 : 0, modest) // light drawing starts low, and goes up when it can
 const beams = createBeams(stage.renderer)
 const glass = createGlass(stage.renderer, () => again(), { clear: light })
 /** Makes the picture's buffers for the window and the quality of now, or for less when the card has no room. */
@@ -130,7 +160,7 @@ const order = (/** @type {Album} */ album, /** @type {object} */ how) =>
     jobs.set(++lastJob, resolve)
     painter.postMessage({ job: lastJob, album, small: away, ...how })
   })
-/** @type {(album: Album, how: { least: number, most: number, label: number }) => Promise<{ print: Pixels, spine: Pixels | null, native: number }>} */
+/** @type {(album: Album, how: { least: number, most: number, label: number }) => Promise<{ print: Pixels, spine: Pixels | null, native: number, blind: boolean }>} */
 const paint = order
 /** @type {(album: Album, tracks: List['tracks'], wide?: number) => Promise<{ ink: Pixels, lengths: number[], vivid: [number, number, number] }>} */
 const paintList = (album, tracks, wide) => order(album, { least: 48, most: 48, label: 0, titles: tracks.map((t) => t.title), quiet: tracks.flatMap((t, i) => (isQuiet(t) ? [i] : [])), wide })
@@ -166,8 +196,8 @@ function send(texture) {
 
 /** @param {Album} album @param {number} size the print's pixels @param {number} spineWide @returns {Promise<Skin>} */
 async function makeSkin(album, size, spineWide) {
-  const { print, spine, native } = await paint(album, { least: size, most: size, label: spineWide })
-  const skin = { print: skinTexture(print, stage.anisotropy), label: skinTexture(/** @type {Pixels} */ (spine), stage.anisotropy), native }
+  const { print, spine, native, blind } = await paint(album, { least: size, most: size, label: spineWide })
+  const skin = { print: skinTexture(print, stage.anisotropy), label: skinTexture(/** @type {Pixels} */ (spine), stage.anisotropy), native, blind }
   await Promise.all([send(skin.print), send(skin.label)])
   return skin
 }
@@ -249,7 +279,7 @@ const chances = new Map(albums.map(({ id }) => {
  * @typedef {{ tracks: import('./players/direct.js').Track[], layout: import('./tracklist.js').Layout, lengths: number[], ink: import('three').Texture,
  *   wide: number, vivid: [number, number, number], mark: number, lit: { row: number, rect: import('./tracklist.js').Row | null, amount: number }[], over: number }} List `over`: the line under the hand, or the keyboard
  * @typedef {{ album: Album, print: import('three').Texture | null, list: List | null, yaw: number, pitch: number, dyaw: number, dpitch: number,
- *   open: number, opening: boolean }} Chosen
+ *   open: number, opening: boolean, reading: number, words: number }} Chosen `reading`: how far it has gone to leave room for the lyrics; `words`: how much of them there is
  */
 const state = {
   /** The view's id. */
@@ -271,10 +301,10 @@ let placed = []
 /** The place on the shelf of each one in `placed`. @type {number[]} */
 let slots = []
 const now = { playing: false, albumId: /** @type {string | null} */ (null), trackId: /** @type {string | null} */ (null) }
-/** `moves`: it carries the picture, and not what is in it, until it lets go. */
-const hand = { down: false, moves: false, x: 0, y: 0, far: 0, at: 0, missed: 0 }
+/** `moves`: it carries the picture, and not what is in it, until it lets go; `rings`: it takes the track along the ring round the disc. */
+const hand = { down: false, moves: false, rings: false, x: 0, y: 0, far: 0, at: 0, missed: 0 }
 /** Whether the last thing used was the keyboard, and how much what it is on stands out. */
-const keyboard = { used: false, glow: 0 }
+const keyboard = { used: false, glow: 0, repeats: false }
 /** The marks round the disc: each shows until a moment, and then goes by itself. */
 const gauge = { track: 0, trackShows: 0, trackUntil: 0, volume: 0, volumeShows: 0, volumeUntil: 0 }
 /** The picture's size and place, and where they are going. */
@@ -440,6 +470,75 @@ function lightList(list, albumId, dt) {
     l.amount = toward(l.amount, goals[i], i === 2 ? 14 : 5, dt)
   })
   return moving
+}
+
+// --- The lyrics -------------------------------------------------------------------------------------
+
+const lyrics = createLyrics({
+  ask: async (track) => (canRead ? answer(`/api/lyrics/${track}`) : null), // where there is nobody to ask, nobody is
+  at: () => seeking ?? player.position()?.at ?? null,
+  came: () => wake()
+})
+/** Whether the person wants them, also for the next song and tomorrow. */
+let reads = remember('lyrics') === 'on'
+const verses = createVerses($('guides'))
+/** Whether the case close up is the one that sounds, shut: the words go where its lid would open. */
+const sounds = (/** @type {Chosen | null} */ c) => c !== null && !c.opening && c.album.id === now.albumId
+const showsWords = () => reads && lyrics.now() !== null && sounds(state.chosen)
+
+/** Shows them, or hides them. Where they cannot be seen, it goes to where they can. */
+function toggleLyrics() {
+  if (!lyrics.now() || state.then) return
+  const c = state.chosen
+  reads = !showsWords()
+  remember('lyrics', reads ? 'on' : 'off')
+  if (c?.album.id !== now.albumId) return choose(slotOf(rows.placeOf(now.albumId)))
+  if (c?.opening) return toggleLid() // which is heard by itself
+  touches.did(reads ? 'take' : 'back')
+  wake()
+}
+
+/** The person goes on, or back, in the ones that do not follow the song. @param {1 | -1} by @param {number} [lines] @returns {boolean} whether there was anything to move */
+function readOn(by, lines = 6) {
+  if (!showsWords() || lyrics.now()?.times) return false
+  verses.move(by * lines)
+  return true
+}
+
+/** Returns whether the case is on its way to leave them room, or back, or they to be seen. @param {Chosen} c @param {number} dt */
+function stepLyrics(c, dt) {
+  const words = lyrics.now()
+  const shows = showsWords()
+  if (shows && words) {
+    if (!c.reading || !c.words) verses.bring(words)
+    if (verses.has(words)) verses.light(lyrics.line())
+  }
+  // Between two songs it waits: the next one may have them too.
+  const room = shows || (reads && lyrics.asking() && sounds(c) && c.reading > 0) ? 1 : 0
+  const seen = shows && verses.has(words) && c.reading > 0.35 ? 1 : 0
+  const moving = c.reading !== room || c.words !== seen
+  c.reading = room ? Math.min(1, c.reading + dt / 0.6) : Math.max(0, c.reading - dt / 0.5)
+  c.words = seen ? Math.min(1, c.words + dt / 0.35) : Math.max(0, c.words - dt / 0.2)
+  return moving
+}
+
+/** The case and the words beside it are one thing, that turns about its own middle. @template {Placed} P @param {P} p the case as it is without them @param {Chosen} c @returns {P} */
+function withWords(p, c) {
+  if (!c.reading) return p
+  const k = c.reading * c.reading * (3 - 2 * c.reading)
+  const turned = new Quaternion().setFromEuler(new Euler(0, (READ.yaw - REST.yaw) * k, 0))
+  return { ...p, position: p.position.clone().lerp(new Vector3(READ.x, 0, READ.z), k), quaternion: turned.multiply(p.quaternion), pivot: mixed(p.pivot ?? 0, READ.pivot, k), words: k > 0.5 }
+}
+/** Puts them in the plane of their case, wherever it is. */
+function placeVerses() {
+  const c = state.chosen
+  const shut = placed[0]
+  const much = c && shut ? c.words * state.fade * Math.min(1, state.since / 0.6) : 0
+  const plane = much && shut ? stage.planeOf(shut, { at: [ROOM.left, ROOM.top, 0], right: [1, 0, 0], up: [0, 1, 0], left: 0 }) : null
+  if (!plane || !shut) return verses.show(0)
+  const middle = new Vector3(ROOM.left + ROOM.width / 2 + (shut.pivot ?? 0), 0, 0).applyQuaternion(shut.quaternion).add(shut.position)
+  verses.place(plane)
+  verses.show(much * seenAt(middle, new Vector3(0, 0, 1).applyQuaternion(shut.quaternion)))
 }
 
 /** Returns whether the marks, or the light on what the keyboard is on, are still changing. @param {number} dt */
@@ -647,6 +746,7 @@ function step(/** @type {number} */ dt) {
   if (stepZoom(dt)) moving = true
   const c = state.chosen
   if (!c) return moving
+  if (stepLyrics(c, dt)) moving = true
   const goal = c.opening ? 1 : 0
   moving ||= c.open !== goal
   c.open = toward(c.open, goal, 7.5, dt)
@@ -685,7 +785,7 @@ function arrange() {
     const come = easeOut(state.since / 0.85)
     const o = c.open
     const { tall, roll, y } = restIn(canvas.clientWidth / canvas.clientHeight)
-    placed.push({
+    placed.push(withWords({
       position: new Vector3(REST.shut.x, y * o, REST.shut.z + (REST.open.z - REST.shut.z) * o - 9 * (1 - come)),
       quaternion: new Quaternion().setFromEuler(new Euler(c.pitch + REST.pitch, c.yaw + REST.yaw * (1 - o * 0.55) - 0.16 * (1 - come), 0)).multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), roll * o)),
       skin: near.get(c.album.id)?.skin ?? { ...skin, print: c.print ?? skin.print },
@@ -696,7 +796,7 @@ function arrange() {
       list: c.list,
       gauge,
       pivot: REST.open.x * o
-    })
+    }, c))
     slots.push(0)
     followPin()
     return
@@ -737,6 +837,7 @@ function arrange() {
 }
 
 const WHOLE = { z: 1, x: 0, y: 0 }
+const mixed = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ t) => a + (b - a) * t
 /** @param {boolean} [onlyDiscs] when nothing else moved since the last picture */
 function render(onlyDiscs = false) {
   arrange()
@@ -745,10 +846,13 @@ function render(onlyDiscs = false) {
     drawBeams()
   } else {
     const { light: lit, moved } = serpent.view()
-    stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), wide: state.chosen ? 0.55 + (restIn(canvas.clientWidth / canvas.clientHeight).wide - 0.55) * state.chosen.open : 0.7, fade: state.fade * lit, close: state.chosen ? 1 : 0, bend: state.chosen ? state.chosen.open : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom: { ...zoom, x: zoom.x + moved }, live: running }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
+    const c = state.chosen
+    stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), wide: c ? mixed(0.55 + (restIn(canvas.clientWidth / canvas.clientHeight).wide - 0.55) * c.open, READ.wide, c.reading) : 0.7, fade: state.fade * lit, close: state.chosen ? 1 : 0, bend: state.chosen ? state.chosen.open : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom: { ...zoom, x: zoom.x + moved }, live: running }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
   }
   glass.draw(state.scroll - state.goal)
-  if (!onlyDiscs) placeGuides()
+  if (onlyDiscs) return
+  placeGuides()
+  placeVerses()
 }
 
 const guides = { /** The view they have come to. */ view: '', on: remember('guides') === 'on', by: /** @type {object | null} */ (null), says: /** @type {ReturnType<typeof groups>} */ ([]), /** By disc; `spot`: which of the view's places it is at; `slot`: the disc's place. @type {Map<string, { e: HTMLElement, spot: number, slot: number }>} */ shown: new Map() }
@@ -840,6 +944,8 @@ function placeGuides() {
 
 let before = 0
 let running = false
+/** The picture that was asked for. */
+let next = 0
 let frozen = false
 /** When the last whole picture was drawn, if it was the one before. */
 let lastWhole = 0
@@ -853,6 +959,7 @@ function frame(/** @type {number} */ t) {
   const moving = step(dt)
   const discs = turnDiscs(dt)
   before = t
+  touches.look({ id: state.chosen?.album.id ?? null, opened: Boolean(state.chosen?.opening), goal: state.goal, busy: hand.down || keyboard.repeats })
   if (!moving && document.title !== caption) document.title = caption
   calm = moving || discs === 'changing' ? 0 : calm + 1
   render(calm > 2)
@@ -865,12 +972,15 @@ function frame(/** @type {number} */ t) {
     fit()
   }
   lastWhole = calm <= 2 ? t : 0
-  if ((moving || stage.light() || discs !== 'still' || glass.changing()) && !document.hidden && !frozen) requestAnimationFrame(frame)
-  else {
-    running = false
-    before = 0
-    lastWhole = 0
-  }
+  if ((moving || stage.light() || discs !== 'still' || glass.changing()) && !document.hidden && !frozen) next = requestAnimationFrame(frame)
+  else rest()
+}
+/** No more pictures until somebody asks. */
+function rest() {
+  cancelAnimationFrame(next)
+  running = false
+  before = 0
+  lastWhole = 0
 }
 /** Nothing is drawn while nothing moves: a still shelf costs the graphics card nothing. */
 function wake() {
@@ -881,7 +991,7 @@ function wake() {
 function again() {
   if (running || frozen) return
   running = true
-  requestAnimationFrame(frame)
+  next = requestAnimationFrame(frame)
 }
 
 // --- Going places -----------------------------------------------------------------------------------
@@ -905,12 +1015,7 @@ function speak(to) {
   const text = (/** @type {string | undefined} */ key) => words[/** @type {keyof typeof words} */ (key)]
   for (const e of document.querySelectorAll('[data-word]')) e.textContent = text(/** @type {HTMLElement} */ (e).dataset.word)
   for (const e of document.querySelectorAll('[data-label]')) e.setAttribute('aria-label', text(/** @type {HTMLElement} */ (e).dataset.label))
-  $('keys').replaceChildren(...KEYS.flatMap(([keys, what]) => {
-    const [dt, dd] = [document.createElement('dt'), document.createElement('dd')]
-    dt.append(...keys.map((key) => Object.assign(document.createElement('kbd'), { textContent: key })))
-    dd.textContent = words[what]
-    return [dt, dd]
-  }))
+  $('keys').replaceChildren(...keyGroups(KEYS, words))
   for (const b of $('languages').children) b.setAttribute('aria-pressed', String(/** @type {HTMLElement} */ (b).lang === to))
   $('note').textContent = said()
   menu.speak(words)
@@ -953,6 +1058,7 @@ function controls() {
 
 function show(/** @type {string} */ view) {
   if (state.chosen || state.then) return
+  if (view !== state.view) touches.did('view')
   state.view = view
   state.goal = Math.round(state.goal)
   zoomOut()
@@ -965,6 +1071,7 @@ const nextOrder = () => orderBy(ORDERS[(ORDERS.indexOf(rows.by()) + 1) % ORDERS.
 /** @param {typeof ORDERS[number]} by */
 function orderBy(by) {
   if (state.then || by === rows.by()) return
+  touches.did('order')
   const sounding = state.chosen ? -1 : placed.findIndex((p) => p.seen && p.album === now.albumId)
   const moved = rows.change(by, slots[sounding] ?? Math.round(state.goal))
   if (state.chosen) rows.settle()
@@ -980,18 +1087,22 @@ function bringClose(album, pose) {
   putBack()
   zoomOut(true)
   /** @type {Chosen} */
-  const c = { album, print: null, list: null, yaw: 0, pitch: 0, dyaw: 0, dpitch: 0, open: 0, opening: false, ...pose }
+  const c = { album, print: null, list: null, yaw: 0, pitch: 0, dyaw: 0, dpitch: 0, open: 0, opening: false, reading: 0, words: 0, ...pose }
   state.chosen = c
+  if (showsWords()) c.reading = 1 // it comes to its place already
   controls()
-  // Close up, the print deserves every pixel the cover has.
-  const print = paint(album, { least: LIST_PRINT, most: CLOSE_PRINT, label: 0 }).then(async ({ print }) => {
-    const finer = skinTexture(print, stage.anisotropy)
-    if (state.chosen === c) await send(finer)
-    if (state.chosen !== c) return finer.dispose()
-    c.print = finer
-    wake()
-  })
-  return Promise.all([print, printList(c)])
+  return Promise.all([printClose(c), printList(c)])
+}
+
+/** Close up, the print deserves every pixel the cover has. @param {Chosen} c */
+async function printClose(c) {
+  const { print } = await paint(c.album, { least: LIST_PRINT, most: CLOSE_PRINT, label: 0 })
+  const finer = skinTexture(print, stage.anisotropy)
+  if (state.chosen === c) await send(finer)
+  if (state.chosen !== c) return finer.dispose()
+  c.print?.dispose()
+  c.print = finer
+  wake()
 }
 
 async function printList(/** @type {Chosen} */ c) {
@@ -1029,10 +1140,13 @@ const goToSounding = () => goTo(rows.placeOf(now.albumId))
 /** Goes to one album, the short way round. @param {number} at its place in the row */
 function goTo(at) {
   if (at < 0 || state.then || state.chosen?.album === rows.album(at)) return
+  goToSlot(slotOf(at))
+}
+/** The nearest of its places on the shelf, which goes round. @param {number} at */
+function slotOf(at) {
   const from = Math.round(state.goal)
   const ahead = albumAt(at - from, albums.length)
-  const slot = from + (ahead > albums.length / 2 ? ahead - albums.length : ahead)
-  goToSlot(slot)
+  return from + (ahead > albums.length / 2 ? ahead - albums.length : ahead)
 }
 
 /** @param {number} slot */
@@ -1061,8 +1175,39 @@ function goToGroup(by) {
   goToSlot(slot)
 }
 
+/** The small sounds of what the hand does, and the touch that goes with each on a telephone that can. */
+const touches = createTouches({
+  sound, now,
+  on: () => remember('touches') !== 'off',
+  async open() {
+    const context = new AudioContext({ latencyHint: 'interactive' })
+    const { loadSounds } = await import(/** @type {string} */ ('/brand/shelfworn-intro.js'))
+    return { context, files: await loadSounds(context) }
+  },
+  music: () => player.loudness?.() ?? null,
+  vibrate: matchMedia('(pointer: coarse)').matches && 'vibrate' in navigator ? (ms) => navigator.vibrate(ms) : null,
+  still: () => restful.matches
+})
+for (const what of ['pointerdown', 'keydown']) addEventListener(what, touches.wake)
+// Last, when what the button does has been heard already if it has a sound of its own.
+addEventListener('click', (e) => e.target instanceof Element && e.target.closest('button') && touches.did('button'))
+addEventListener('close', (e) => e.target instanceof HTMLDialogElement && touches.did('shut'), true)
+addEventListener('keyup', () => {
+  if (!keyboard.repeats) return
+  keyboard.repeats = false
+  wake() // where the key left it is the disc it has come to
+})
+/** For the menu. @returns {boolean} whether they are on now */
+function turnTouches() {
+  const on = remember('touches') === 'off'
+  remember('touches', on ? 'on' : 'off')
+  if (on) void bringTouches()
+  return on
+}
+
 function leave() {
   if (!state.chosen) return
+  touches.did('back')
   cut(() => {
     putBack()
     zoomOut(true)
@@ -1103,8 +1248,18 @@ function say(text, ms = 4200) {
   noteTimer = window.setTimeout(() => $('note').classList.remove('on'), ms)
 }
 
+/** Of the last track that did not sound: no name, only what kind of file it is. @type {{ reason: string, codec: string } | null} */
+let lastTrouble = null
+/** A new issue, already written, in the person's browser: what is sent, and whether it is, they decide there. */
+async function report() {
+  const address = reportAddress({ ...(await config).about, card: stage.card, light, discs: albums.length, track: lastTrouble }, words)
+  window.open(address, '_blank', 'noopener')
+  return address
+}
+
 const player = createPlayer(output, {
   trouble(what, about, codec = '') {
+    if (codec) lastTrouble = { reason: what, codec }
     snake.awaits = null
     const text = () => (words[/** @type {keyof typeof words} */ (what)] ?? words.failed).replace('{format}', codec)
     say(() => (about ? `${about}: ${text()}` : text()))
@@ -1122,6 +1277,7 @@ const player = createPlayer(output, {
     }
     controls()
     wake()
+    void lyrics.follow(trackId)
     void buttons?.tell(now)
   }
 }, { far: away })
@@ -1136,8 +1292,21 @@ if (output !== 'aimp') player.volume(sound.level) // AIMP has its own
 /** With a case close up, its album; anywhere else whatever was sounding, or else the album in front. */
 function playOrPause() {
   const albumId = state.chosen?.album.id ?? now.albumId ?? rows.album(Math.round(state.goal)).id
+  const pauses = now.playing && albumId === now.albumId
+  if (!pauses) touches.did('play')
   if (albumId !== now.albumId) void player.play(albumId)
-  else void (now.playing ? player.pause() : player.resume())
+  else void (pauses ? player.pause() : player.resume())
+  if (pauses) touches.did('pause') // the music is gone already: it is heard as in silence
+}
+/** @param {1 | -1} by */
+function skip(by) {
+  if (now.albumId) touches.did('skip')
+  void player.skip(by)
+}
+/** @param {string} albumId @param {string} trackId */
+function playTrack(albumId, trackId) {
+  touches.did('play')
+  void player.play(albumId, trackId)
 }
 
 /** @param {number} level */
@@ -1164,6 +1333,25 @@ function moveBy(seconds) {
     void (to < place.of ? player.seek(to) : player.skip(1))
   }, 160)
   wake()
+}
+
+/** The ring round the open disc that sounds tells how far the track is, and is there for a hand to take it, whenever the hand moves. */
+function showRing() {
+  const c = state.chosen
+  if (!c?.opening || state.then || output === 'aimp' || now.albumId !== c.album.id || !player.position()) return
+  gauge.trackUntil = performance.now() + 1500
+  wake()
+}
+/** Whether a point of the page is on that ring, while it shows. @param {number} x @param {number} y */
+const onRing = (x, y) => Boolean(gauge.trackShows > 0.3 && state.chosen?.opening && state.chosen.open > 0.9 && now.albumId === state.chosen.album.id && output !== 'aimp' && player.position() && stage.roundDisc(placed[0], x, y)?.near)
+/** Takes the track to where the hand is round the disc. It stops at its ends, and does not jump from one to the other. @param {number} x @param {number} y */
+function ringTo(x, y, first = false) {
+  const place = player.position()
+  const at = place && placed[0] ? stage.roundDisc(placed[0], x, y) : null
+  if (!place || !at) return
+  const was = (seeking ?? place.at) / place.of
+  seeking = Math.min(0.995, !first && Math.abs(at.turn - was) > 0.5 ? Math.round(was) : at.turn) * place.of
+  showRing()
 }
 
 // --- Nothing on screen but the discs ------------------------------------------------------------------
@@ -1203,7 +1391,8 @@ addEventListener('focusin', () => hud.come())
 addEventListener('keydown', (e) => {
   if (!['Shift', 'Control', 'Alt', 'AltGraph', 'Meta'].includes(e.key)) hud.come()
 })
-hud.come(remember('seen') ? undefined : FIRST)
+const greeting = remember('seen') ? undefined : FIRST
+void signature?.over.then(() => hud.come(greeting)) // there is nothing to find under the signature
 remember('seen', '1')
 
 // --- The hand ------------------------------------------------------------------------------------------
@@ -1246,11 +1435,18 @@ const slack = (/** @type {PointerEvent} */ e) => (e.pointerType === 'touch' ? 12
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button > 1 || !e.isPrimary) return
   canvas.setPointerCapture(e.pointerId)
-  Object.assign(hand, { down: true, moves: e.ctrlKey || e.button === 1, x: e.clientX, y: e.clientY, far: 0, at: performance.now() })
+  const moves = e.ctrlKey || e.button === 1
+  Object.assign(hand, { down: true, moves, rings: !moves && onRing(e.clientX, e.clientY), x: e.clientX, y: e.clientY, far: 0, at: performance.now() })
   if (state.chosen) state.chosen.dyaw = state.chosen.dpitch = 0
+  if (hand.rings) {
+    clearTimeout(landing) // the keys' own jump
+    ringTo(e.clientX, e.clientY, true)
+  }
 })
 canvas.addEventListener('pointermove', (e) => {
   if (!e.isPrimary) return
+  if (hand.rings) return ringTo(e.clientX, e.clientY)
+  showRing()
   if (!hand.down) {
     canvas.classList.toggle('over', !state.then && !e.ctrlKey && stage.pick(placed, e.clientX, e.clientY) >= 0)
     reachFor(trackUnder(e.clientX, e.clientY))
@@ -1290,6 +1486,12 @@ canvas.addEventListener('pointerup', (e) => {
   const clicked = hand.down && !hand.moves && hand.far < slack(e)
   hand.down = false
   canvas.classList.remove('dragging')
+  if (hand.rings) {
+    hand.rings = false
+    if (seeking !== null) void player.seek(seeking)
+    seeking = null
+    return wake()
+  }
   // A hand that stopped before letting go does not throw the case.
   if (state.chosen && performance.now() - hand.at > 90) state.chosen.dyaw = state.chosen.dpitch = 0
   wake()
@@ -1305,13 +1507,15 @@ canvas.addEventListener('pointerup', (e) => {
   }
   const c = state.chosen
   const track = c?.list?.tracks[trackUnder(e.clientX, e.clientY)]
-  if (c && track) void player.play(c.album.id, track.id)
+  if (c && track) playTrack(c.album.id, track.id)
   else if (c?.opening && stage.onDisc(placed[0], e.clientX, e.clientY)) playOrPause()
   else if (c) toggleLid()
   else choose(slots[i])
+  showRing() // a finger does not move before it comes down
 })
 canvas.addEventListener('pointercancel', () => {
-  hand.down = false
+  if (hand.rings) seeking = null
+  hand.down = hand.rings = false
 })
 // Ctrl and the wheel, or two fingers on the touchpad, which Chrome reports the same way. Anywhere on the page, or the browser would do its own.
 addEventListener('wheel', (e) => {
@@ -1346,6 +1550,7 @@ canvas.addEventListener('wheel', (e) => {
   if (byFingers(e) && zoom.toZ > 1) return moveZoom((-2 * e.deltaX) / canvas.clientWidth, (2 * e.deltaY) / canvas.clientHeight)
   const d = (Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * (e.deltaMode ? 30 : 1)
   if (!state.chosen) return scrollBy(Math.max(-3, Math.min(3, d * 0.0085)))
+  if (readOn(d < 0 ? -1 : 1, Math.abs(d) * 0.022)) return
   if (state.chosen.opening) return setVolume(sound.level - d * 0.0004)
   state.chosen.yaw += d * 0.002
   wake()
@@ -1365,7 +1570,7 @@ function enter() {
   const c = state.chosen
   if (!c) return choose(Math.round(state.goal))
   const track = c.opening && keyboard.used ? c.list?.tracks[c.list.over] : undefined
-  if (track) void player.play(c.album.id, track.id)
+  if (track) playTrack(c.album.id, track.id)
   else toggleLid()
 }
 
@@ -1413,16 +1618,17 @@ const KEY = {
   0: { act: () => zoomOut() },
   ' ': { act: playOrPause },
   MediaPlayPause: { act: playOrPause },
-  n: { act: () => void player.skip(1) },
-  MediaTrackNext: { act: () => void player.skip(1) },
-  p: { act: () => void player.skip(-1) },
-  MediaTrackPrevious: { act: () => void player.skip(-1) },
+  '.': { act: () => skip(1) },
+  MediaTrackNext: { act: () => skip(1) },
+  ',': { act: () => skip(-1) },
+  MediaTrackPrevious: { act: () => skip(-1) },
   m: { act: () => setVolume(sound.level, !sound.muted) },
   Home: { act: () => goTo(0) },
   End: { act: () => goTo(albums.length - 1) },
-  PageUp: { act: () => goToGroup(-1), held: true },
-  PageDown: { act: () => goToGroup(1), held: true },
-  l: { act: goToSounding },
+  PageUp: { act: () => void (readOn(-1) || goToGroup(-1)), held: true },
+  PageDown: { act: () => void (readOn(1) || goToGroup(1)), held: true },
+  n: { act: goToSounding },
+  l: { act: toggleLyrics },
   s: { act: nextOrder },
   h: {
     act() {
@@ -1431,16 +1637,21 @@ const KEY = {
     }
   },
   f: { act: () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()) },
-  '?': { act: () => help.showModal() },
+  '?': {
+    act() {
+      touches.did('button')
+      help.showModal()
+    }
+  },
   ...Object.fromEntries(VIEWS.map(({ id }, i) => [String(i + 1), { act: () => show(id) }]))
 }
 
 keepUnderBar()
 const menu = createMenu($('more'), /** @type {HTMLDialogElement} */ ($('menu')), {
   act: {
-    before: KEY.p.act, play: playOrPause, after: KEY.n.act, locate: goToSounding, mute: KEY.m.act,
+    before: KEY[','].act, play: playOrPause, after: KEY['.'].act, locate: goToSounding, mute: KEY.m.act,
     closer: KEY['+'].act, farther: KEY['-'].act, normal: () => zoomOut(), full: KEY.f.act,
-    first: KEY.Home.act, last: KEY.End.act, guides: KEY.h.act,
+    first: KEY.Home.act, last: KEY.End.act, guides: KEY.h.act, lyrics: toggleLyrics,
     folders() {
       menu.close()
       $('to-music').click()
@@ -1448,9 +1659,11 @@ const menu = createMenu($('more'), /** @type {HTMLDialogElement} */ ($('menu')),
     keys() {
       menu.close()
       help.showModal()
-    }
+    },
+    touches: () => void turnTouches(),
+    report: () => void report()
   },
-  seek: (at) => void player.seek(at),
+  seek: (at) => void player.seek(at).then(wake),
   volume: setVolume,
   order: (by) => orderBy(/** @type {typeof ORDERS[number]} */ (by)),
   speak(to) {
@@ -1461,14 +1674,14 @@ const menu = createMenu($('more'), /** @type {HTMLDialogElement} */ ($('menu')),
     const album = albums.find((a) => a.id === now.albumId)
     return {
       playing: now.playing, sounds: album ? `${album.title} · ${album.artist}` : '', place: player.position(), seeks: output !== 'aimp', level: sound.level, muted: sound.muted,
-      zoomed: zoom.toZ > 1, full: Boolean(document.fullscreenElement), canFill: document.fullscreenEnabled, order: rows.by(), guides: guides.on, folders: Boolean(atFirst), language
+      zoomed: zoom.toZ > 1, full: Boolean(document.fullscreenElement), canFill: document.fullscreenEnabled, order: rows.by(), guides: guides.on, folders: Boolean(atFirst), touches: remember('touches') !== 'off', lyrics: lyrics.now() && showsWords(), reports: !away, language
     }
   }
 })
 
 // Any touch calms Serpent, and does nothing else; so do Escape and Enter. The other keys do their own too, and
 // those of the music leave it there: paused, it rests.
-const MUSIC = [' ', 'm', 'n', 'p', 'ArrowUp', 'ArrowDown', 'MediaPlayPause', 'MediaTrackNext', 'MediaTrackPrevious']
+const MUSIC = [' ', 'm', ',', '.', 'ArrowUp', 'ArrowDown', 'MediaPlayPause', 'MediaTrackNext', 'MediaTrackPrevious']
 let hushed = false
 for (const what of /** @type {const} */ (['pointerdown', 'pointerup', 'click', 'wheel'])) {
   addEventListener(what, (e) => {
@@ -1516,6 +1729,7 @@ addEventListener('keydown', (e) => {
   const tab = e.key === 'Tab' && state.chosen?.opening
   if (!key && !tab) return
   e.preventDefault()
+  keyboard.repeats = e.repeat
   if (e.repeat && !key?.held && !tab) return
   if (['Enter', 'Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key) && !e.shiftKey || tab) keyboard.used = true
   if (tab) nextTrack(e.shiftKey ? -1 : 1)
@@ -1575,27 +1789,76 @@ async function askPace() {
   quality.screen(times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b)[6])
 }
 document.addEventListener('visibilitychange', wake)
+/** The sounds of the hand, once nothing moves, or soon if something does not stop: a disc that sounds turns all the time. */
+async function bringTouches() {
+  const end = performance.now() + 4000
+  do await new Promise((resolve) => setTimeout(resolve, 400))
+  while (running && performance.now() < end)
+  touches.prepare()
+}
 
-/** The music's folders may have changed since the last time: they are looked at while the page is already there. */
+/** Covers and names were found, or the disk with them is back: what was drawn without them is drawn again. */
+async function drawAgain() {
+  const c = state.chosen
+  if (c?.list) {
+    const tracks = await answer(`/api/tracks/${c.album.id}`).catch(() => [])
+    if (c.list && tracks.length === c.list.tracks.length) {
+      Object.assign(c.list, { tracks, wide: 0 })
+      void fineList()
+    }
+  }
+  for (const { id, hasCover } of /** @type {Album[]} */ (await answer('/api/albums').catch(() => []))) {
+    const album = albums.find((a) => a.id === id)
+    if (!album || album.hasCover === hasCover) continue
+    album.hasCover = hasCover
+    const skin = skins.get(id)?.skin
+    if (skin) skin.blind = true
+    dropNear((other) => other !== id)
+    if (c && c === state.chosen && c.album.id === id) void printClose(c)
+  }
+  if (folders.away.size) return
+  for (const [id, entry] of skins) {
+    const [old, album] = [entry.skin, albums.find((a) => a.id === id)]
+    if (!old?.blind || !album) continue
+    const skin = await makeSkin(album, LIST_PRINT, 128)
+    const leaves = skins.get(id) === entry ? old : skin
+    if (leaves === old) entry.skin = skin
+    leaves.print.dispose()
+    leaves.label.dispose()
+    wake()
+  }
+}
+
+/** Says which folders went and which are back. @param {import('../server/library/library.mjs').Status['folders']} all */
+function tellFolders(all) {
+  const gone = all.filter((f) => f.trouble === 'away').map((f) => f.path)
+  const left = gone.find((path) => !folders.away.has(path))
+  const back = [...folders.away].find((path) => !gone.includes(path))
+  if (!left && !back) return
+  folders.away = new Set(gone)
+  if (left) say(() => fill(words.folder_gone, { path: left }), 8000)
+  else say(() => fill(words.folder_back, { path: String(back) }))
+  void drawAgain()
+}
+
+/** The music's folders may have changed since the last time, and an external disk comes and goes: they are looked at for as long as the page is there. */
 async function watchLibrary() {
   if (!atFirst) return
   forVersion(atFirst.version)
-  $('to-music').hidden = false
   const fresh = /** @type {HTMLButtonElement} */ ($('fresh'))
-  for (let now = atFirst; ; now = await libraryNow()) {
+  let { art } = atFirst
+  for (let now = atFirst; ; now = await libraryNow().catch(() => now)) {
     const changed = now.version !== atFirst.version
     const reading = now.phase === 'reading' && now.total > 60
-    if (now.phase === 'ready') {
-      const gone = now.folders.find((f) => f.trouble === 'away')
-      if (gone) say(() => fill(words.folder_gone, { path: gone.path }), 8000)
-    }
+    if (now.phase === 'ready') tellFolders(now.folders)
+    if (now.art !== art) void drawAgain()
+    art = now.art
     const was = fresh.hidden
     fresh.hidden = !(changed || reading) || (reading && state.chosen !== null)
     if (was && !fresh.hidden) hud.come(FIRST)
     fresh.disabled = reading
     fresh.textContent = reading ? fill(words.still_reading, { percent: Math.floor((now.read / now.total) * 100) }) : words.new_discs
-    if (now.phase === 'ready') return
-    await new Promise((resolve) => setTimeout(resolve, 1500))
+    await new Promise((resolve) => setTimeout(resolve, now.phase === 'ready' ? 3000 : 1500))
   }
 }
 $('fresh').addEventListener('click', () => location.reload())
@@ -1607,7 +1870,8 @@ $('to-music').addEventListener('click', () => {
 // For tools/: put the page in a state, stop the clock, draw one picture.
 Object.assign(window, {
   cds: {
-    state, albums, frames, stage, glass, skins, show, choose, leave, toggleLid, wake, bringClose,
+    state, albums, frames, stage, glass, report, skins, show, choose, leave, toggleLid, wake, bringClose,
+    turnTouches, toggleLyrics, lyrics,
     freeze(/** @type {boolean} */ on) {
       frozen = on
       if (!on) wake()
@@ -1637,7 +1901,15 @@ speak(language)
 await Promise.all([askRoom(), stage.compile()])
 fit()
 stage.warm()
+// Under the signature they are in their places, with nothing to draw; they come in as it leaves.
+state.since = 60
 wake()
+void signature?.over.then(() => {
+  state.since = 0
+  wake()
+  void bringTouches()
+})
+signature?.ready()
 // Another program can come and take what was free.
 setInterval(async () => {
   if (!running || !(await askRoom())) return

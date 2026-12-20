@@ -1,11 +1,12 @@
 // The page: the entrance, and from there the app itself, with its tabs.
-import { createIntro, loadSounds } from './brand/shelfworn-intro.js'
+import { createIntro, loadSounds } from '../../public/brand/shelfworn-intro.js'
 import { framing } from './engine/framing.js'
 import { phone } from './engine/phone.js'
 import { findLevel } from './engine/quality.js'
+import { without } from './engine/stage.js'
 import { languageFor } from './engine/words.js'
 import { enterBy, pileOf, rehearse } from './entrance.js'
-import { createFeedback, createSteps, playIn } from './feedback.js'
+import { createFeedback, createSteps, playIn } from '../../src/feedback.js'
 import { frameFor, isPage, PAGES } from './frame.js'
 import { createPages, write } from './pages.js'
 import { showPlain } from './plain.js'
@@ -77,7 +78,7 @@ const RATE = 48000
 const app = (async () => {
   // Now, and once for the signature and for what is done: decoding them stops the picture, and later there is one moving.
   const sounds = loadSounds(/** @type {any} */ (new OfflineAudioContext(1, 1, RATE)))
-  await import('../../src/main.js')
+  await Promise.race([import('../../src/main.js'), new Promise((_, reject) => (without.lost = reject))])
   const { cds } = /** @type {any} */ (window)
   cds.freeze(true)
   artists = [...new Set(/** @type {string[]} */ (cds.albums.map((/** @type {any} */ a) => a.artist)))].filter((a) => !['Shelfworn', 'Various Artists', 'Nobody in Particular', 'Your Handwriting'].includes(a))
@@ -119,7 +120,9 @@ const app = (async () => {
     cds, pages, sounds: files,
     hear: (/** @type {AudioContext} */ context) => {
       const play = playIn(context, /** @type {any} */ (files), cds.now, cds.sound)
-      return (did = createFeedback({ play, vibrate: phone && navigator.vibrate ? (ms) => navigator.vibrate(ms) : null, still: () => still.matches }))
+      const feel = createFeedback({ play, vibrate: phone && navigator.vibrate ? (ms) => navigator.vibrate(ms) : null, still: () => still.matches })
+      return (did = (name) => void (kept('touches') !== 'off' && feel(name))) // the menu turns them off
+    }
     }
   }
 })()

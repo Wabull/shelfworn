@@ -1,0 +1,25 @@
+// The keys screen: the same keys as a plain list, in groups that are read at a glance. What few need goes last, with no name.
+
+/** @typedef {typeof import('./words.js').KEYS[number]} Line its keys, and what they do: a name of words.js */
+/** @typedef {keyof typeof import('./words.js').WORDS.en} Word */
+
+/** @type {{ name: Word | null, of: Word[] }[]} */
+export const GROUPS = [
+  { name: 'keys_music', of: ['help_space', 'help_skip', 'help_volume', 'help_mute', 'help_lyrics', 'help_locate', 'help_seek', 'help_tracks'] },
+  { name: 'keys_discs', of: ['help_browse', 'help_enter', 'help_escape', 'help_turn', 'help_ends'] },
+  { name: 'keys_views', of: ['help_views', 'help_order', 'help_guides', 'help_groups'] },
+  { name: 'keys_window', of: ['help_full', 'help_help'] },
+  { name: null, of: ['help_zoom', 'help_reset', 'help_move'] }
+]
+
+/** @param {Line[]} lines @param {Record<Word, string>} words @returns {HTMLElement[]} */
+export const keyGroups = (lines, words) => GROUPS.map(({ name, of }) => {
+  const make = (/** @type {string} */ tag, /** @type {(Node | string)[]} */ ...inside) => {
+    const e = document.createElement(tag)
+    e.append(...inside)
+    return e
+  }
+  const rows = lines.filter(([, what]) => of.includes(what)).sort((a, b) => of.indexOf(a[1]) - of.indexOf(b[1]))
+  const list = make('dl', ...rows.flatMap(([keys, what]) => [make('dt', ...keys.map((key) => make('kbd', key))), make('dd', words[what])]))
+  return make('section', ...(name ? [make('h2', words[name])] : []), list)
+})

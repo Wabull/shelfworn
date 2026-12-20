@@ -8,8 +8,8 @@ import { createQuality as createAppQuality, fineness, LEVELS, LIGHT as APP_LIGHT
 export * from '../../../src/quality.js'
 /** As many as the app's, which counts on them. From the third on, light at all its pixels looks better than bent at fewer, and takes less. */
 export const LIGHT = phone ? APP_LIGHT : [LEVELS[0], LEVELS[2], ...APP_LIGHT.slice(0, 3)]
-/** @param {number} levels @param {number} first */
-export const createQuality = (levels, first) => createAppQuality(levels, phone ? first : 0)
+/** It starts where a telephone does, and not where the app would on a PC with no card. @param {number} levels */
+export const createQuality = (levels) => createAppQuality(levels, phone ? 2 : 0)
 
 /** The level the picture is being made for. @type {{ level: Level | null }} */
 export const making = { level: null }

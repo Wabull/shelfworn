@@ -3,6 +3,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PROGRAMS } from './programs.mjs'
 
 const PROFILE = join(process.env.LOCALAPPDATA || tmpdir(), 'cds-3d', 'browser')
 /** @type {number | undefined} */
@@ -16,7 +17,7 @@ export function openWindow(address, more = []) {
   if (!program) return console.log(`Open ${address}`)
   // Only a browser process of its own can ask for the fast card: on a laptop with two, pages are
   // drawn by the slow one, which takes a second a frame here.
-  const child = spawn(program, [`--app=${address}`, `--user-data-dir=${PROFILE}`, '--force_high_performance_gpu', '--no-first-run', '--no-default-browser-check', '--hide-crash-restore-bubble', ...more], { detached: true, stdio: 'ignore' })
+  const child = spawn(program, [`--app=${address}`, `--user-data-dir=${PROFILE}`, '--force_high_performance_gpu', '--autoplay-policy=no-user-gesture-required', '--no-first-run', '--no-default-browser-check', '--hide-crash-restore-bubble', ...more], { detached: true, stdio: 'ignore' })
   child.unref()
   browser = child.pid
 }
@@ -25,7 +26,7 @@ export function openWindow(address, more = []) {
 export function closeBrowser() {
   if (!browser) return
   try {
-    execFileSync('taskkill', ['/pid', String(browser), '/t', '/f'], { stdio: 'ignore', windowsHide: true })
+    execFileSync(PROGRAMS.taskkill, ['/pid', String(browser), '/t', '/f'], { stdio: 'ignore', windowsHide: true })
   } catch {
     // Already gone.
   }
@@ -35,5 +36,5 @@ export function closeBrowser() {
 export function closeLeftover() {
   if (!existsSync(join(PROFILE, 'lockfile'))) return
   const script = `Get-CimInstance Win32_Process -Filter "Name='chrome.exe' or Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*--user-data-dir=${PROFILE.replaceAll("'", "''")}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; exit 0`
-  execFileSync('powershell', ['-NoProfile', '-Command', script], { stdio: 'ignore', windowsHide: true })
+  execFileSync(PROGRAMS.powershell, ['-NoProfile', '-Command', script], { stdio: 'ignore', windowsHide: true })
 }

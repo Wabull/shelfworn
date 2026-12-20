@@ -8,10 +8,11 @@
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
 const dialog = /** @type {HTMLDialogElement} */ ($('music'))
 const path = /** @type {HTMLInputElement} */ ($('path'))
+const online = /** @type {HTMLInputElement} */ ($('online'))
 const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
-/** @param {string} what @param {object} [body] */
-async function ask(what, body) {
-  const res = await fetch(`/api/library${what}`, body && { method: 'POST', body: JSON.stringify(body) })
+/** @param {string} what */
+async function ask(what, body = {}) {
+  const res = await fetch(`/api/library${what}`, { method: 'POST', body: JSON.stringify(body) })
   if (!res.ok) throw new Error(`${what}: ${res.status}`)
   return res.json()
 }
@@ -102,6 +103,10 @@ export async function openMusic(to, version) {
   $('reading').hidden = true
   busy = false
   const status = await libraryNow()
+  // They were read while the signature played.
+  if (version === null && status.phase === 'ready' && status.discs) return location.reload()
+  online.checked = status.online
+  $('asking').textContent = status.asking ? fill(words.asking, { discs: discs(words, status.asking) }) : ''
   lines = status.folders.map(lineOf)
   say(version === null ? words.find_first : '')
   draw()
@@ -118,7 +123,8 @@ export async function openMusic(to, version) {
   }
   say(found.some((f) => f.discs) ? words.found_some : words.found_none)
   draw()
-  if (!busy) $(found.some((f) => f.discs) ? 'done' : 'choose').focus()
+  // Somebody may be writing one by now.
+  if (!busy && document.activeElement !== path) $(found.some((f) => f.discs) ? 'done' : 'choose').focus()
 }
 
 /** The discs on screen when the panel was opened. @type {number | null} */
@@ -147,6 +153,10 @@ $('done').addEventListener('click', async () => {
   const mine = ++turn
   await ask('/folders', { folders: lines.filter((l) => l.on).map((l) => l.path) })
   void follow(mine, null)
+})
+online.addEventListener('change', () => {
+  $('asking').textContent = ''
+  void ask('/online', { on: online.checked })
 })
 $('again').addEventListener('click', async () => {
   const mine = ++turn

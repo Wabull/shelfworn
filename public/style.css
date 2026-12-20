@@ -29,13 +29,30 @@ button:focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
 #guides span.on { opacity: 1; pointer-events: auto; cursor: pointer; }
 #guides span.on:hover { color: var(--cream); }
 .quiet #guides span { cursor: none; }
+/* The words of a song, in the plane of its case: no box, and each line as bright as src/verses.js says. */
+#lyrics { position: fixed; left: 0; top: 0; height: 0; pointer-events: none; transform-origin: 0 0; visibility: hidden; font: 600 1rem / 1.36 var(--letters); letter-spacing: -0.012em; text-rendering: geometricPrecision; color: var(--cream); }
+#lyrics.on { visibility: visible; }
+#lyrics > div { transition: translate 0.6s cubic-bezier(0.3, 0.1, 0.2, 1); }
+#lyrics p { margin: 0; padding: 0.07em 0; text-wrap: balance; overflow-wrap: anywhere; opacity: 0; transition: opacity 0.4s; }
+#lyrics p:empty { height: 0.75em; }
+@media (prefers-reduced-motion: reduce) { #lyrics :is(div, p) { transition: none !important; } }
 dialog { width: min(30rem, 92vw); max-height: 92vh; padding: 2.1em 2.4em 1.6em; border: 0; border-radius: 10px; font: 400 var(--ui) / 1.35 var(--letters); outline: none; }
 dialog::backdrop { background: none; }
 dialog[open] { animation: come 0.25s; }
 @keyframes come { from { opacity: 0; } }
-#keys { display: grid; grid-template-columns: max-content 1fr; gap: 0.62em 1.6em; margin: 0; }
-#keys dt { text-align: right; white-space: nowrap; }
-#keys dd { margin: 0; text-wrap: pretty; }
+/* With the keys on it the collection is almost dark: it is there, and every word is read over the whitest cover. */
+#help { background: none; box-shadow: none; }
+#help::backdrop { background: rgb(9 7 12 / 0.9); opacity: 0; transition: opacity 0.25s, display 0.25s allow-discrete, overlay 0.25s allow-discrete; }
+#help[open]::backdrop { opacity: 1; }
+@starting-style { #help[open]::backdrop { opacity: 0; } }
+#help .logo { width: 2em; height: 2em; margin-bottom: 0.35em; }
+#keys section + section { margin-top: 1.5em; }
+#keys h2 { margin: 0 0 0.75em; font-size: 0.82em; font-weight: 500; opacity: 0.6; }
+#keys dl { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: 0.55em 1.1em; margin: 0; }
+#keys dt { white-space: nowrap; }
+#keys dd { margin: 0; }
+#keys kbd { margin: 0 0.25em 0 0; }
+#keys section:last-child { font-size: 0.86em; opacity: 0.62; }
 kbd { display: inline-block; min-width: 1.75em; margin-left: 0.25em; padding: 0.08em 0.45em; border-radius: 4px; font: inherit; text-align: center; color: var(--cream); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.2); }
 #languages { display: flex; justify-content: center; align-items: center; margin: 1.5em 0 0; }
 #languages button + button::before { content: "·"; position: absolute; left: -0.75em; color: var(--ash); pointer-events: none; }
@@ -57,9 +74,12 @@ dialog h1 { margin: 0; font-size: 1.35em; font-weight: 600; color: var(--cream);
 #folders small { font-size: 0.92em; text-align: right; }
 #folders small.wrong { grid-column: 2 / -1; text-align: left; color: rgb(255 190 140); }
 #folders input { accent-color: var(--cream); width: 1.1em; height: 1.1em; margin: 0; }
+#look-up { display: flex; gap: 0.8em; margin: 1.5em 0 0; padding: 0 0.3em; cursor: pointer; color: var(--cream); }
+#look-up input { accent-color: var(--cream); width: 1.1em; height: 1.1em; margin: 0.15em 0 0; flex: none; }
+#look-up small { display: block; margin-top: 0.25em; font-size: 0.9em; color: var(--ash); }
 #add { display: flex; gap: 0.7em; margin: 1em 0 1.3em; }
 #path { flex: 1; min-width: 0; padding: 0.6em 0.9em; border: 0; border-radius: 99px; font: inherit; color: var(--cream); background: rgb(255 255 255 / 0.07); }
-#path:focus-visible, #folders input:focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
+#path:focus-visible, #folders input:focus-visible, #look-up input:focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
 .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.7em; margin: 1.2em 0 0; }
 .small { margin: 1.3em 0 0; text-align: center; font-size: 0.9em; color: var(--ash); }
 .solid { color: var(--cream); box-shadow: inset 0 0 0 1px rgb(255 250 244 / 0.22); }
@@ -107,7 +127,21 @@ dialog { color: var(--cream); }
 #menu { position: fixed; inset: var(--from-top) 2.6vh auto auto; margin: 0; width: min(24.5em, calc(100vw - 5.2vh)); max-height: calc(97.4vh - var(--from-top)); padding: 1.2em; overflow-y: auto; border-radius: 1.5em; font-size: var(--big); line-height: 1.2; color: var(--cream); scrollbar-width: none; }
 body:has(#menu[open]) #more, body:has(:is(#help, #music)[open]) :is(#views, #close-up, #fresh, #more) { opacity: 0; }
 #help, #music { font-size: min(var(--big), 3.6vw); border-radius: 1.5em; scrollbar-width: none; }
-@media (min-width: 60rem) { #help { width: min(64em, 94vw); } #keys { grid-template-columns: max-content 1fr max-content 1fr; } }
+@media (min-width: 60rem) {
+  #help { width: min(54em, 94vw); padding-block: 1em; }
+  #keys { display: grid; grid-template: "music discs" auto "music views" 1fr "window views" auto "last last" auto / 1fr 1fr; gap: 1.4em 3em; }
+  #keys section + section { margin: 0; }
+  #keys section:nth-child(1) { grid-area: music; }
+  #keys section:nth-child(2) { grid-area: discs; }
+  #keys section:nth-child(3) { grid-area: views; align-self: end; }
+  #keys section:nth-child(4) { grid-area: window; }
+  #keys dl { grid-template-columns: 7.2em max-content; }
+  #keys section:last-child { grid-area: last; justify-self: center; }
+  #keys section:last-child dl { display: flex; align-items: baseline; gap: 0.5em; }
+  #keys section:last-child dd:not(:last-child) { margin-right: 2em; }
+  #help #languages { margin-top: 1em; }
+}
+@media (max-height: 44rem) { #about { margin-bottom: 0.6em; } #keys { gap: 0.9em 3em !important; } #keys h2 { margin-bottom: 0.4em; } #keys dl { row-gap: 0.4em; } }
 /* In a low window the panel comes down to the row, and through glass both would be read at once. */
 @media (max-height: 44rem) { body:has(#menu[open]) :is(#views, #close-up, #fresh) { opacity: 0; } }
 #views, #close-up, #fresh, #note { font-size: min(var(--big), 3.2vw); }

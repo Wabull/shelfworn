@@ -1,0 +1,23 @@
+// «Report a problem»: the address of a new issue with what helps to find it already written, for the
+// person to read, change and send, or not. Nothing leaves by itself. Only what is listed here goes:
+// no folder, no file, no disc, nor anything that says whose PC it is.
+
+export const ISSUES = 'https://github.com/icacerescai/shelfworn/issues/new'
+/** Every reason a track can have not to sound: whatever else is said of one is only «failed». */
+const REASONS = ['cloud_only', 'away', 'format', 'empty_file', 'unreadable', 'file_gone', 'failed']
+const plain = (/** @type {unknown} */ said, /** @type {RegExp} */ allowed) => String(said ?? '').replace(allowed, '').replace(/\s+/g, ' ').trim().slice(0, 80) || '?'
+
+/** The card's name out of all a browser says of it. @param {string} said */
+export const cardIn = (said) => plain(/ANGLE \([^,]*, ([^,]*?)(?: \(0x[0-9a-f]+\))?(?: Direct3D.*)?(?:,.*)?\)$/i.exec(said)?.[1] ?? said, /[^\w .()@+-]/g)
+
+/**
+ * @param {{ version?: string, windows?: string, card: string, light: boolean, discs: number, track: { reason: string, codec: string } | null }} now
+ * @param {{ report_title: string, report_what: string, report_read: string }} words
+ */
+export function reportAddress({ version, windows, card, light, discs, track }, words) {
+  const facts = [
+    `Shelfworn ${plain(version, /[^\w.-]/g)}`, `Windows: ${plain(windows, /[^\w .()-]/g)}`, `Graphics: ${cardIn(card)}`, `Drawing: ${light ? 'light' : 'full'}`, `Discs: ${Math.round(discs)}`,
+    ...(track ? [`Track: ${plain(track.codec, /[^\w .-]/g)}, ${REASONS.includes(track.reason) ? track.reason : 'failed'}`] : [])
+  ]
+  return `${ISSUES}?${new URLSearchParams({ title: words.report_title, body: `${words.report_what}\n\n\n---\n${words.report_read}\n\n${facts.map((f) => `- ${f}`).join('\n')}\n` })}`
+}

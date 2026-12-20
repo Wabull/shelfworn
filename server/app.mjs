@@ -1,26 +1,48 @@
 // The page, the albums, their covers and the DJ, on 127.0.0.1 only.
-import { createHash } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 import { createReadStream } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import { brotliCompress, gzip } from 'node:zlib'
+import { release, version as system } from 'node:os'
 import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { freeOnCard } from './card.mjs'
 import { askDj, djCall } from './dj.mjs'
+import { createKeep, createTurns } from './limits.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const MOUNTS = { '/src/': 'src', '/vendor/three/': 'node_modules/three', '/': 'public' }
 /** @type {Record<string, string>} */
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.glb': 'model/gltf-binary', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
 
-/** What only this PC's own page is for: orders to AIMP, the music's folders, its graphics card, and how the server knows when to stop. */
-const HERE_ONLY = /^\/api\/(dj\/|library|card$|alive$)/
+/** What a report of a problem says of this PC: no name of it, nor of anybody. */
+const ABOUT = { version: JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')).version, windows: `${system()} ${release()}` }
+/** All there is for the page outside, besides its own files: orders to AIMP, the music's folders, this PC's card and whatever comes later are not. */
+const OUTSIDE = /^\/api\/(albums$|config$|(cover|tracks|lyrics|audio)\/)/
+/** The one script written in the page itself says where three.js is: it is let in by what it says. */
+const WRITTEN = [...(await readFile(join(ROOT, 'public', 'index.html'), 'utf8')).matchAll(/<script(?![^>]*\ssrc=)[^>]*>([^]*?)<\/script>/g)].map(([, text]) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`)
+/** What the page may load, run and ask: only this server's, and what it makes itself (`blob:`). A worker goes by what comes with its own file. */
+const POLICY = [
+  "default-src 'none'", `script-src ${["'self'", ...WRITTEN].join(' ')}`, "style-src 'self'", "style-src-attr 'unsafe-inline'", "img-src 'self' blob:", "font-src 'self'", "connect-src 'self' blob:", "media-src blob:",
+  "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"
+].join('; ')
+/** Part of every file's tag: a browser told that its copy is still good goes on with the policy it came with. */
+const RULES = createHash('sha1').update(POLICY).digest('hex').slice(0, 8)
+/** What opens the PC's folders or gives orders to AIMP: never without the page's own word for it. */
+const OURS = /^\/api\/(library|dj)(\/|$)/
+/** Where the program's window shows the key that the server gave it. */
+export const KEY = 'x-shelfworn-key'
+const same = (/** @type {string} */ a, /** @type {string} */ b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
+/** What a proxy says of whom it brings. `tailscale serve` always does, and nobody who comes through it can take it away. */
+const BROUGHT = ['forwarded', 'x-forwarded-for', 'x-forwarded-host']
 /** The sides a cover is made smaller to for the page outside, in pixels. */
 const SIZES = ['512', '1024']
 const WEEK = 'private, max-age=604800'
+const KEPT = 64 << 20 // bytes of small covers and squeezed files
+const SLOW = 30000 // milliseconds without taking a byte of a cover
 const squeeze = { br: promisify(brotliCompress), gzip: promisify(gzip) }
 
 /**
@@ -67,46 +89,49 @@ export function rangeOf(range, size) {
 /**
  * @typedef {import('./library/library.mjs').Library} Library
  * @param {Pick<Library, 'albums' | 'cover'> & { tracks: (albumId: string) => { id: string, title: string, seconds: number }[],
+ *   lyrics?: (id: string) => Promise<import('./library/lyrics.mjs').Lyrics | null>,
  *   audio: (id: string) => Promise<{ path: string, size: number, missing: string | null, type?: string } | null> }} collection
  * @param {object} [options]
  * @param {typeof askDj} [options.ask] @param {string} [options.output] @param {typeof freeOnCard} [options.card] @param {(open: number) => void} [options.onWindows]
- * @param {string} [options.outside] the one name, besides this PC's own, the page answers to; only to look and listen
+ * @param {string} [options.outside] this server is the one for outside: it answers only to this name, and only to look and listen. Anyone can write any name on what they send, so who is at this PC is told by the port, never by the name
+ * @param {string} [options.key] who does not show it gets nothing: another person of this same PC can write any name too
  * @param {(bytes: Buffer, side: number) => Promise<{ bytes: Buffer, type: string }>} [options.shrink]
- * @param {Pick<Library, 'status' | 'find' | 'refresh' | 'setFolders'>} [options.library] @param {(title: string) => Promise<string | null>} [options.choose] Windows' window to choose a folder
+ * @param {Pick<Library, 'status' | 'find' | 'refresh' | 'setFolders' | 'setOnline'>} [options.library] @param {(title: string) => Promise<string | null>} [options.choose] Windows' window to choose a folder
  */
-export function createApp(collection, { ask = askDj, output = 'direct', card = freeOnCard, onWindows = () => {}, outside = '', shrink, library, choose = async () => null } = {}) {
+export function createApp(collection, { ask = askDj, output = 'direct', card = freeOnCard, onWindows = () => {}, outside = '', key = '', shrink, library, choose = async () => null } = {}) {
   let windows = 0
-  /** Squeezed files and small covers, as they were sent. @type {Map<string, Promise<any>>} */
-  const made = new Map()
-  const once = (/** @type {string} */ key, /** @type {() => Promise<any>} */ make) => {
-    const was = made.get(key)
-    if (was) return was
-    const is = make()
-    made.set(key, is)
-    is.catch(() => made.delete(key))
-    if (made.size > 400) made.delete(/** @type {string} */ (made.keys().next().value))
-    return is
-  }
+  const away = outside !== ''
+  /** Squeezed files and small covers, as they were sent. */
+  const once = createKeep(KEPT, (made) => (made?.bytes ?? made)?.length ?? 0)
+  const turns = createTurns(4, 400)
   return createServer(async (req, res) => {
     const send = (/** @type {number} */ status, /** @type {any} */ body, type = 'application/json; charset=utf-8', cache = 'no-store') => {
       res.writeHead(status, { 'content-type': type, 'cache-control': cache, 'x-content-type-options': 'nosniff' })
       res.end(type.startsWith('application/json') ? JSON.stringify(body) : body)
     }
     try {
-      // Only this PC's own page, and the one name allowed outside: no other site, and no other name that resolves here.
+      // Only this server's own page, at the port it is really at: no other site, no other name that resolves
+      // here, and nobody brought from outside, who could write this PC's name on all they send.
       const host = req.headers.host ?? ''
       const origin = req.headers.origin
-      const away = outside !== '' && host === outside
-      if (!(away || /^(127\.0\.0\.1|localhost):\d+$/.test(host)) || (origin !== undefined && origin !== `${away ? 'https' : 'http'}://${host}`)) return send(403, { error: 'forbidden' })
+      const port = req.socket.localPort
+      const here = [`127.0.0.1:${port}`, `localhost:${port}`].includes(host) && !BROUGHT.some((name) => name in req.headers)
+      if (!(away ? host === outside : here) || (origin !== undefined && origin !== `${away ? 'https' : 'http'}://${host}`)) return send(403, { error: 'forbidden' })
       const url = new URL(req.url ?? '/', `http://${host}`)
       const path = decodeURIComponent(url.pathname)
+      if (key && !same(String(req.headers[KEY] ?? ''), key)) return send(403, { error: 'forbidden' })
+      // The browser itself says when it is another site that asks, also where there is no origin. A link to the page is let in.
+      const from = req.headers['sec-fetch-site'] ?? 'same-origin'
+      if (!['same-origin', 'none'].includes(String(from)) && !(path === '/' && req.headers['sec-fetch-mode'] === 'navigate')) return send(403, { error: 'forbidden' })
 
-      if (away && HERE_ONLY.test(path)) return send(403, { error: 'only_here' })
+      if (away && path.startsWith('/api/') && !OUTSIDE.test(path)) return send(403, { error: 'only_here' })
+      // A browser says whose page asks with every POST, and not with a GET: so all of these are asked for by POST.
+      if (OURS.test(path) && origin === undefined) return send(403, { error: 'forbidden' })
       /** Over a telephone's connection every byte counts. @param {Buffer | string} body @param {string} type @param {string} tag what it is, and which version */
-      const squeezed = async (body, type, tag) => {
+      const squeezed = async (body, type, tag, more = {}) => {
         const how = away ? /** @type {const} */ (['br', 'gzip']).find((h) => new RegExp(`\\b${h}\\b`).test(String(req.headers['accept-encoding']))) : undefined
         const bytes = how ? await once(`${how} ${tag}`, () => squeeze[how](body)) : body
-        res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache', etag: `"${tag}"`, 'x-content-type-options': 'nosniff', ...(how ? { 'content-encoding': how, vary: 'accept-encoding' } : {}) })
+        res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache', etag: `"${tag}"`, 'x-content-type-options': 'nosniff', ...more, ...(how ? { 'content-encoding': how, vary: 'accept-encoding' } : {}) })
         res.end(bytes)
       }
 
@@ -116,19 +141,17 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
         for await (const chunk of req) if ((text += chunk).length > most) return null
         return text ? JSON.parse(text) : {}
       }
-      if (path.startsWith('/api/library')) {
+      if (/^\/api\/library(\/|$)/.test(path)) {
         if (!library) return send(404, { error: 'not found' })
-        if (req.method === 'GET') {
-          if (path === '/api/library') return send(200, library.status())
-          if (path === '/api/library/find') return send(200, await library.find())
-        }
         if (req.method !== 'POST') return send(405, { error: 'POST only' })
         const body = await sent(65536)
         if (!body) return send(413, { error: 'too large' })
+        if (path === '/api/library/find') return send(200, await library.find())
         if (path === '/api/library/choose') return send(200, { path: await choose(String(body.title ?? '').slice(0, 200)) })
         if (path === '/api/library/folders') await library.setFolders(body.folders)
         else if (path === '/api/library/refresh') void library.refresh()
-        else return send(404, { error: 'not found' })
+        else if (path === '/api/library/online') await library.setOnline(body.on === true)
+        else if (path !== '/api/library') return send(404, { error: 'not found' })
         return send(200, library.status())
       }
       if (path.startsWith('/api/dj/')) {
@@ -158,15 +181,24 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
         const id = path.slice('/api/cover/'.length)
         const size = url.searchParams.get('size')
         if (size && !(shrink && SIZES.includes(size))) return send(400, { error: 'no such size' })
-        const cover = await (size && shrink ? once(`${size} ${id}`, async () => {
+        // Each can be large, and stays in memory until it has been taken. Who leaves before does not stop its
+        // reading: its turn is over when both are.
+        const done = await turns.take()
+        if (!done) return send(503, { error: 'busy' })
+        if (res.destroyed) return done()
+        const taken = new Promise((resolve) => res.on('close', resolve).setTimeout(SLOW, () => void res.destroy()))
+        const reading = size && shrink ? once(`${size} ${id}`, async () => {
           const whole = await collection.cover(id)
           return whole && shrink(whole.bytes, Number(size))
-        }) : collection.cover(id))
+        }) : collection.cover(id)
+        void Promise.allSettled([reading, taken]).then(done)
+        const cover = await reading
         return cover ? send(200, cover.bytes, cover.type, size ? WEEK : 'private, max-age=3600') : send(404, { error: 'no cover' })
       }
       if (path === '/api/card') return send(200, { free: await card() })
-      if (path === '/api/config') return send(200, away ? { output: 'direct', away, library: false } : { output, away, library: Boolean(library) })
+      if (path === '/api/config') return send(200, away ? { output: 'direct', away, library: false, lyrics: Boolean(collection.lyrics) } : { output, away, library: Boolean(library), lyrics: Boolean(collection.lyrics), about: ABOUT })
       if (path.startsWith('/api/tracks/')) return send(200, collection.tracks(path.slice('/api/tracks/'.length)))
+      if (path.startsWith('/api/lyrics/')) return send(200, (await collection.lyrics?.(path.slice('/api/lyrics/'.length))) ?? null)
       if (path.startsWith('/api/audio/')) {
         const track = await collection.audio(path.slice('/api/audio/'.length))
         if (!track) return send(404, { error: 'file_gone' })
@@ -187,9 +219,9 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
       const file = fileFor(path)
       const info = file ? await stat(file).catch(() => null) : null
       if (!file || !info?.isFile()) return send(404, { error: 'not found' })
-      const tag = `${path} ${info.size} ${Math.round(info.mtimeMs)}`.replace(/[^\x21\x23-\x7e]/g, '_')
+      const tag = `${path} ${info.size} ${Math.round(info.mtimeMs)} ${RULES}`.replace(/[^\x21\x23-\x7e]/g, '_')
       if (req.headers['if-none-match']?.includes(`"${tag}"`)) return res.writeHead(304, { 'cache-control': 'no-cache', etag: `"${tag}"` }).end()
-      return await squeezed(await readFile(file), TYPES[extname(file)] ?? 'application/octet-stream', tag)
+      return await squeezed(await readFile(file), TYPES[extname(file)] ?? 'application/octet-stream', tag, { 'content-security-policy': POLICY })
     } catch (error) {
       console.error(error)
       if (!res.headersSent) send(error instanceof SyntaxError ? 400 : 500, { error: 'failed' })

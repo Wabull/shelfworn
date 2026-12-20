@@ -149,7 +149,7 @@ body.quiet::after, .outside::after, .outside::before, .flat::before { opacity: 0
 
 /* Flat: no 3D here. The same discs, as a list. */
 .flat { overflow: auto; height: auto; }
-.flat #stage, .flat #enter, .flat #more, .flat #tabs button:not(#other), .flat #views, .flat #close-up, .flat::after { display: none; }
+.flat #stage, .flat #note, .flat #enter, .flat #more, .flat #tabs button:not(#other), .flat #views, .flat #close-up, .flat::after { display: none; }
 .flat #tabs { position: static; margin: 0; padding: 0.5rem 0.65rem 0; }
 .flat .page, .flat #plain { position: static; visibility: visible; opacity: 1; transform: none; width: auto; max-width: 44rem; max-height: none; margin: 0 auto; padding: 2rem 1.25rem; mask: none; -webkit-mask: none; }
 #plain ul { padding: 0; list-style: none; }

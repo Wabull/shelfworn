@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, truncate, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
+import { promisify } from 'node:util'
 import { parseCue, textOf } from '../server/library/cue.mjs'
 import { cleanFolders, openLibrary } from '../server/library/library.mjs'
 import { buildModel, fromFolder } from '../server/library/model.mjs'
-import { countDiscs, findFolders, scanFolder } from '../server/library/scan.mjs'
+import { countDiscs, farEnd, findFolders, scanFolder } from '../server/library/scan.mjs'
 import { readPicture, readTags } from '../server/library/tags.mjs'
+import { programs } from '../server/programs.mjs'
 import { apeFile, dffFile, dsfFile, flacFile, id3Tag, JPEG } from '../tools/made.mjs'
 
 /** @type {string[]} */
@@ -47,6 +50,42 @@ test('a folder says what the tags do not', () => {
     ['Album', '', ['', 'Album', null]]
   ]
   for (const [name, above, [artist, album, year]] of cases) assert.deepEqual(fromFolder(name, above), { artist, album, year }, `${above}/${name}`)
+})
+
+test('a disc’s folder inside another of the same disc is that disc, whichever name goes first', () => {
+  for (const [outer, inner, artist, album] of [
+    ['Ana - Hours', 'Hours - Ana', 'Ana', 'Hours'], ['Ana - Hours', 'Ana - Hours', 'Ana', 'Hours'],
+    ['Ana - Hours (Deluxe) [16Bit-44.1kHz]', 'Hours (Deluxe) - Ana', 'Ana', 'Hours (Deluxe)'], ['Ana - Hours (Deluxe)', 'Hours - Ana [FLAC 24-96]', 'Ana', 'Hours (Deluxe)'],
+    ['Ana & Beto - Hours - Live', 'Hours - Live - Ana & Beto', 'Ana & Beto', 'Hours - Live'], ['Ana - Ana', 'Ana - Ana', 'Ana', 'Ana'], ['Ana - ✨', '✨ - Ana', 'Ana', '✨']
+  ]) {
+    assert.deepEqual(fromFolder(inner, outer), { artist, album, year: null }, `${outer} / ${inner}`)
+    const [disc, ...more] = buildModel([1, 2].map((n) => audio(`${outer}\\${inner}\\0${n}. Song.flac`)))
+    assert.deepEqual([disc.artist, disc.title, disc.tracks.length, more.length], [artist, album, 2, 0])
+  }
+  assert.deepEqual(fromFolder('Nights - Beto', 'Ana - Hours'), { artist: 'Ana - Hours', album: 'Nights - Beto', year: null }, 'others are as they were')
+  // Its guests are still its artist's, though only the folder says whose it is.
+  assert.equal(buildModel([['Ana', 1], ['Ana & Beto', 2], ['Caro', 3]].map(([by, n]) => audio(`Ana - Hours\\Hours - Ana\\${n}.flac`, { artist: String(by), album: 'Hours', title: `S${n}` })))[0].artist, 'Ana')
+})
+
+test('a song whose name is only a symbol is as good as any', () => {
+  const songs = ['🪐', 'Dawn', 'Noon', '✨', 'Dusk', '❤️', 'Night', 'Again', '🌎', 'Never', '♾️', 'End']
+  const all = (/** @type {string} */ kind, /** @type {(song: string, i: number) => object} */ says, dir = 'Ana - Hours') => songs.map((song, i) => audio(`${dir}\\${String(i + 1).padStart(2, '0')}. ${song}.${kind}`, { durationMs: 200000, artist: 'Ana', album: 'Hours', ...says(song, i) }))
+  const plain = /[a-z]/i
+  for (const says of [(/** @type {string} */ title, /** @type {number} */ i) => ({ title, number: i + 1 }), () => ({}), (/** @type {string} */ title) => (plain.test(title) ? { title } : {})]) {
+    const [disc, ...more] = buildModel(all('flac', says))
+    assert.equal(more.length, 0)
+    assert.deepEqual(disc.tracks.map((t) => t.title), songs)
+  }
+  // In two formats, all or half of them in each, of one length and with no numbers: each is still itself.
+  const one = (/** @type {string} */ title, /** @type {string} */ kind) => audio(`Ana - Hours\\${title}.${kind}`, { durationMs: 200000, artist: 'Ana', album: 'Hours', title })
+  for (const files of [songs.flatMap((title) => [one(title, 'flac'), one(title, 'wav')]), songs.map((title, i) => one(title, i % 2 ? 'wav' : 'flac'))]) {
+    const [both, ...others] = buildModel(files)
+    assert.equal(others.length, 0)
+    assert.deepEqual(both.tracks.map((t) => t.title).sort(), [...songs].sort())
+  }
+  // And so are the discs, and who made them.
+  const discs = buildModel(['❤️', '♾️', '✨'].map((album, i) => audio(`All\\${i}.flac`, { artist: 'Ana', album, title: 'S' })))
+  assert.deepEqual([discs.length, new Set(discs.map((d) => d.id)).size], [3, 3])
 })
 
 test('without tags the folders make the discs, and CD1 and CD2 are one', () => {
@@ -114,6 +153,18 @@ test('a whole disc in one file has the tracks of its cue', () => {
   assert.equal(buildModel([audio('X\\1.flac'), audio('X\\2.flac'), { ...cue, path: `${R}\\X\\x.cue`, sheet: each }])[0].tracks.length, 2)
   assert.equal(buildModel([{ ...audio('X\\1.flac', { durationMs: 100000 }), sheet }])[0].tracks.length, 1)
   assert.equal(textOf(Buffer.from('Canci\xf3n', 'latin1')), 'Canción')
+})
+
+test('a sheet full of spaces, or of tracks, is not read for ever', () => {
+  const began = performance.now()
+  const gap = ' '.repeat(200000)
+  for (const line of [`FILE a${gap}!`, `FILE ${gap}!`, `TITLE a${gap}b${gap}!`, `${gap}TITLE a${gap}`]) parseCue(line)
+  assert.ok(performance.now() - began < 500, `${Math.round(performance.now() - began)} ms`)
+  assert.deepEqual(parseCue('FILE My disc.wav WAVE\n  TRACK 01 AUDIO\n  INDEX 01 00:00:00  ').files.map((f) => [f.name, f.tracks.length]), [['My disc.wav', 1]])
+
+  const many = parseCue('FILE "a" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n'.repeat(20000))
+  assert.ok(many.files.length < 1000 && many.files.reduce((sum, f) => sum + f.tracks.length, 0) < 1000)
+  assert.ok(parseCue(`TITLE "${'x'.repeat(100000)}"`).title.length < 5000)
 })
 
 test('each format says what it is', async () => {
@@ -206,6 +257,109 @@ test('the next time it opens with what it knew, and reads only what changed', as
   assert.deepEqual((await readdir(data)).sort(), ['library.json', 'settings.json'])
 })
 
+test('a disk that goes and comes back while it is open', async () => {
+  const dir = await folder({ 'music/Ana/Uno/1.flac': flacFile({ title: 'One' }), 'other/Beto/Dos/1.flac': flacFile({ title: 'Two' }) })
+  const [music, other] = [join(dir, 'music'), join(dir, 'other')]
+  const library = await openLibrary({ data: join(dir, 'data') })
+  await library.setFolders([music, other])
+  await until(library)
+  const ids = library.albums.map((a) => a.id)
+  const troubles = () => ids.map((id) => library.tracks(id)[0].trouble)
+  await rename(music, `${music}-gone`)
+  await library.look()
+  assert.deepEqual(troubles(), ['away', null])
+  assert.deepEqual(library.status().folders.map((f) => f.trouble), ['away', null])
+  // While it was away somebody put another disc in it.
+  await mkdir(join(`${music}-gone`, 'Ana/Tres'), { recursive: true })
+  await writeFile(join(`${music}-gone`, 'Ana/Tres/1.flac'), flacFile({ title: 'Three' }))
+  await library.look()
+  assert.equal(library.albums.length, 2)
+  await rename(`${music}-gone`, music)
+  await library.look()
+  await until(library)
+  assert.deepEqual(troubles(), [null, null])
+  assert.equal(library.albums.length, 3)
+
+  // It goes in the middle of being gone through: what was seen until then is not all there is.
+  await rename(music, `${music}-gone`)
+  assert.deepEqual(await scanFolder(music), { files: [], closed: [], away: true })
+})
+
+test('music behind a link is found, and each folder is gone through once wherever links lead', async () => {
+  const dir = await folder({ 'music/Ana/One/1.flac': 'x', 'music/Ana/Two/1.flac': 'x', 'far/Beto/Three/1.flac': 'x', 'far/Beto/Four/1.flac': 'x' })
+  const music = join(dir, 'music')
+  const link = (/** @type {string} */ from, /** @type {string} */ to) => symlink(join(dir, to), join(dir, from), 'junction') // needs no permission
+  await link('music/A friend', 'far')
+  await link('music/Again', 'far/Beto')
+  await link('music/Ana/Back', 'music') // two that lead back: every turn through them would double the folders
+  await link('far/Round', 'music')
+  await link('music/Two too', 'music/Ana/Two')
+  await link('music/Nowhere', 'not there')
+  const { files, closed } = await scanFolder(music, { marks: async (paths) => paths.map(() => 0) })
+  assert.deepEqual(files.map((f) => f.path.slice(music.length + 1)), ['A friend\\Beto\\Four\\1.flac', 'A friend\\Beto\\Three\\1.flac', 'Ana\\One\\1.flac', 'Ana\\Two\\1.flac'])
+  assert.deepEqual(closed, [])
+  assert.deepEqual(await countDiscs(music), { discs: 4, more: false })
+})
+
+test('where links lead is found by what they say, without going there', async () => {
+  /** @type {Record<string, string>} */
+  const links = { 'D:\\M\\Far': '\\\\pc\\share', 'D:\\M\\Long': '\\\\?\\UNC\\pc\\share\\in', 'D:\\M\\On': 'E:\\Other\\Music', 'E:\\Other': 'D:\\M\\Far', 'D:\\M\\Near': '..\\N', 'D:\\M\\Next': '.\\Far', 'D:\\M\\Own': '\\\\?\\D:\\N', 'D:\\A': 'D:\\B', 'D:\\B': 'D:\\A' }
+  /** @type {string[]} */
+  const asked = []
+  const end = (/** @type {string} */ path) => farEnd(path, async (at) => (asked.push(at), links[at] ?? Promise.reject(new Error('no link'))))
+  assert.equal(await end('D:\\M\\Far\\1.flac'), '\\\\pc\\share\\1.flac')
+  assert.equal(await end('D:\\M\\Long\\1.flac'), '\\\\?\\UNC\\pc\\share\\in\\1.flac')
+  assert.equal(await end('D:\\M\\On\\1.flac'), '\\\\pc\\share\\Music\\1.flac', 'through a folder that is itself a link')
+  assert.equal(await end('D:\\M\\Next\\1.flac'), '\\\\pc\\share\\1.flac')
+  for (const path of ['D:\\M\\Near\\1.flac', 'D:\\M\\Own\\1.flac', 'D:\\M\\1.flac', 'D:\\A\\1.flac']) assert.equal(await end(path), null, path)
+  assert.ok(asked.every((path) => !path.startsWith('\\\\pc') && !/unc/i.test(path)), 'nothing was asked to the other PC')
+})
+
+test('a link is not followed to another PC, nor a file’s out of the folders chosen', async (t) => {
+  const dir = await folder({ 'music/Ana/One/1.flac': 'x', 'music/Ana/One/cover.jpg': 'x', 'more/Beto/Two/1.flac': 'x', 'private/photo.jpg': 'x', 'private/talk.flac': 'x' })
+  const [music, more] = ['music', 'more'].map((name) => join(dir, name))
+  const FAR = '\\\\127.0.0.1\\nobody-shares-this'
+  try {
+    await symlink(join(dir, 'private/photo.jpg'), join(music, 'Ana/One/front.jpg'), 'file')
+  } catch {
+    return t.skip('this Windows does not let links be made')
+  }
+  await symlink(join(dir, 'private/talk.flac'), join(music, 'Ana/One/2.flac'), 'file')
+  await symlink(join(more, 'Beto/Two/1.flac'), join(music, 'Ana/One/3.flac'), 'file')
+  await symlink(`${FAR}\\cover.jpg`, join(music, 'Ana/One/back.jpg'), 'file')
+  await symlink(FAR, join(music, 'Far'), 'dir')
+  await symlink(join(music, 'Far'), join(dir, 'private/On'), 'junction') // two steps away
+  await symlink(join(dir, 'private/On/Inside'), join(music, 'Far too'), 'junction')
+  const began = performance.now()
+  const { files, closed } = await scanFolder(music, { folders: [music, more], marks: async (paths) => paths.map(() => 0) })
+  assert.deepEqual(files.map((f) => f.path.slice(music.length + 1)), ['Ana\\One\\1.flac', 'Ana\\One\\3.flac', 'Ana\\One\\cover.jpg'])
+  assert.deepEqual(closed, [], 'nobody tried to open them')
+  assert.deepEqual(await countDiscs(music), { discs: 1, more: false })
+  assert.ok(performance.now() - began < 2000)
+
+  // Changed for a link after it was found.
+  const library = await openLibrary({ data: join(dir, 'data') })
+  await library.setFolders([music])
+  while (library.status().phase !== 'ready') await new Promise((resolve) => setTimeout(resolve, 5))
+  const [disc] = library.albums
+  const [first] = library.tracks(disc.id)
+  assert.equal((await library.audio(first.id))?.missing, null)
+  await rm(join(music, 'Ana/One/1.flac'))
+  await symlink(join(dir, 'private/talk.flac'), join(music, 'Ana/One/1.flac'), 'file')
+  assert.equal((await library.audio(first.id))?.missing, 'file_gone')
+})
+
+test('Windows’ programs are its own, not others of the same name', async () => {
+  const dir = await folder({ 'empty/x': '' })
+  const system = join(process.env.SystemRoot ?? '', 'System32')
+  for (const name of ['powershell.exe', 'taskkill.exe', 'nvidia-smi.exe']) await copyFile(join(system, 'hostname.exe'), join(dir, name))
+  const none = { PATH: dir, Path: dir, SystemRoot: join(dir, 'empty'), ProgramFiles: join(dir, 'empty') }
+  assert.equal(programs(none).nvidia, null, 'the card’s is not looked for anywhere else')
+  const ask = `import { powershell } from ${JSON.stringify(new URL('../server/library/scan.mjs', import.meta.url).href)}; process.stdout.write((await powershell('"it is me"')).text)`
+  const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', ask], { cwd: dir, env: { ...process.env, PATH: `${dir};${process.env.PATH}` } })
+  assert.equal(stdout.trim(), 'it is me')
+})
+
 test('a reading cut half way goes on where it was', async () => {
   const dir = await folder(Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`music/A/B/${i + 1}.flac`, flacFile({ title: `T${i + 1}` })])))
   const data = join(dir, 'data')
@@ -238,7 +392,7 @@ test('empty folders, broken indexes, and folders taken from B-Side', async () =>
   const heir = await openLibrary({ data: join(dir, 'data2'), before: join(dir, 'bside.json') })
   await heir.refresh()
   assert.equal(heir.albums.length, 1)
-  assert.deepEqual(JSON.parse(await readFile(join(dir, 'data2/settings.json'), 'utf8')), { folders: [join(dir, 'music')] })
+  assert.deepEqual(JSON.parse(await readFile(join(dir, 'data2/settings.json'), 'utf8')), { folders: [join(dir, 'music')], online: true })
   assert.equal((await openLibrary({ data: join(dir, 'bad') })).status().phase, 'new')
   assert.deepEqual(cleanFolders(['D:\\Music\\', 'd:\\music', 'D:\\Music\\Jazz', 'E:\\', 'relative', 7, '\\\\nas\\share\\x']), ['d:\\music', 'E:\\', '\\\\nas\\share\\x'])
 })
@@ -300,4 +454,39 @@ test('one disc in two formats is one disc, with the best copy of each track', ()
   assert.equal(codecs([...copy('A\\Uno', 'flac', [1, 2, 4]), ...copy('B\\Uno', 'm4a', [1, 2, 3])]).length, 2, 'each with a track of its own')
   assert.equal(codecs([...copy('A\\Uno', 'flac', [1, 2]), ...copy('B\\Uno', 'm4a', [1, 2], {}, 'Uno (Live)')]).length, 2, 'another name')
   assert.equal(codecs([...copy('A\\Uno', 'flac', [1, 2]), ...copy('B\\Uno', 'flac', [1, 2])]).length, 2, 'two of one format stay as they were')
+})
+
+test('a picture too large to be a cover is not read', async () => {
+  const dir = await folder({ 'A - One/01 a.flac': flacFile({ title: 'a' }, { rate: 44100, bits: 16, seconds: 60 }), 'A - One/cover.jpg': JPEG })
+  const library = await openLibrary({ data: await folder({}) })
+  await library.setFolders([dir])
+  while (library.status().phase !== 'ready') await new Promise((resolve) => setTimeout(resolve, 10))
+  const [{ id }] = library.albums
+  assert.equal((await library.cover(id))?.type, 'image/jpeg')
+  await truncate(join(dir, 'A - One/cover.jpg'), 65 * 1024 * 1024)
+  assert.ok((await library.cover(id)) === null, "it was read whole")
+})
+
+test('a file made to be read for ever is left after a while', async () => {
+  const name = Buffer.from('TITLE=late')
+  const said = Buffer.alloc(12 + name.length)
+  said.writeUInt32LE(1, 4)
+  said.writeUInt32LE(name.length, 8)
+  name.copy(said, 12)
+  const page = (/** @type {Buffer} */ body) => Buffer.concat([Buffer.from('OggS'), Buffer.alloc(22), Buffer.from(body.length ? [1, body.length] : [0]), body])
+  const head = Buffer.concat([Buffer.from('OpusHead'), Buffer.from([1, 2]), Buffer.alloc(9)])
+  const block = (/** @type {number} */ type, /** @type {Buffer} */ body) => Buffer.concat([Buffer.from([type, 0, 0, body.length]), body])
+  const frame = (/** @type {string} */ id, /** @type {string} */ says) => Buffer.concat([Buffer.from(id), Buffer.from([0, 0, 0, says.length + 1, 0, 0, 3]), Buffer.from(says)])
+  const frames = (/** @type {number} */ n) => Buffer.concat([...Array(n).fill(Buffer.concat([Buffer.from('TXXX'), Buffer.alloc(6)])), frame('TIT2', 'late')])
+  const id3 = (/** @type {Buffer} */ body) => Buffer.concat([Buffer.from('ID3'), Buffer.from([3, 0, 0, ...[21, 14, 7, 0].map((s) => (body.length >> s) & 127)]), body])
+  const files = (/** @type {number} */ n) => ({
+    'a.opus': Buffer.concat([page(head), ...Array(n).fill(page(Buffer.alloc(0))), page(Buffer.concat([Buffer.from('OpusTags'), said]))]),
+    'a.flac': Buffer.concat([Buffer.from('fLaC'), ...Array(n).fill(block(1, Buffer.alloc(0))), block(0x84, said)]),
+    'a.mp3': id3(frames(n))
+  })
+  for (const [n, title] of /** @type {[number, string][]} */ ([[200, 'late'], [30000, '']])) {
+    const all = files(n)
+    const dir = await folder(all)
+    for (const file of Object.keys(all)) assert.equal((await readTags(join(dir, file))).title, title, `${file} with ${n} empty parts`)
+  }
 })

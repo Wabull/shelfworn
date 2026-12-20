@@ -7,16 +7,19 @@ import { createEar } from './ear.js'
 /**
  * What the reel has been given: `starts` is where each track begins on it, and from which of its
  * samples; `played` counts samples; `at` is the second of the first track that was asked for.
- * @typedef {{ albumId: string, tracks: Track[], first: number, at: number, starts: { at: number, index: number, from: number, seconds?: number }[], played: number, sounding: boolean, paused: boolean }} Tape
+ * `lost`: its disk went and nothing more will come, so to go on it has to be read again.
+ * @typedef {{ albumId: string, tracks: Track[], first: number, at: number, starts: { at: number, index: number, from: number, seconds?: number }[], played: number, sounding: boolean, paused: boolean, lost?: boolean }} Tape
  */
 
 const FADE = 0.012 // so stopping and starting never click
+const HEARD = { above: 2000, samples: 32768 } // how loud it is: above so many hertz, and over so many samples
 
 /** @param {import('./player.js').Listener} listener @param {import('./player.js').Where} where @returns {import('./player.js').Player & { output: () => { context: AudioContext, node: AudioNode, loud: GainNode } | null }} */
 export function directPlayer({ changed, trouble }, { far = false }) {
   const feeder = new Worker('/src/players/feeder.js', { type: 'module' })
   const ask = (/** @type {import('./feeder.js').Ask} */ what, /** @type {Transferable[]} */ ...give) => feeder.postMessage(what, give)
-  /** @type {{ context: AudioContext, node: AudioWorkletNode, gain: GainNode, loud: GainNode } | null} */
+  const samples = new Float32Array(HEARD.samples)
+  /** @type {{ context: AudioContext, node: AudioWorkletNode, gain: GainNode, loud: GainNode, meter: AnalyserNode } | null} */
   let out = null
   let level = 1
   const loudness = () => level ** 3 // the ear hears ratios, not amounts
@@ -36,6 +39,9 @@ export function directPlayer({ changed, trouble }, { far = false }) {
     const gain = new GainNode(context, { gain: 0 })
     const loud = new GainNode(context, { gain: loudness() })
     node.connect(gain).connect(loud).connect(context.destination)
+    // A branch that ends here: what goes to the speakers does not pass through it.
+    const meter = new AnalyserNode(context, { fftSize: HEARD.samples })
+    loud.connect(new BiquadFilterNode(context, { type: 'highpass', frequency: HEARD.above })).connect(meter)
     node.port.onmessage = ({ data }) => {
       if (data.session !== session || !tape) return
       const before = current(tape).index
@@ -47,7 +53,7 @@ export function directPlayer({ changed, trouble }, { far = false }) {
         tell()
       }
     }
-    out = { context, node, gain, loud }
+    out = { context, node, gain, loud, meter }
     const { port1, port2 } = new MessageChannel()
     node.port.postMessage({ feeder: port1 }, [port1])
     ask({ reel: port2, rate }, port2)
@@ -71,6 +77,11 @@ export function directPlayer({ changed, trouble }, { far = false }) {
       void fade(1)
     }
     if (data.broken) trouble(data.broken, tape.tracks[data.index ?? 0].title, tape.tracks[data.index ?? 0].codec)
+    if (data.waits) trouble('away_wait', tape.tracks[current(tape).index].title)
+    if (data.lost) {
+      Object.assign(tape, { lost: true, paused: true })
+      tell()
+    }
     if (data.over) {
       tape = null
       tell()
@@ -86,6 +97,13 @@ export function directPlayer({ changed, trouble }, { far = false }) {
     tell()
     await fade(0)
     if (mine === session) ask({ run: mine, tracks: tracks.map(({ id, from, to }) => ({ id, from, to })), first, at, ahead: far ? 30 : 12 })
+  }
+
+  function position() {
+    if (!tape) return null
+    const now = current(tape)
+    const began = tape.starts.length > 0 && out
+    return { at: began ? (now.from + tape.played - now.at) / began.context.sampleRate : tape.at, of: now.seconds ?? tape.tracks[now.index].seconds }
   }
 
   return {
@@ -110,6 +128,7 @@ export function directPlayer({ changed, trouble }, { far = false }) {
     },
     async resume() {
       if (!tape?.paused) return
+      if (tape.lost) return run(tape.albumId, tape.tracks, current(tape).index, position()?.at)
       tape.paused = false
       await out?.context.resume()
       void fade(1)
@@ -128,14 +147,14 @@ export function directPlayer({ changed, trouble }, { far = false }) {
       level = to
       if (out) out.loud.gain.setTargetAtTime(loudness(), out.context.currentTime, 0.02)
     },
-    position() {
-      if (!tape) return null
-      const now = current(tape)
-      const began = tape.starts.length > 0 && out
-      return { at: began ? (now.from + tape.played - now.at) / began.context.sampleRate : tape.at, of: now.seconds ?? tape.tracks[now.index].seconds }
-    },
+    position,
     async seek(at) {
       if (tape) void run(tape.albumId, tape.tracks, current(tape).index, at, tape.paused)
+    },
+    loudness() {
+      if (!out) return null
+      out.meter.getFloatTimeDomainData(samples)
+      return 10 * Math.log10(samples.reduce((sum, x) => sum + x * x, 0) / samples.length + 1e-12)
     },
     ear: (n) => out && createEar(out.context, out.gain, n),
     output: () => out

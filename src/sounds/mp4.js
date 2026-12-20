@@ -3,15 +3,24 @@ import { alacConfig, alacDecoder } from './alac.js'
 import { text, view, whole } from './bytes.js'
 
 const PIECE = 1 << 20
+// A file can say any size of itself. These are far more than any music has.
+const TABLES = 128 << 20 // bytes of the whole `moov`, with its cover
+const PACKET = 16 << 20 // bytes of a packet
+const SAMPLES = 1 << 16 // in a packet
+const PACKETS = 1 << 24 // in a file: more than four days of music
+const TOGETHER = 4096 // packets handed over at once
+const BOXES = 8192 // one beside another
+const HOPS = 64 // boxes before the `moov`
 /** @typedef {{ type: string, from: number, to: number }} Box */
 /** The boxes between two places. @param {Uint8Array} b @param {number} from @param {number} to @returns {Box[]} */
 function boxes(b, from, to) {
   const v = view(b)
   const out = []
-  for (let p = from; p + 8 <= to; ) {
+  for (let p = from; p + 8 <= to && out.length < BOXES; ) {
     const long = v.getUint32(p) === 1
+    if (long && p + 16 > to) break
     const size = long ? Number(v.getBigUint64(p + 8)) : v.getUint32(p) || to - p
-    if (size < 8 || p + size > to) break
+    if (size < (long ? 16 : 8) || p + size > to) break
     out.push({ type: text(b, p + 4, p + 8), from: p + (long ? 16 : 8), to: p + size })
     p += size
   }
@@ -61,11 +70,14 @@ function aacConfig(b) {
 
 /** Reads the whole `moov`. @param {import('./bytes.js').Bytes} file */
 async function movie(file) {
-  for (let at = 0; at + 8 <= file.total; ) {
+  for (let at = 0, n = 0; at + 8 <= file.total && n < HOPS; n++) {
     const head = await whole(file, at, 16)
     const size = view(head).getUint32(0) === 1 ? Number(view(head).getBigUint64(8)) : view(head).getUint32(0) || file.total - at
     if (size < 8) break
-    if (text(head, 4, 8) === 'moov') return whole(file, at, size)
+    if (text(head, 4, 8) === 'moov') {
+      if (size > TABLES) break
+      return whole(file, at, size)
+    }
     at += size
   }
   throw new Error('unreadable')
@@ -76,6 +88,7 @@ export async function openMp4(file) {
   const b = await movie(file)
   const v = view(b)
   const [moov] = boxes(b, 0, b.length)
+  if (!moov) throw new Error('unreadable') // cut short
   for (const trak of boxes(b, moov.from, moov.to).filter((x) => x.type === 'trak')) {
     const stbl = inside(b, trak, 'mdia/minf/stbl')
     const table = (/** @type {string} */ type) => inside(b, stbl, type)
@@ -92,27 +105,33 @@ export async function openMp4(file) {
     const chunks = stco ?? co64
     if (!said || !stsz || !stsc || !chunks || !stts) throw new Error('unreadable')
     const cookie = kind === 'alac' ? alacConfig(b.subarray(said.from, said.to)) : null
+    if (cookie && !(cookie.perPacket > 0 && cookie.perPacket <= SAMPLES && cookie.channels > 0 && cookie.channels <= 8)) throw new Error('unreadable')
     const decode = cookie && alacDecoder(cookie)
     const { description, object, rate, times, channels } = cookie ? { ...cookie, description: undefined, object: 0, times: 1 } : aacConfig(b.slice(said.from, said.to))
 
     const count = v.getUint32(stsz.from + 8)
     const same = v.getUint32(stsz.from + 4)
+    // Each packet has its size in the list, or they all have one and fit in the file.
+    if (count > PACKETS || count > (same ? file.total / same : (stsz.to - stsz.from - 12) / 4)) throw new Error('unreadable')
     const sizeOf = (/** @type {number} */ i) => same || v.getUint32(stsz.from + 12 + i * 4)
     /** Where each packet is, and one more: where the last one ends. */
     const places = new Float64Array(count)
     const runs = v.getUint32(stsc.from + 4)
     const chunkCount = v.getUint32(chunks.from + 4)
+    if (runs > (stsc.to - stsc.from - 8) / 12 || chunkCount > (chunks.to - chunks.from - 8) / (stco ? 4 : 8) || v.getUint32(stts.from + 4) > (stts.to - stts.from - 8) / 8) throw new Error('unreadable')
     for (let chunk = 1, run = 0, i = 0; chunk <= chunkCount && i < count; chunk++) {
       if (run + 1 < runs && v.getUint32(stsc.from + 8 + (run + 1) * 12) === chunk) run++
       let at = stco ? v.getUint32(stco.from + 8 + (chunk - 1) * 4) : Number(v.getBigUint64(chunks.from + 8 + (chunk - 1) * 8))
       for (let k = v.getUint32(stsc.from + 12 + run * 12); k > 0 && i < count; k--, i++) {
         places[i] = at
+        if (sizeOf(i) > PACKET) throw new Error('unreadable')
         at += sizeOf(i)
       }
     }
     let all = 0
     for (let i = 0; i < v.getUint32(stts.from + 4); i++) all += v.getUint32(stts.from + 8 + i * 8) * v.getUint32(stts.from + 12 + i * 8)
     const long = v.getUint32(stts.from + 12) * times // samples in a packet
+    if (!runs || !long) throw new Error('unreadable')
 
     // What the encoder added before and after: iTunes writes it in a note, the others in the list of edits.
     let [before, samples] = [0, all * times]
@@ -133,7 +152,7 @@ export async function openMp4(file) {
       while (i < count) {
         // As many as lie together, at once.
         let end = i + 1
-        while (end < count && places[end] === places[end - 1] + sizeOf(end - 1) && places[end] + sizeOf(end) - places[i] <= PIECE) end++
+        while (end < count && end - i < TOGETHER && places[end] === places[end - 1] + sizeOf(end - 1) && places[end] + sizeOf(end) - places[i] <= PIECE) end++
         const from = places[i]
         const bytes = await whole(file, from, places[end - 1] + sizeOf(end - 1) - from)
         const some = []

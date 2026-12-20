@@ -3,6 +3,9 @@
 import { join, text, view, whole } from './bytes.js'
 
 const LOOK = 1 << 17 // a page takes 64 KB at most
+// A file can say any size of itself.
+const PAGE = 1 << 16 // bytes: a page is always smaller
+const PACKET = 32 << 20 // the names, with a cover among them
 const OPUS_BEFORE = 3840 // the samples Opus needs to find its feet
 
 /** @typedef {{ at: number, end: number, reaches: number, serial: number, goesOn: boolean, parts: { from: number, to: number, ends: boolean }[] }} Page `reaches`: the sample its last whole packet ends at, or -1 */
@@ -32,6 +35,7 @@ export async function openOgg(file) {
     let held = new Uint8Array(0)
     while (from < file.total) {
       const more = await file.read(from)
+      if (!more.length) return // it is shorter than it was
       const bytes = held.length ? join(held, more) : more
       const base = from - held.length
       from += more.length
@@ -40,6 +44,7 @@ export async function openOgg(file) {
       for (let page; (page = pageAt(bytes, at)); at = page.end) if (serial === undefined || page.serial === serial) some.push({ page, bytes, next: base + page.end })
       held = bytes.slice(at)
       yield some
+      if (held.length > PAGE) return // what is there is no page, nor will be
     }
   }
   /** Puts packets together from the pages. `held`: the start of one, from the page before. */
@@ -51,6 +56,7 @@ export async function openOgg(file) {
       const packet = i === 0 && page.goesOn ? join(held, part) : part
       if (ends) out.push(packet)
       held = ends ? new Uint8Array(0) : packet
+      if (held.length > PACKET) throw new Error('unreadable')
     })
     return out
   }
@@ -75,6 +81,7 @@ export async function openOgg(file) {
   const [id] = heads
   const opus = text(id, 0, 8) === 'OpusHead'
   if (!opus && text(id, 1, 7) !== 'vorbis') throw new Error('format')
+  if (heads.length < wanted || id.length < (opus ? 19 : 30)) throw new Error('unreadable')
   const rate = opus ? 48000 : view(id).getUint32(12, true)
   const channels = opus ? id[9] : id[11]
   const before = opus ? view(id).getUint16(10, true) : 0

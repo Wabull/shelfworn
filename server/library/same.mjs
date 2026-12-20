@@ -1,6 +1,6 @@
 // The same disc in two formats is one disc: somebody who keeps a FLAC and an Apple Lossless of it
 // has one on the shelf. Of each track the best copy is the one that plays. Pure: node --test checks it.
-import { keyOf } from './model.mjs'
+import { written } from './model.mjs'
 
 /** @typedef {import('./model.mjs').Track} Track */
 /** @typedef {import('./model.mjs').Disc} Disc */
@@ -26,7 +26,7 @@ const better = (a, b) => {
 function alike(a, b) {
   const [s, t] = [a.track.seconds, b.track.seconds]
   if (a.track.codec === b.track.codec || a.disc !== b.disc || (s && t && Math.abs(s - t) > 2.5)) return false
-  const named = keyOf(a.track.title) === keyOf(b.track.title)
+  const named = written(a.track.title) === written(b.track.title)
   const placed = a.number !== null && a.number === b.number
   // With no length to go by, as in a damaged file, the name and the place both have to say it.
   return s && t ? named || placed : named && placed
@@ -54,9 +54,9 @@ export function joined(discs) {
   /** @type {Map<string, T[]>} */
   const out = new Map()
   for (const one of discs) {
-    const key = `${keyOf(one.disc.artist)}|${keyOf(one.disc.title)}`
+    const key = `${written(one.disc.artist)}|${written(one.disc.title)}`
     const others = out.get(key) ?? []
-    const i = keyOf(one.disc.title) ? others.findIndex((other) => same(other, one)) : -1
+    const i = one.disc.title ? others.findIndex((other) => same(other, one)) : -1
     if (i < 0) out.set(key, [...others, one])
     else others[i] = join(others[i], one)
   }
@@ -86,7 +86,7 @@ function join(one, other) {
     const k = of[i]
     if (!better(t.track, list[k].track)) return
     list[k] = { ...t, disc: list[k].disc, number: list[k].number }
-    tracks[k] = { ...less.disc.tracks[i], title: tracks[k].title }
+    tracks[k] = { ...less.disc.tracks[i], title: tracks[k].title, number: tracks[k].number, named: tracks[k].named }
   })
   return { ...large, list, disc: { ...large.disc, year: large.disc.year ?? less.disc.year, cover: large.disc.cover ?? less.disc.cover, tracks } }
 }

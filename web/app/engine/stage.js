@@ -9,9 +9,15 @@ export { maskTexture, skinTexture }
 /** The disc that has not been made. */
 const EMPTY = 'download'
 
+/** Told when there is no stage: the app then stays on its own page and says so, and this one goes on flat. @type {{ lost: (error: unknown) => void }} */
+export const without = { lost() {} }
+
 /** @type {typeof createAppStage} */
 export async function createStage(canvas, how) {
-  const stage = await createAppStage(canvas, { ...how, light: () => phone })
+  const stage = await createAppStage(canvas, { ...how, light: () => phone }).catch((error) => {
+    without.lost(error)
+    throw error
+  })
   const { draw, resize, renderer } = stage
   let ready = false
 

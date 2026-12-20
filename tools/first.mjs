@@ -37,8 +37,44 @@ await put('a loose one.flac', flacFile({}))
 const none = join(dir, 'Empty')
 await mkdir(none)
 
+// What is found while somebody writes a folder does not take the keyboard away from them.
+{
+  /** @type {(found: { path: string, discs: number, more: boolean }[]) => void} */
+  let find = () => {}
+  const found = new Promise((resolve) => (find = resolve))
+  const fresh = await openLibrary({ data: join(dir, 'fresh data'), find: () => /** @type {Promise<any>} */ (found) })
+  const { page, close } = await openPage({ width: 900, height: 700, gpu: Boolean(values.gpu), query: values.gpu ? '' : 'light&sharp=0.4', collection: fresh, library: fresh, first: true })
+  try {
+    await page.waitForSelector('#music[open]')
+    await page.type('#path', music.slice(0, 9))
+    find([{ path: none, discs: 3, more: false }])
+    await page.waitForFunction(() => document.querySelectorAll('#folders label').length)
+    await page.keyboard.type(music.slice(9))
+    await page.keyboard.press('Enter')
+    assert.deepEqual(await page.$$eval('#folders label span', (all) => all.map((e) => e.textContent)), [none, music])
+    step('a folder can be written while others are being looked for')
+  } finally {
+    await close()
+  }
+}
+
+// The discs may be read while the signature plays.
+{
+  const fresh = await openLibrary({ data: join(dir, 'signed data'), find: async () => [] })
+  const { page, close } = await openPage({ width: 900, height: 700, gpu: Boolean(values.gpu), query: values.gpu ? '' : 'light&sharp=0.4', collection: fresh, library: fresh, first: true, signature: true })
+  try {
+    await fresh.setFolders([music])
+    while (fresh.status().phase !== 'ready') await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.ok(!(await page.$('#music[open]')), 'the signature was over too soon for this to be tried')
+    await page.waitForFunction(() => /** @type {any} */ (window).cds?.ready(), { timeout: 30000 })
+    step('discs read while the signature plays are there when it is over')
+  } finally {
+    await close()
+  }
+}
+
 const library = await openLibrary({ data: join(dir, 'data'), find: () => findFolders(async () => [none, music]) })
-const { page, close } = await openPage({ width: 1302, height: 882, gpu: Boolean(values.gpu), collection: library, library, choose: async () => join(dir, 'Elsewhere'), first: true })
+const { page, close } = await openPage({ width: 1302, height: 882, gpu: Boolean(values.gpu), query: values.gpu ? '' : 'light&sharp=0.4', collection: library, library, choose: async () => join(dir, 'Elsewhere'), first: true })
 const says = () => page.$eval('#music-says', (e) => e.textContent ?? '')
 const picture = async (/** @type {string} */ name) => void (values.shots && (await mkdir(values.shots, { recursive: true }), await page.screenshot({ path: join(values.shots, `${name}.png`) })))
 const lines = () => page.$$eval('#folders label', (all) => all.map((l) => [l.querySelector('input')?.checked, l.querySelector('small')?.textContent]))
@@ -57,7 +93,8 @@ const open = async (title) => {
     await cds.bringClose(a)
     cds.toggleLid()
   }, title)
-  await new Promise((resolve) => setTimeout(resolve, 1500))
+  await page.waitForFunction(() => /** @type {any} */ (window).cds.state.chosen?.list, { timeout: 60000 })
+  await new Promise((resolve) => setTimeout(resolve, 300))
   return page.$eval('#note', (e) => (e.classList.contains('on') ? e.textContent : ''))
 }
 try {
@@ -88,7 +125,7 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 500))
   await page.keyboard.press('?')
   await picture('7-help')
-  await page.click('#to-music button')
+  await page.evaluate(() => /** @type {HTMLElement} */ (document.querySelector('#to-music')).click()) // as the menu does
   await page.waitForSelector('#music[open] #again:not([disabled])')
   await page.click('#choose')
   await page.waitForFunction(() => document.querySelectorAll('#folders label').length === 2)
@@ -99,11 +136,15 @@ try {
   await page.keyboard.press('Enter')
   assert.equal((await lines()).length, 3)
   await picture('8-folders')
+  const asked = performance.now()
   await page.click('#done')
-  await page.waitForFunction(() => document.getElementById('fresh') && /** @type {any} */ (window).cds?.ready() && !document.querySelector('#music[open]'))
+  // These files are so small that Windows is asked about each, and on a busy PC its answer can take a minute.
+  while (!library.status().folders.some((f) => f.trouble === 'away')) await new Promise((resolve) => setTimeout(resolve, 50))
+  console.log(`    read in ${Math.round(performance.now() - asked)} ms`)
+  await page.waitForFunction(() => document.getElementById('fresh') && /** @type {any} */ (window).cds?.ready() && !document.querySelector('#music[open]'), { timeout: 60000 })
   await page.waitForFunction(() => /Elsewhere is not connected/.test(document.getElementById('note')?.textContent ?? ''))
   await page.keyboard.press('?')
-  await page.click('#to-music button')
+  await page.evaluate(() => /** @type {HTMLElement} */ (document.querySelector('#to-music')).click()) // as the menu does
   await page.waitForFunction(() => document.querySelectorAll('#folders small.wrong').length === 2)
   await picture('9-wrong')
   step('folders are added by choosing or by writing, and each says what is wrong with it')
@@ -127,16 +168,24 @@ try {
   assert.match(await open('Paper Boats'), /not connected/)
   await picture('10-away')
   step('with its disk away every disc is still there, and says why it does not sound')
+} catch (error) {
+  await mkdir('shots', { recursive: true })
+  await page.screenshot({ path: 'shots/first-broke.png' }).catch(() => {})
+  console.error('As it was:', await page.evaluate(async () => ({
+    note: document.getElementById('note')?.textContent, says: document.getElementById('music-says')?.textContent, panel: Boolean(document.querySelector('#music[open]')),
+    folders: (await (await fetch('/api/library', { method: 'POST' })).json()).folders.map((/** @type {{ trouble: string | null }} */ f) => f.trouble)
+  })).catch(String))
+  throw error
 } finally {
   await close()
 }
 
 // A disk so slow that reading takes a while: what is ready can be seen, and the rest joins it.
-for (let i = 1; i <= 80; i++) await put(`../Slow/Somebody ${i}/Record ${i}/1.flac`, flacFile({ title: 'One' }))
+for (let i = 1; i <= 160; i++) await put(`../Slow/Somebody ${i}/Record ${i}/1.flac`, flacFile({ title: 'One' }))
 const slow = await openLibrary({ data: join(dir, 'slow data'), find: async () => [], read: async (path) => (await new Promise((resolve) => setTimeout(resolve, 900)), readTags(path)) })
 await slow.setFolders([join(dir, 'Slow')])
 while (!slow.albums.length) await new Promise((resolve) => setTimeout(resolve, 50))
-const late = await openPage({ width: 900, height: 700, gpu: Boolean(values.gpu), collection: slow, library: slow, first: true })
+const late = await openPage({ width: 900, height: 700, gpu: Boolean(values.gpu), query: values.gpu ? '' : 'light&sharp=0.4', collection: slow, library: slow, first: true })
 try {
   await late.page.evaluate(() => /** @type {any} */ (window).cds?.freeze(false))
   await late.page.waitForFunction(() => /** @type {any} */ (window).cds?.shown(), { timeout: 30000 })

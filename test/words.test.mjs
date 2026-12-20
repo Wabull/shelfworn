@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { VIEWS } from '../src/views/index.js'
+import { GROUPS } from '../src/keys.js'
 import { KEYS, languageFor, LANGUAGES, WORDS } from '../src/words.js'
 
 test('no language lacks a text', () => {
@@ -18,6 +19,11 @@ test('everything the page names has its text, and the page brings none of its ow
   // The name of the thing is the same in every language.
   const body = html.slice(html.indexOf('<body>')).replace('<h1>Shelfworn</h1>', '').replace(/<script.*?<\/script>/gs, '').replace(/<[^>]*>/g, '')
   assert.doesNotMatch(body, /\p{L}/u)
+})
+
+test('each key is in one group of the keys screen', () => {
+  assert.deepEqual(GROUPS.flatMap((g) => g.of).sort(), KEYS.map(([, what]) => what).sort())
+  for (const { name } of GROUPS) assert.ok(!name || name in WORDS.es)
 })
 
 test('the browser’s language decides, and English is for everyone else', () => {

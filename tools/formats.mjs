@@ -83,7 +83,7 @@ if (!values.only || values.only.includes('cue')) {
 const library = await openLibrary({ data: join(dir, 'data') })
 await library.setFolders([join(dir, 'music')])
 while (library.status().phase !== 'ready') await new Promise((resolve) => setTimeout(resolve, 20))
-const { page, close } = await openPage({ width: 500, height: 400, gpu: false, collection: library })
+const { page, close } = await openPage({ width: 500, height: 400, gpu: false, collection: library, open: true })
 let failed = 0
 try {
   await page.evaluate(() => {

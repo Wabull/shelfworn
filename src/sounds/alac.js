@@ -1,10 +1,11 @@
 // Apple Lossless, which no browser but Safari's reads: each packet is worked out here, sample by
-// sample, to exactly what went in. Written after Apple's own description of it (Apache 2.0). Pure:
-// node --test checks it against ffmpeg.
+// sample, to exactly what went in. Written after what Apple published of it (Apache 2.0, see
+// licenses/alac.txt). Pure: node --test checks it against ffmpeg.
 
 /** @typedef {{ perPacket: number, depth: number, pb: number, mb: number, kb: number, channels: number, rate: number }} Cookie */
 /** What the file says of its packets. @param {Uint8Array} b the inside of its `alac` box @returns {Cookie} */
 export function alacConfig(b) {
+  if (b.length < 28) throw new Error('unreadable')
   const v = new DataView(b.buffer, b.byteOffset + 4, 24)
   return { perPacket: v.getUint32(0), depth: v.getUint8(5), pb: v.getUint8(6), mb: v.getUint8(7), kb: v.getUint8(8), channels: v.getUint8(9), rate: v.getUint32(20) }
 }
@@ -114,7 +115,8 @@ function guess(a, n, learned, bits, shift) {
 
 /** A reader of packets: each gives a piece of sound, a channel after another. @param {Cookie} cookie @returns {(packet: Uint8Array) => Float32Array<ArrayBuffer>[]} */
 export function alacDecoder(cookie) {
-  const { perPacket, depth, channels } = cookie
+  const { perPacket, depth, channels, kb } = cookie
+  if (!kb || kb > 31) throw new Error('unreadable')
   if (!channels || channels > 8 || ![16, 20, 24, 32].includes(depth) || perPacket > 1 << 16) throw new Error('format')
   const scale = 2 ** -(depth - 1)
   const buffers = [new Int32Array(perPacket), new Int32Array(perPacket)]
@@ -150,6 +152,7 @@ export function alacDecoder(cookie) {
       if (plain) for (let i = 0; i < n; i++) for (let c = 0; c < here; c++) buffers[c][i] = from.signed(depth)
       else {
         const bits = depth - low + here - 1
+        if (low >= depth || bits > 32) throw new Error('unreadable')
         mixBits = from.bits(8)
         mix = from.signed(8)
         const ways = Array.from({ length: here }, () => {
