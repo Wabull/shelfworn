@@ -8,21 +8,23 @@
 
 ## 1. Take one out
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/1-take-en-dark.svg"><img src="docs/readme/1-take-en-light.svg" width="100%" alt="A row of cases. One rises, turns and comes to the front."></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/1-take-en-dark.svg"><img src="docs/readme/1-take-en-light.svg" width="100%" alt="Cases go by in a pile. One is chosen: it comes close, alone, and is turned to see its spine."></picture>
 
-Each album is a case, with its cover and its spine. Go along the row, click on one and turn it in your hand.
+Each album is a case: the cover is printed on the disc, and the spine says the artist and the title. Go along them, click on one and drag to turn it in your hand.
 
 ## 2. Open it and play it
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/2-open-en-dark.svg"><img src="docs/readme/2-open-en-light.svg" width="100%" alt="The case opens like a book: its six tracks on the left, the disc on the right. The disc begins to turn and a pink ring grows round it."></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/2-open-en-dark.svg"><img src="docs/readme/2-open-en-light.svg" width="100%" alt="The case opens like a book: its six tracks on the left, the disc on the right. A click on the second track lights it and the disc turns. The pointer takes the bead on the ring round the disc and moves the song along."></picture>
 
-Click on the lid to open it. Choose a track, or click on the disc. The ring round the disc is the track: drag it to move to another moment.
+Click on the case to open it, and on the lid to close it. Choose a track, or click on the disc. While it plays, move the mouse and a ring shows round the disc: drag its bead to go to another moment of the track.
 
 ## 3. Read along
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/3-lyrics-en-dark.svg"><img src="docs/readme/3-lyrics-en-light.svg" width="100%" alt="The words of the song on a page beside the turning disc. Each line lights up when it is sung."></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/3-lyrics-en-dark.svg"><img src="docs/readme/3-lyrics-en-light.svg" width="100%" alt="A closed case with the words of the song floating at its left, with nothing behind them. The line that is sung is lit. The case and the words turn together, as one thing."></picture>
 
-Press `L` and the lyrics come beside the disc. They come only from your own files: written inside the song, or in an `.lrc` file of the same name beside it.
+Press `L` while a disc plays, and the words appear beside its closed case, with the line that is sung lit. Drag, and the case and the words turn as one. `L` hides them again. With the lid open, they wait until you close it.
+
+The lyrics come only from your own files: written inside the song, or in an `.lrc` file of the same name beside it.
 
 ## Six ways to look at your shelf
 
@@ -84,8 +86,8 @@ The buttons come when you move the mouse, click on the background or press a key
 | Browse the discs | drag, or the wheel | `←` `→` |
 | Take one out, then open it | click | `Enter` |
 | Turn the case | drag | `Shift` and the arrows |
-| Play or pause | click on the disc | `Space` |
-| Lyrics | menu | `L` |
+| Play or pause | click on the disc, with the lid open | `Space` |
+| Show or hide the lyrics, beside the closed case | menu | `L` |
 | Back | button | `Esc` |
 | See all the keys | menu | `?` |
 
@@ -100,7 +102,7 @@ The buttons come when you move the mouse, click on the background or press a key
 | --- | --- | --- |
 | Choose a track | click on its name, inside the lid | `Tab` and `Enter`, with the lid open |
 | Next or previous track | menu | `.` and `,` or the media keys |
-| Move inside the track | drag the ring round the disc, or the menu’s bar | `←` `→`, with the lid open: 5 s at a time |
+| Move inside the track | drag the bead on the ring round the disc, or the menu’s bar | `←` `→`, with the lid open: 5 s at a time |
 | Volume | menu, or the wheel with the lid open | `↑` `↓` |
 | Mute | menu | `M` |
 | Move through lyrics without times | wheel | `PgUp` `PgDn` |
@@ -133,7 +135,7 @@ The buttons come when you move the mouse, click on the background or press a key
 - **A disk is not connected.** Its discs stay on the shelf and say why they do not play.
 - **The music is only in the cloud.** Those files are never opened, because that would download them.
 - **The laptop has no graphics card of its own.** It gets a simpler plastic, so that it moves well.
-- **Anything else:** choose *Report a problem* in the menu. Your browser opens a page on GitHub with the version, your Windows, your graphics card and how many discs you have already written, for you to read and change. Nothing is sent until you send it.
+- **Anything else:** choose *Report a problem* in the menu. Your browser opens a page on GitHub with the version, your Windows, your graphics card and how many discs you have already written, for you to read and change. If a track failed, it also says its format and the reason. Nothing is sent until you send it.
 
 ## Where it is going
 
@@ -151,6 +153,6 @@ Today it is only music, only as CDs and only on Windows. If you like where it is
 
 ## Put it back when you finish
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/6-back-dark.svg"><img src="docs/readme/6-back-light.svg" width="100%" alt="The case goes back to its place in the row, and the row dances."></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/6-back-en-dark.svg"><img src="docs/readme/6-back-en-light.svg" width="100%" alt="A shelf of spines. The case that plays stands a little out of the row, and goes back to its place when the music stops."></picture>
 
 <p align="center"><b>Or leave it out. It is your shelf.</b></p>

@@ -8,21 +8,23 @@
 
 ## 1. Sacá uno
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/1-take-es-dark.svg"><img src="docs/readme/1-take-es-light.svg" width="100%" alt="Una fila de cajas. Una sube, gira y viene al frente."></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/1-take-es-dark.svg"><img src="docs/readme/1-take-es-light.svg" width="100%" alt="Las cajas pasan en una pila. Una es elegida: viene cerca, sola, y se gira para ver su lomo."></picture>
 
-Cada álbum es una caja, con su tapa y su lomo. Recorré la fila, hacé clic en una y girala en la mano.
+Cada álbum es una caja: el arte está impreso en el disco, y el lomo dice el artista y el título. Recorrelas, hacé clic en una y arrastrá para girarla en la mano.
 
 ## 2. Abrilo y ponelo
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/2-open-es-dark.svg"><img src="docs/readme/2-open-es-light.svg" width="100%" alt="La caja se abre como un libro: sus seis temas a la izquierda, el disco a la derecha. El disco empieza a girar y un anillo rosa crece alrededor."></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/2-open-es-dark.svg"><img src="docs/readme/2-open-es-light.svg" width="100%" alt="La caja se abre como un libro: sus seis temas a la izquierda, el disco a la derecha. Un clic en el segundo tema lo enciende y el disco gira. El puntero toma la cuenta del anillo que rodea al disco y adelanta la canción."></picture>
 
-Hacé clic en la tapa para abrirla. Elegí un tema, o hacé clic en el disco. El anillo alrededor del disco es el tema: arrastralo para ir a otro momento.
+Hacé clic en la caja para abrirla, y en la tapa para cerrarla. Elegí un tema, o hacé clic en el disco. Mientras suena, mové el mouse y aparece un anillo alrededor del disco: arrastrá su cuenta para ir a otro momento del tema.
 
 ## 3. Seguí la letra
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/3-lyrics-es-dark.svg"><img src="docs/readme/3-lyrics-es-light.svg" width="100%" alt="La letra de la canción en una hoja junto al disco que gira. Cada verso se enciende cuando se canta."></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/3-lyrics-es-dark.svg"><img src="docs/readme/3-lyrics-es-light.svg" width="100%" alt="Una caja cerrada, con la letra de la canción flotando a su izquierda, sin nada detrás. El verso que se canta está encendido. La caja y la letra giran juntas, como una sola cosa."></picture>
 
-Presioná `L` y la letra aparece junto al disco. Sale solo de tus propios archivos: escrita dentro de la canción, o en un archivo `.lrc` con el mismo nombre al lado.
+Presioná `L` mientras suena un disco, y la letra aparece junto a su caja cerrada, con el verso que se canta encendido. Arrastrá, y la caja y la letra giran como una sola cosa. Otra vez `L` la oculta. Con la tapa abierta, espera hasta que la cierres.
+
+La letra sale solo de tus propios archivos: escrita dentro de la canción, o en un archivo `.lrc` con el mismo nombre al lado.
 
 ## Seis maneras de ver tu estante
 
@@ -84,8 +86,8 @@ Los botones aparecen cuando movés el mouse, hacés clic en el fondo o presioná
 | Recorrer los discos | arrastrar, o la rueda | `←` `→` |
 | Sacar uno, y después abrirlo | clic | `Enter` |
 | Girar la caja | arrastrar | `Shift` y las flechas |
-| Reproducir o pausar | clic en el disco | `Espacio` |
-| Letra | menú | `L` |
+| Reproducir o pausar | clic en el disco, con la tapa abierta | `Espacio` |
+| Mostrar u ocultar la letra, junto a la caja cerrada | menú | `L` |
 | Volver | botón | `Esc` |
 | Ver todas las teclas | menú | `?` |
 
@@ -100,7 +102,7 @@ Los botones aparecen cuando movés el mouse, hacés clic en el fondo o presioná
 | --- | --- | --- |
 | Elegir un tema | clic en su nombre, dentro de la tapa | `Tab` y `Enter`, con la tapa abierta |
 | Tema siguiente o anterior | menú | `.` y `,` o las teclas multimedia |
-| Moverse dentro del tema | arrastrar el anillo del disco, o la barra del menú | `←` `→`, con la tapa abierta: de a 5 s |
+| Moverse dentro del tema | arrastrar la cuenta del anillo del disco, o la barra del menú | `←` `→`, con la tapa abierta: de a 5 s |
 | Volumen | menú, o la rueda con la tapa abierta | `↑` `↓` |
 | Silenciar | menú | `M` |
 | Recorrer una letra sin tiempos | rueda | `RePág` `AvPág` |
@@ -133,7 +135,7 @@ Los botones aparecen cuando movés el mouse, hacés clic en el fondo o presioná
 - **Un disco externo o de red no está conectado.** Sus CD siguen en el estante y dicen por qué no suenan.
 - **La música está solo en la nube.** Esos archivos nunca se abren, porque eso los descargaría.
 - **La notebook no tiene placa de video propia.** Recibe un plástico más simple, para que se mueva bien.
-- **Cualquier otra cosa:** elegí *Informar un problema* en el menú. Tu navegador abre una página de GitHub con la versión, tu Windows, tu placa de video y cuántos discos tenés ya escritos, para que los leas y los cambies. No se manda nada hasta que lo mandes vos.
+- **Cualquier otra cosa:** elegí *Informar un problema* en el menú. Tu navegador abre una página de GitHub con la versión, tu Windows, tu placa de video y cuántos discos tenés ya escritos, para que los leas y los cambies. Si un tema falló, también dice su formato y el motivo. No se manda nada hasta que lo mandes vos.
 
 ## Hacia dónde va
 
@@ -153,6 +155,6 @@ En inglés:
 
 ## Guardalo cuando termines
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/6-back-dark.svg"><img src="docs/readme/6-back-light.svg" width="100%" alt="La caja vuelve a su lugar en la fila, y la fila baila."></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/6-back-es-dark.svg"><img src="docs/readme/6-back-es-light.svg" width="100%" alt="Un estante de lomos. La caja que suena sobresale un poco de la fila, y vuelve a su lugar cuando la música para."></picture>
 
 <p align="center"><b>O dejalo afuera. Es tu estante.</b></p>

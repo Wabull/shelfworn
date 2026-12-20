@@ -5,7 +5,8 @@ holds words. Everything in them is invented: the discs, their names and the vers
 because a picture inside a README cannot bring its own font. Each begins at the moment that explains it best, which is
 also the still for who asked for less motion.
 
-A case is a box of 142 x 124 x 12.5 mm. The views take their numbers from src/views/, seen by the same lens.
+A case is a box of 142 x 124 x 12.5 mm. The views take their numbers from src/views/, seen by the same lens,
+and the words beside the case from src/verses.js: what the program does, the drawings do.
 """
 import io
 import math
@@ -108,7 +109,8 @@ KINDS = {  # the property, how its numbers are written, and how many pixels one 
 
 
 class Picture:
-    def __init__(self, w, h, seconds, still, title, theme):
+    def __init__(self, w, h, seconds, still, title, theme, screen=False):
+        self.screen = screen  # what the program shows is seen on its own black, on any page
         self.w, self.h, self.T, self.still, self.title, self.c = w, h, seconds, still, title, THEMES[theme]
         self.css, self.defs, self.body, self.seen = [], [], [], {}
         self.near = .4  # how many pixels what is written may be from what was asked
@@ -156,6 +158,9 @@ class Picture:
 
     def save(self, name):
         style = f'@media (prefers-reduced-motion:no-preference){{{"".join(self.css)}}}'
+        if self.screen:
+            self.defs.append(f'<clipPath id="screen"><rect width="{self.w}" height="{self.h}" rx="14"/></clipPath>')
+            self.body = [f'<g clip-path="url(#screen)"><path d="M0 0h{self.w}v{self.h}H0z" fill="#08070A"/>', *self.body, '</g>']
         s = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {self.w} {self.h}" width="{self.w}" height="{self.h}" role="img" aria-labelledby="t">'
              f'<title id="t">{self.title}</title><style>{style}</style><defs>{"".join(self.defs)}</defs>{"".join(self.body)}</svg>\n')
         (OUT / f'{name}.svg').write_text(s, encoding='utf8', newline='\n')
@@ -210,16 +215,16 @@ SALT = ('<path d="M0 0h113v113H0z" fill="#EDE4DA"/><circle cx="80" cy="30" r="13
         '<path d="M0 60L113 55M0 66L113 61M0 74L113 68M0 84L113 78M0 96L113 90" stroke="#B9A692" stroke-width="1.6"/><path d="M56 57L15 113H70z" fill="#8F7C6B"/>')
 SHELF = '<path d="M0 0h113v113H0z" fill="#E0568F"/>' + bars(6, 12, ['#C43E77'], 6) + '<rect x="14" y="20" width="84" height="8" rx="1" fill="#F5EBDD" transform="rotate(-7 56 24)"/>'
 BUS = '<path d="M0 0h113v113H0z" fill="#120D1C"/>' + bars(2, 22, ['#FF8A3D', '#FFD08A', '#E0568F', '#5B4B8A', '#B23A48'], 2.2)
-ALBUMS = {  # cover (113 x 113), paper and ink of the spine, title in each language
-    'lighthouse': (LIGHTHOUSE, '#5B2F5E', '#FFE3A6', {'en': 'The Long Way to the Lighthouse', 'es': 'El camino largo al faro'}),
-    'bus': (BUS, '#2A2233', '#FFB36B', {'en': 'Last Bus, Front Seat', 'es': 'Último bus, primer asiento'}),
-    'rain': (rain(), '#B9C4B6', '#263A40', {'en': 'Rain on the Skylight', 'es': 'Lluvia en la claraboya'}),
-    'rink': (rink(), '#E9A23B', '#3A1C71', {'en': 'Roller Rink Geometry', 'es': 'Geometría de la pista'}),
-    'salt': (SALT, '#D9CBBB', '#A8391B', {'en': 'Postcards from the Salt Flat', 'es': 'Postales del salar'}),
-    'garden': (garden(), '#1B5A45', '#E8E6A1', {'en': 'The Garden Hums Back', 'es': 'El jardín tararea'}),
-    'window': (windows(), '#1C2F4F', '#FFC65C', {'en': 'One Window Still Lit', 'es': 'Una ventana encendida'}),
-    'jumps': (jumps(), '#D9AA22', '#1D1B1A', {'en': 'Nine Small Jumps', 'es': 'Nueve saltitos'}),
-    'shelf': (SHELF, '#B8396F', '#F5EBDD', {'en': 'Somebody Took One Out', 'es': 'Alguien sacó uno'}),
+ALBUMS = {  # cover (113 x 113), paper and ink of the spine, who and what in each language
+    'lighthouse': (LIGHTHOUSE, '#5B2F5E', '#FFE3A6', {'en': ('Marta and the Tides', 'The Long Way to the Lighthouse'), 'es': ('Marta y las mareas', 'El camino largo al faro')}),
+    'bus': (BUS, '#2A2233', '#FFB36B', {'en': ('Night Shift Choir', 'Last Bus, Front Seat'), 'es': ('Coro del turno noche', 'Último bus, primer asiento')}),
+    'rain': (rain(), '#B9C4B6', '#263A40', {'en': ('Nobody in Particular', 'Rain on the Skylight'), 'es': ('Nadie en particular', 'Lluvia en la claraboya')}),
+    'rink': (rink(), '#E9A23B', '#3A1C71', {'en': ('The Left Skates', 'Roller Rink Geometry'), 'es': ('Los patines zurdos', 'Geometría de la pista')}),
+    'salt': (SALT, '#D9CBBB', '#A8391B', {'en': ('Ada Quill', 'Postcards from the Salt Flat'), 'es': ('Ada Pluma', 'Postales del salar')}),
+    'garden': (garden(), '#1B5A45', '#E8E6A1', {'en': ('Moss & Daughters', 'The Garden Hums Back'), 'es': ('Musgo e hijas', 'El jardín tararea')}),
+    'window': (windows(), '#1C2F4F', '#FFC65C', {'en': ('Third Floor', 'One Window Still Lit'), 'es': ('Tercer piso', 'Una ventana encendida')}),
+    'jumps': (jumps(), '#D9AA22', '#1D1B1A', {'en': ('Small Hours Club', 'Nine Small Jumps'), 'es': ('Club de la madrugada', 'Nueve saltitos')}),
+    'shelf': (SHELF, '#B8396F', '#F5EBDD', {'en': ('The Borrowers’ Band', 'Somebody Took One Out'), 'es': ('La banda prestada', 'Alguien sacó uno')}),
 }
 ROW = ['rain', 'jumps', 'bus', 'salt', 'lighthouse', 'garden', 'rink', 'window', 'shelf']
 SHEEN = ('<clipPath id="cd"><circle r="56.5"/></clipPath><linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1"><stop offset=".12" stop-color="#fff" stop-opacity="0"/>'
@@ -241,8 +246,10 @@ def spine(a, lang, w):
     paper, ink, titles = ALBUMS[a][1:]
     title = ''
     if lang:
-        size = min(8, 104 / width(titles[lang], 1, 700))
-        title = f'<g transform="translate({w / 2 - size * .35:.1f} 9) rotate(90)">{text(titles[lang], 0, 0, size, 700, ink)}</g>'
+        artist, name = titles[lang]
+        size = min(8, 108 / (width(artist, 1, 700) + width(name, 1) + .6))
+        title = (f'<g transform="translate({w / 2 - size * .35:.1f} 8) rotate(90)">{text(artist, 0, 0, size, 700, ink)}'
+                 f'{text(name, (width(artist, 1, 700) + .6) * size, 0, size, 600, ink)}</g>')
     return f'<path d="M0 0h{w}v{H}H0z" fill="{paper}"/>{title}'
 
 
@@ -282,30 +289,36 @@ FACES = {'left': ((-1, 1, -1), (0, 0, 1), (0, -1, 0)), 'right': ((1, 1, 1), (0, 
          'bottom': ((-1, -1, 1), (1, 0, 0), (0, 0, -1)), 'front': ((-1, 1, 1), (1, 0, 0), (0, -1, 0))}
 
 
-def face(name, pose):
-    """pose: x and y on the picture, pixels per millimetre, and the turn. None when the face looks away."""
+def face(name, pose, flat=False):
+    """pose: x and y on the picture, pixels per millimetre, and the turn. When the face looks away: None, or folded where it is."""
     x, y, k, r = pose
     corner, across, down = FACES[name]
 
     def see(v):
         return k * sum(r[0][i] * v[i] for i in range(3)), -k * sum(r[1][i] * v[i] for i in range(3))
     o, a, b = see([c * h / 2 for c, h in zip(corner, (W, H, D))]), see(across), see(down)
-    return (*a, *b, x + o[0], y + o[1]) if a[0] * b[1] - a[1] * b[0] > 1e-4 else None
+    if a[0] * b[1] - a[1] * b[0] < .012 * k * k:
+        if not flat:
+            return None
+        a, b = ((0, 0), b) if math.hypot(*a) < math.hypot(*b) else (a, (0, 0))
+    if name in ('left', 'right'):  # browsers move between matrices by their first axis: let it be the long one, or thin sides fly off
+        a, b = b, (-a[0], -a[1])
+    return *a, *b, x + o[0], y + o[1]
 
 
-def box(p, a, pose, lang=None, opacity=None):
+def box(p, a, pose, lang=None, opacity=None, spin=None):
     """A closed case that follows pose(seconds). Its faces hide one another as those of any box do."""
     looks = {
         'left': lambda: p.define(f's-{a}', lambda: spine(a, lang, D) + f'<path d="M0 0h{D}v{H}H0z" fill="none" stroke="#fff" stroke-opacity=".35"/>'),
         'right': lambda: p.define('edge', lambda: f'<path d="M0 0h{D}v{H}H0z" fill="#4A4652"/><path d="M{D / 2} 0v{H}" stroke="#fff" stroke-opacity=".3"/>'),
         'top': lambda: p.define('lid', lambda: f'<path d="M0 0h{W}v{D}H0z" fill="#85808E"/><path d="M0 {D / 2}h{W}" stroke="#fff" stroke-opacity=".4"/>'),
         'bottom': lambda: p.define('foot', lambda: f'<path d="M0 0h{W}v{D}H0z" fill="#A9A4B2"/><path d="M0 {D / 2}h{W}" stroke="#fff" stroke-opacity=".5"/>'),
-        'front': lambda: front(p, a, lang),
+        'front': lambda: f'{tray(p)}<g transform="translate(1.5 0)">{spine(a, lang, 11.5)}</g>{disc(p, a, spin)}{plastic(p)}' if spin else front(p, a, lang),
     }
     out = ''
     for name in FACES:
         if any(face(name, pose(i / 12)) for i in range(round(p.T * 12))):
-            out += f'<g{p.move("matrix", lambda t, name=name: face(name, pose(t)) or (0, 0, 0, 0, *pose(t)[:2]))}>{looks[name]()}</g>'
+            out += f'<g{p.move("matrix", lambda t, name=name: face(name, pose(t), True))}>{f'<g transform="rotate(-90)">{looks[name]()}</g>' if name in ("left", "right") else looks[name]()}</g>'
     return f'<g{p.move("opacity", lambda t: (opacity(t),)) if opacity else ""}>{out}</g>'
 
 
@@ -344,112 +357,7 @@ def hero(theme):
     p.save(f'0-shelfworn-{theme}')
 
 
-# ---------------------------------------------------------------- 1. take one out
-def cascade(o):
-    return 366 + 74 * o, 272 - 8 * o, 1.12, turn(14, 50, 0)
-
-
-def take(theme, lang):
-    p = Picture(760, 384, 10, 4.6, {'en': 'A row of cases. One rises, turns and comes to the front.', 'es': 'Una fila de cajas. Una sube, gira y viene al frente.'}[lang], theme)
-
-    def out(t):
-        return ease(t, 1.1, 2) - ease(t, 8.1, 9)
-
-    def near(t):
-        return ease(t, 1.8, 3.1) - ease(t, 7, 8.3)
-
-    def chosen(t):
-        x, y, k, _ = cascade(0)
-        n, nod = near(t), 14 * math.sin(clamp((t - 3.1) / 3.9) * TAU)
-        return mix(x, 380, n), mix(y - 118 * out(t), 186, n), mix(k, 2.35, n), turn(mix(14, 5, n), mix(50, 16, n) + nod * n, 0)
-    for i, a in enumerate(ROW):
-        o = i - 4
-        if o == 0:
-            p.add(box(p, a, chosen, lang, lambda t: 1 if out(t) < .97 else 0))
-        else:  # the others make room for it
-            p.add(box(p, a, lambda t, o=o: (cascade(o)[0] + math.copysign(9, o) * out(t), *cascade(o)[1:]), lang, lambda t: 1 - .72 * near(t)))
-    p.add(box(p, ROW[4], chosen, lang, lambda t: 1 if out(t) >= .97 else 0))
-    p.save(f'1-take-{lang}-{theme}')
-
-
-# ---------------------------------------------------------------- 2 and 3. the open case
-TRACKS = {'en': ['Harbour Rain', 'A Name on the Bow', 'Every Lamp on the Hill', 'Low Tide, Loud Radio', 'The Long Way Round', 'The Keeper’s Light'],
-          'es': ['Lluvia en el puerto', 'Un nombre en la proa', 'Cada lámpara de la loma', 'Marea baja, radio alta', 'El camino largo', 'La luz del farero']}
-VERSES = {'en': ['Paint a name on the bow,', 'leave the harbour to rain.', 'Every lamp on the hill', 'counts us home again.', 'Take the long way round', 'to the lighthouse, slow.'],
-          'es': ['Pintale un nombre a la proa,', 'dejale el puerto a la lluvia.', 'Cada lámpara de la loma', 'nos cuenta a la vuelta.', 'Vamos por el camino largo', 'hasta el faro, despacio.']}
-BIG = 2.6
-
-
-def tracklist(p, lang, now):
-    """now: for each track that plays at some moment, a function of the seconds."""
-    out = f'<rect width="{W}" height="{H}" rx="2.5" fill="#17141B"/>'
-    for i, s in enumerate(TRACKS[lang]):
-        y = 25 + i * 17
-        out += text(str(i + 1), 15, y, 9.6, 600, '#8A828A', 'middle') + text(s, 24, y, 9.6, 600, CREAM)
-        if i in now:
-            out += (f'<g{p.move("opacity", lambda t, i=i: (now[i](t),))}><path d="M10 {y - 11}h{W - 18}v15H10z" fill="#17141B"/>'
-                    f'<path d="M12.6 {y - 7.2}v7.4l5.6-3.7z" fill="#FF7DB2"/>{text(s, 24, y, 9.6, 600, "#FF7DB2")}</g>')
-    return out + RIM
-
-
-def base(p, a, lang, spin, ring):
-    return (f'{tray(p)}<g transform="translate(1.5 0)">{spine(a, lang, 11.5)}</g>{disc(p, a, p.move("spin", lambda t: (spin(t),), 12))}'
-            f'<g transform="translate({CX} {CY}) rotate(-90)"><circle r="59.4" fill="none" stroke="{PINK}" stroke-width="2.6" pathLength="100" stroke-dasharray="100 100"'
-            f'{p.move("dash", lambda t: (100 - 100 * ring(t),), 12)}/></g>{RIM}')
-
-
-def opened(theme, lang):
-    p = Picture(760, 350, 16, 7, {'en': 'The case opens like a book: its six tracks on the left, the disc on the right. The disc begins to turn and a pink ring grows round it.',
-                                  'es': 'La caja se abre como un libro: sus seis temas a la izquierda, el disco a la derecha. El disco empieza a girar y un anillo rosa crece alrededor.'}[lang], theme)
-
-    def lid(t):
-        return ease(t, .9, 2.4) - ease(t, 14.2, 15.6)
-
-    def left(t):
-        return mix(380 - W * BIG / 2, 380, lid(t))
-
-    def ring(t):
-        if t < 8.4:
-            return clamp((t - 3.2) / 5.2)
-        return clamp((t - 8.4) / 8) if t < 13.8 else .675 * (1 - ease(t, 13.8, 14.2))
-
-    def shut(t):  # the lid's outside, from the hinge to the free edge
-        c, s = max(.002, math.cos(math.pi * lid(t))), math.sin(math.pi * lid(t))
-        return c * BIG, s * .16 * BIG, 0, BIG, left(t), 12
-
-    def wide(t):  # its inside, from the free edge to the hinge
-        c, s = max(.002, -math.cos(math.pi * lid(t))), math.sin(math.pi * lid(t))
-        return c * BIG, -s * .16 * BIG, 0, BIG, left(t) - c * W * BIG, 12 + s * .16 * BIG * W
-    now = {1: lambda t: clamp((t - 3) * 5) if t < 8.4 else 0, 2: lambda t: 1 - clamp((t - 13.8) * 4) if t >= 8.4 else 0}
-    p.add(f'<g{p.move("matrix", lambda t: (BIG, 0, 0, BIG, left(t), 12))}>{base(p, "lighthouse", lang, lambda t: 1800 * ease(t, 3, 14), ring)}</g>')
-    p.add(f'<g{p.move("opacity", lambda t: (1 if lid(t) < .5 else 0,))}><g{p.move("matrix", shut)}><rect width="{W}" height="{H}" rx="2.5" fill="#fff" fill-opacity=".05"/>{plastic(p)}</g></g>')
-    p.add(f'<g{p.move("opacity", lambda t: (1 if lid(t) >= .5 else 0,))}><g{p.move("matrix", wide)}>{tracklist(p, lang, now)}</g></g>')
-    p.save(f'2-open-{lang}-{theme}')
-
-
-def lyrics(theme, lang):
-    p = Picture(760, 350, 15, 6.4, {'en': 'The words of the song on a page beside the turning disc. Each line lights up when it is sung.',
-                                    'es': 'La letra de la canción en una hoja junto al disco que gira. Cada verso se enciende cuando se canta.'}[lang], theme)
-
-    def page(t):
-        return ease(t, .5, 1.6) - ease(t, 13.8, 14.8)
-
-    def ring(t):
-        return .18 + .5 * t / 14.6 if t < 14.6 else mix(.68, .18, (t - 14.6) / .4)
-    p.add(f'<g transform="matrix({BIG} 0 0 {BIG} 380 12)">{base(p, "lighthouse", lang, lambda t: 96 * t, ring)}</g>')
-    p.add(f'<g transform="translate({380 - W * BIG:.1f} 12) scale({BIG})">{tracklist(p, lang, {1: lambda t: 1})}</g>')
-    size = min(31, 385 / max(width(s, 1) for s in VERSES[lang]))
-    p.add(f'<g{p.move("opacity", lambda t: (page(t),))}><g{p.move("matrix", lambda t: (1, 0, 0, 1, 0, 26 * (1 - page(t))))}>'
-          '<path d="M8 2H444a4 4 0 0 1 4 4V344a4 4 0 0 1-4 4H8z" fill="#2B272E"/><path d="M8 2H34V348H8z" fill="#000" opacity=".16"/>')
-    for i, s in enumerate(VERSES[lang]):
-        y, on = 58 + i * 47 + i // 2 * 7, 1.9 + i * 1.95
-        p.add(text(s, 46, y, size, 600, '#8D858D'))
-        p.add(f'<g{p.move("opacity", lambda t, on=on: (clamp((t - on) * 4) - clamp((t - on - 1.95) * 4),))}>{text(s, 46, y, size, 600, "#FFFFFF")}</g>')
-    p.add('</g></g>')
-    p.save(f'3-lyrics-{lang}-{theme}')
-
-
-# ---------------------------------------------------------------- 4. six ways to see them
+# ---------------------------------------------------------------- the views, as in src/views/
 NAMES = {'en': ['Cascade', 'Wave', 'Shelf', 'Arc', 'Crate', 'Floor'], 'es': ['Cascada', 'Ola', 'Estante', 'Arco', 'Batea', 'Piso']}
 WAVE = ([-20.5, -11.4, -6.6, -2.5, 1.6, 3.9, 7.4, 10.4, 13.2], [20.5, 13.6, 8.7, 5.2, 1.9, -4.4, -6.9, -10.2, -13.6], [-41, -42, -42.2, -42.9, -45.3, -49, -54, -58, -62],
         [-40, -39, -38, -36, -39, -44, -42, -40, -40], [-36, -36, -36, -36, -40, -42, -40, -38, -38], [-44, -28, -11, 5, 26, 46, 62, 76, 90])
@@ -468,17 +376,22 @@ def lens(at, r, fov=42.7):
     return 380 + at[0] * k, 186 - at[1] * k, k / 10, r
 
 
+def focus(o):
+    t = max(0, 1 - abs(o))
+    return t * t * (3 - 2 * t)
+
+
 def seen(view, o):
     """Where the case o places from the one in focus is in a view, as in src/views/."""
-    r = random.Random(o * 7 + 100)
+    r = random.Random(round(o) * 7 + 100)
     a, b, c = (r.random() - .5 for _ in range(3))
     if view == 0:
-        return lens((-.97 + 3.27 * o + (4 if o == 0 else 0), -.32 + 3.84 * o, -158.5 - 4.18 * o), turn(21.5, -24.6, -1.2), 11.2)
+        return lens((-.97 + 3.27 * o + 4 * focus(o), -.32 + 3.84 * o, -158.5 - 4.18 * o), turn(21.5, -24.6, -1.2), 11.2)
     if view == 1:
         v = [along(q, -4, o) for q in WAVE]
         return lens(v[:3], turn(*v[3:], 'YXZ'))
     if view == 2:
-        return lens((4.27 * o, 0, -36.9 - .04 * o * o + (3.6 if o == 0 else 0)), turn(0, 90 - .7 * o, 0))
+        return lens((4.27 * o, 0, -36.9 - .04 * o * o + 3.6 * focus(o)), turn(0, 90 - .7 * o, 0))
     if view == 3:
         if not -3 <= o <= 2:  # out of the picture
             end = clamp(o, -3, 2)
@@ -495,13 +408,185 @@ def seen(view, o):
     return lens((x * 15.6 + a * 2, (1 - row) * 13.4 + b * 1.6, -44), turn(b * 6, a * 6, c * 24))
 
 
+# ---------------------------------------------------------------- 1. take one out
+def close(yaw, pitch=0., back=0., x=380., y=200., k=2.35):
+    """The case close up: `back`, how far it still is, as it comes."""
+    return x, y, k * (1 - .21 * back), turn(pitch + .5, yaw + 6.2 - 9 * back, 0)
+
+
+def out_quint(t, a, long):
+    return 1 - (1 - clamp((t - a) / long)) ** 4
+
+
+def take(theme, lang):
+    p = Picture(760, 400, 12, 5.6, {'en': 'Cases go by in a pile. One is chosen: it comes close, alone, and is turned to see its spine.',
+                                    'es': 'Las cajas pasan en una pila. Una es elegida: viene cerca, sola, y se gira para ver su lomo.'}[lang], theme, True)
+    cut, home = 3.2, 8.9  # the picture goes dark for a moment between one thing and the next
+
+    def scroll(t):
+        return sum(ease(t, .4 + i * .75, 1.2 + i * .75) for i in range(3)) - 3 * ease(t, 9.7, 11.5)
+
+    def row(t):
+        return 1 - clamp((t - cut) / .16) if t < home else clamp((t - home - .16) / .1)
+
+    def alone(t):
+        return clamp((t - cut - .16) / .1) * (1 - clamp((t - home) / .16))
+
+    def mine(t):
+        hand = math.sin(clamp((t - 4.5) / 4) * TAU)
+        return close(34 * hand, 9 * math.sin(clamp((t - 4.5) / 4) * math.pi), 1 - out_quint(t, cut + .16, .85))
+    p.add(f'<g{p.move("opacity", lambda t: (row(t),))}>')
+    for slot in range(8, -6, -1):
+        p.add(box(p, ROW[(slot + 1) % 9], lambda t, slot=slot: seen(0, slot - scroll(t)), lang))
+    p.add('</g>', box(p, 'lighthouse', mine, lang, alone))
+    p.save(f'1-take-{lang}-{theme}')
+
+
+# ---------------------------------------------------------------- 2. the open case
+TRACKS = {'en': ['Harbour Rain', 'A Name on the Bow', 'Every Lamp on the Hill', 'Low Tide, Loud Radio', 'The Long Way Round', 'The Keeper’s Light'],
+          'es': ['Lluvia en el puerto', 'Un nombre en la proa', 'Cada lámpara de la loma', 'Marea baja, radio alta', 'El camino largo', 'La luz del farero']}
+BIG, TOP = 2.5, 22
+FADED, VIVID, RING = '#C9C1B4', '#FF9A7B', '#DAD5C8'  # the ink of the list, the cover's liveliest colour, and the ring
+
+
+def tracklist(p, lang, sounds, on):
+    out = f'<rect width="{W}" height="{H}" rx="2.5" fill="#17141B"/>'
+    for i, s in enumerate(TRACKS[lang]):
+        y = 25 + i * 17
+
+        def line(colour, i=i, s=s, y=y):
+            return text(str(i + 1), 14, y, 7.4, 600, colour, 'middle') + text(s, 22, y, 9.6, 600, colour)
+        out += line(FADED)
+        if i == sounds:
+            out += f'<g{p.move("opacity", lambda t: (on(t),))}>{line(VIVID)}</g>'
+    return out + RIM
+
+
+def opened(theme, lang):
+    p = Picture(760, 354, 17, 8.8, {'en': 'The case opens like a book: its six tracks on the left, the disc on the right. A click on the second track lights it and the disc turns. The pointer takes the bead on the ring round the disc and moves the song along.',
+                                    'es': 'La caja se abre como un libro: sus seis temas a la izquierda, el disco a la derecha. Un clic en el segundo tema lo enciende y el disco gira. El puntero toma la cuenta del anillo que rodea al disco y adelanta la canción.'}[lang], theme, True)
+    click, grab, drop = 3.7, 6.2, 9.6
+
+    def lid(t):
+        return ease(t, .9, 2.4) - ease(t, 14.8, 16.2)
+
+    def left(t):
+        return mix(380 - W * BIG / 2, 380, lid(t))
+
+    def share(t):
+        return .012 * max(0, t - click) if t < grab else mix(.03, .58, ease(t, grab, drop)) + .012 * max(0, t - drop)
+
+    def ring(t):  # it shows while the hand moves
+        return clamp((t - click) * 3) * (1 - clamp((t - 12.4) * 2))
+
+    def bead(t):
+        a = share(t) * TAU
+        return 380 + (CX + 57.45 * math.sin(a)) * BIG, TOP + (CY - 57.45 * math.cos(a)) * BIG
+
+    def hand(t):
+        song, rest = (238, TOP + 40 * BIG), (560, 420)
+        if t < click:
+            return mix(rest, song, ease(t, 2.3, 3.5))
+        if t < grab:
+            return mix(song, bead(grab), ease(t, 4.1, 5.8))
+        return bead(t) if t < drop else mix(bead(drop), rest, ease(t, 10.2, 11.6))
+
+    def shut(t):  # the lid's outside, from the hinge to the free edge
+        c, d = max(.002, math.cos(math.pi * lid(t))), math.sin(math.pi * lid(t))
+        return c * BIG, d * .16 * BIG, 0, BIG, left(t), TOP
+
+    def wide(t):  # its inside, from the free edge to the hinge
+        c, d = max(.002, -math.cos(math.pi * lid(t))), math.sin(math.pi * lid(t))
+        return c * BIG, -d * .16 * BIG, 0, BIG, left(t) - c * W * BIG, TOP + d * .16 * BIG * W
+
+    def lit(t):
+        return clamp((t - click) * 5) * (1 - clamp((t - 14.4) * 4))
+    p.add(f'<g{p.move("matrix", lambda t: (BIG, 0, 0, BIG, left(t), TOP))}>{tray(p)}<g transform="translate(1.5 0)">{spine("lighthouse", lang, 11.5)}</g>'
+          f'{disc(p, "lighthouse", p.move("spin", lambda t: (1800 * ease(t, click, 14.6),), 12))}{RIM}'
+          f'<g{p.move("opacity", lambda t: (ring(t),))}><g transform="translate({CX} {CY})"><circle r="57.45" fill="none" stroke="{RING}" stroke-opacity=".25" stroke-width=".8"/>'
+          f'<circle r="57.45" fill="none" stroke="{RING}" stroke-width="1.1" pathLength="100" stroke-dasharray="100 100" transform="rotate(-90)"{p.move("dash", lambda t: (100 - 100 * share(t),), 12)}/>'
+          f'<g{p.move("spin", lambda t: (360 * share(t) if t < 13.2 else 0,))}><circle cy="-57.45" r="2.4" fill="#F2EEE4"/></g></g></g></g>')
+    p.add(f'<g{p.move("opacity", lambda t: (1 if lid(t) < .5 else 0,))}><g{p.move("matrix", shut)}><rect width="{W}" height="{H}" rx="2.5" fill="#fff" fill-opacity=".05"/>{plastic(p)}</g></g>')
+    p.add(f'<g{p.move("opacity", lambda t: (1 if lid(t) >= .5 else 0,))}><g{p.move("matrix", wide)}>{tracklist(p, lang, 1, lit)}</g></g>')
+    p.add(f'<g{p.move("matrix", lambda t: (1, 0, 0, 1, *hand(t)))}><path d="M0 0L0 25L6 19.5L10 29L15 27L11 17.5L19 17z" fill="#fff" stroke="#15111A" stroke-width="1.6" stroke-linejoin="round"/></g>')
+    p.save(f'2-open-{lang}-{theme}')
+
+
+# ---------------------------------------------------------------- 3. the words beside the shut case: one object, that turns as one
+VERSES = {'en': ['Paint a name on the bow,', 'leave the harbour to rain.', 'Every lamp on the hill', 'counts us home again.', '', 'Take the long way round', 'to the lighthouse, slow.', 'Someone left the light on', 'so the boats would know.'],
+          'es': ['Pintale un nombre a la proa,', 'dejale el puerto a la lluvia.', 'Cada lámpara de la loma', 'nos cuenta a la vuelta.', '', 'Vamos por el camino largo', 'hasta el faro, despacio.', 'Alguien dejó la luz prendida', 'para que vuelvan los barcos.']}
+ROOM = {'left': -276, 'top': 91, 'width': 184, 'height': 174}  # of src/verses.js, in millimetres from the middle of the case
+PIVOT, NEAR = 102.5, 1.98
+
+
+def lyrics(theme, lang):
+    p = Picture(760, 400, 18, 6.6, {'en': 'A closed case with the words of the song floating at its left, with nothing behind them. The line that is sung is lit. The case and the words turn together, as one thing.',
+                                    'es': 'Una caja cerrada, con la letra de la canción flotando a su izquierda, sin nada detrás. El verso que se canta está encendido. La caja y la letra giran juntas, como una sola cosa.'}[lang], theme, True)
+    p.near = .6
+    sung = [n for n, s in enumerate(VERSES[lang]) if s]
+    size = min(13.6, (ROOM['width'] - 2) / max(width(s, 1) for s in VERSES[lang] if s))  # larger than the program's, to be read on a telephone
+    long = [width(s, size) if s else 0 for s in VERSES[lang]]
+    tops, y = [], 0
+    for s in VERSES[lang]:
+        tops.append(y)
+        y += size * (1.5 if s else .75)
+
+    def reading(t):  # L shows them, and L hides them
+        return ease(t, .3, 1.2) - ease(t, 16.4, 17.3)
+
+    def way(t):
+        hand = math.cos((t - 1.2) / 15.2 * 2 * TAU) if 1.2 < t < 16.4 else 1
+        return turn(.5 + 5 * math.sin(clamp((t - 1.2) / 15.2) * 2 * TAU), mix(6.2, 4 + 20 * hand, reading(t)), 0)
+
+    def seat(t, u, v=0):
+        x, y, near = loose(t, u, v)  # and the two together stay in the middle of the picture
+        return x + reading(t) * (380 - (loose(t, ROOM['left'])[0] + loose(t, W / 2)[0]) / 2), y, near
+
+    def loose(t, u, v=0):
+        """A point of the plane they share, in millimetres from the middle of the case, and how large things are there."""
+        m, k = way(t), reading(t)
+        x = u + PIVOT * k
+        near = mix(2.35, NEAR, k) / (1 - (m[2][0] * x + m[2][1] * v) / 480)
+        return 380 + (m[0][0] * x + m[0][1] * v) * near, 200 - (m[1][0] * x + m[1][1] * v) * near, near
+
+    def line(t, n):
+        """The plane as it is at that line, so that the lines draw together where they are far."""
+        u, v, half = ROOM['left'], ROOM['top'] + up(t) - tops[n] - size * 1.08, long[n] / 2
+        (x0, y0, _), (x1, y1, _), (x2, y2, _), (x3, y3, _) = seat(t, u, v), seat(t, u + 2 * half, v), seat(t, u + half, v + 4), seat(t, u + half, v - 4)
+        return (x1 - x0) / half / 2, (y1 - y0) / half / 2, (x3 - x2) / 8, (y3 - y2) / 8, x0, y0
+
+    def at(n):
+        return 1.9 + n * 1.72
+
+    def up(t):
+        """What is above the room: the line that is sung goes by its middle."""
+        def stop(n):
+            return tops[sung[n]] + size * .75 - ROOM['height'] * .44
+        return stop(0) + sum((stop(n) - stop(n - 1)) * ease(t, at(n), at(n) + .6) for n in range(1, len(sung)))
+
+    def edge(t, n):
+        far = min(tops[n] - up(t), up(t) + ROOM['height'] - tops[n] - size * 1.5) / ROOM['height']
+        x = clamp((far + .02) / .22)
+        return x * x * (3 - 2 * x)
+    p.add(box(p, 'lighthouse', lambda t: (*seat(t, 0), way(t)), lang, None, p.move('spin', lambda t: (72 * t,), 12)))
+    p.add(f'<g{p.move("opacity", lambda t: (clamp(reading(t) * 5 - 4),))}>')
+    for n, s in enumerate(VERSES[lang]):
+        if s:
+            begins = at(sung.index(n))
+
+            def much(t, n=n, begins=begins):
+                return (edge(t, n) * mix(.4, 1, clamp((t - begins) * 3) - clamp((t - begins - 1.72) * 3)),)
+            p.add(f'<g{p.move("opacity", much)}><g{p.move("matrix", lambda t, n=n: line(t, n))}>{text(s, 0, 0, size, 600, CREAM)}</g></g>')
+    p.add('</g>')
+    p.save(f'3-lyrics-{lang}-{theme}')
+
+
+# ---------------------------------------------------------------- 4. six ways to see them
 def views(theme, lang):
     each = 2.8
     p = Picture(760, 430, round(each * 6, 1), each * 3 + 1, {'en': 'The same discs go from one view to another: Cascade, Wave, Shelf, Arc, Crate and Floor.',
-                                                           'es': 'Los mismos discos pasan de una vista a otra: Cascada, Ola, Estante, Arco, Batea y Piso.'}[lang], theme)
+                                                           'es': 'Los mismos discos pasan de una vista a otra: Cascada, Ola, Estante, Arco, Batea y Piso.'}[lang], theme, True)
     p.near = .9
-    p.defs.append('<clipPath id="screen"><rect width="760" height="430" rx="14"/></clipPath>')
-    p.add('<g clip-path="url(#screen)"><path d="M0 0h760v430H0z" fill="#08070A"/>')
     for o in range(5, -6, -1):  # the farthest first
         places = [seen(v, o) for v in range(6)]
 
@@ -517,7 +602,6 @@ def views(theme, lang):
             return (clamp((t - .3) * 5) * (1 - clamp((t - each) * 5)),)
         w = width(s, 27) + 30
         p.add(f'<g{p.move("opacity", shown)}>{text(str(i + 1), 380 - w / 2, 404, 27, 600, "#9D94A0")}{text(s, 380 - w / 2 + 30, 404, 27, 600, CREAM)}</g>')
-    p.add('</g>')
     p.save(f'4-views-{lang}-{theme}')
 
 
@@ -570,26 +654,25 @@ def going(theme, lang):
 
 
 # ---------------------------------------------------------------- 6. back on the shelf
-def back(theme):
-    p = Picture(760, 336, 14, 0, 'The case goes back to its place in the row, and the row dances.', theme)
-    for i, a in enumerate(ROW):
-        def pose(t, o=i - 4):
-            x, y, k, _ = cascade(o)
-            out = 0 if o else ease(t, 12.6, 13.8) if t > 7 else 1 - ease(t, .6, 2.2)
-            s, b = ease(t, 2.6, 4) - ease(t, 10.6, 12), (t - 2.6) * TAU / 3.2 - o * .75
-            return x, y - 84 - 100 * out + 34 * s * math.sin(b), k, turn(14 + 9 * s * math.cos(b), 50, 9 * s * math.cos(b))
-        p.add(box(p, a, pose))
-    p.save(f'6-back-{theme}')
+def back(theme, lang):
+    p = Picture(760, 250, 10, 2.6, {'en': 'A shelf of spines. The case that plays stands a little out of the row, and goes back to its place when the music stops.',
+                                    'es': 'Un estante de lomos. La caja que suena sobresale un poco de la fila, y vuelve a su lugar cuando la música para.'}[lang], theme, True)
+    for o in range(10, -11, -1):
+        def pose(t, o=o):
+            out = ease(t, 8, 9.6) if t > 6 else 1 - ease(t, 3.6, 5.4)
+            x, y, k, way = seen(2, o)
+            return x, y - 53 - (out * 34 if o == 0 else 0), k, way
+        p.add(box(p, ROW[(o + 4) % 9], pose, lang))
+    p.save(f'6-back-{lang}-{theme}')
 
 
 if __name__ == '__main__':
     OUT.mkdir(parents=True, exist_ok=True)
     asked = sys.argv[1:]
     for colours in THEMES:
-        for draw in (hero, back):
-            if not asked or draw.__name__ in asked:
-                draw(colours)
+        if not asked or 'hero' in asked:
+            hero(colours)
         for tongue in ('en', 'es'):
-            for draw in (take, opened, lyrics, views, going):
+            for draw in (take, opened, lyrics, views, going, back):
                 if not asked or draw.__name__ in asked:
                     draw(colours, tongue)
