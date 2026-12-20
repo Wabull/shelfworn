@@ -66,7 +66,7 @@ const COVERS = {
     const c = ['#7BC47F', '#2E7D5B', '#E8E6A1', '#F08A5D', '#BFE3C0'][Math.floor(random() * 5)]
     return `<path d="M${x.toFixed(0)} 900q${(random() * 80 - 40).toFixed(0)} ${(-h / 2).toFixed(0)} ${(random() * 60 - 30).toFixed(0)} ${(-h).toFixed(0)}" fill="none" stroke="${c}" stroke-width="${(5 + random() * 12).toFixed(0)}" stroke-dasharray="${(6 + random() * 40).toFixed(0)} ${(4 + random() * 12).toFixed(0)}"/>`
   })}`,
-  // What works, the three goals that are open, and the five things further on.
+  // What works today, the three things that come next, and the five further on.
   support: () => `${ground('#F5EBDD')}${times(9, (i) => {
     const [a, b] = [-87 + i * 40, -87 + i * 40 + 34]
     const far = i > 3

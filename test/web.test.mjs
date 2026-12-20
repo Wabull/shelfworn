@@ -7,7 +7,6 @@ import { standing } from '../web/app/frame.js'
 import { NEEDS } from '../web/app/engine/framing.js'
 import { VIEWS } from '../web/app/engine/views.js'
 import { AIM, gainOf, USUAL, volumeFor } from '../web/app/loudness.js'
-import { goalNow, priceOf, shareOf } from '../web/app/pages.js'
 import { SAYS } from '../web/app/words.js'
 import { HEADERS } from '../web/tools/serve.mjs'
 
@@ -31,27 +30,13 @@ test('every track that sounds has a free licence, the page that says so, and its
   for (const { file } of discs.flatMap((d) => d.tracks)) assert.ok(!file || licensed.has(file), `${file} comes from nowhere`)
 })
 
-test('a goal shows an amount only when both of its numbers are there', () => {
-  const goal = { id: 'looks', state: /** @type {const} */ ('open'), target: 400, raised: 100 }
-  assert.equal(shareOf(goal), 0.25)
-  assert.equal(shareOf({ ...goal, raised: 0 }), 0)
-  assert.equal(shareOf({ ...goal, raised: 900 }), 1)
-  assert.equal(shareOf({ ...goal, target: null }), null)
-  assert.equal(shareOf({ ...goal, raised: null }), null)
-  const money = new Intl.NumberFormat('en', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
-  const says = (/** @type {Partial<typeof goal> | { state: 'making' | 'done' }} */ more) => priceOf({ ...goal, ...more }, SAYS.en, money)
-  assert.equal(says({}), '$100 of $400')
-  assert.equal(priceOf({ ...goal, raised: null }, SAYS.en, money), '$400')
-  assert.equal(priceOf({ ...goal, target: null, raised: null }, SAYS.en, money), '', 'nothing beside its name')
-  assert.equal(says({ state: 'making' }), 'Being made, $100 of $400')
-  assert.equal(says({ state: 'done' }), 'Done')
-})
-
-test('the goal of now is the first that is not done, and everything named in support.json has its words', () => {
-  assert.equal(goalNow(support)?.id, 'looks')
-  const keys = [...support.goals.flatMap((/** @type {{ id: string }} */ { id }) => [`goal_${id}`, `goal_${id}_is`]), ...support.later.map((/** @type {string} */ id) => `later_${id}`)]
-  for (const key of keys) for (const says of Object.values(SAYS)) assert.ok(key in says, key)
-  for (const id of [...support.goals.map((/** @type {{ id: string }} */ g) => g.id), ...support.later]) assert.ok(isDrawn(id), `${id} has no drawing`)
+test('every goal has its words, its drawing and its line on the disc, in the same order', async () => {
+  const { today, next, further } = support.goals
+  const ids = [...today, ...next, ...further]
+  for (const id of ids) assert.ok(isDrawn(id), `${id} has no drawing`)
+  for (const key of [...ids.map((id) => `goal_${id}`), ...[...today, ...next].map((id) => `goal_${id}_is`)]) for (const says of Object.values(SAYS)) assert.ok(key in says, key)
+  const { tracks } = JSON.parse(await read('data/pages.json')).find((/** @type {{ id: string }} */ { id }) => id === 'support')
+  assert.deepEqual(tracks.map((/** @type {{ title: string }} */ t) => t.title), ids.map((id) => /** @type {Record<string, string>} */ (SAYS.en)[`goal_${id}`]))
 })
 
 test('every way of laying them out says how wide a window it needs', () => {

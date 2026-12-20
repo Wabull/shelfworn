@@ -10,5 +10,5 @@ export interface Intro {
   seek(time: number): void
   destroy(): void
 }
-export function createIntro(host: Element, options?: { version?: Version, theme?: 'dark' | 'light', sound?: boolean, volume?: number, audioContext?: AudioContext | null }): Intro
+export function createIntro(host: Element, options?: { version?: Version, theme?: 'dark' | 'light', sound?: boolean, volume?: number, audioContext?: AudioContext | null, sounds?: Record<string, { src: Float32Array, start: number, gain: number }> }): Intro
 export function loadSounds(context: AudioContext): Promise<Record<string, { data: Float32Array<ArrayBuffer>, start: number, gain: number }>>

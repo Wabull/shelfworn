@@ -16,7 +16,7 @@ The three before the last open the installed Chrome, hidden and muted, and refus
 
 ## What to edit
 
-- `data/support.json`: goals, amounts and links. `sponsors` is the GitHub Sponsors address; while it is `null` the button says "Coming soon". A goal's `target` is its price and `raised` what came in, whole amounts in `currency`: with `target` alone the price is shown, with both "100 of 400", and with neither nothing. Its `state` is `open`, `making` or `done`. `later` is what has no price and cannot be supported yet. `links` are the downloads; `windows` is the big button, "Coming soon" while it is `null`. The page reads the file each time, so it can be changed in `dist/support.json`, on the server, without building. GitHub does not say which goal a contribution is for, so `raised` is filled in by hand. A goal that is not there today also needs its words in `app/words.js` and its drawing in `app/drawings.js`.
+- `data/support.json`: the goals and the links. `goals` has what works `today`, what comes `next` and what is `further` on: when one moves, its name moves from a list to another. `sponsors` is the GitHub Sponsors address and `links` the downloads; `windows` is the big button. While one is `null` its button says "Coming soon". The page reads the file each time, so it can be changed in `dist/support.json`, on the server, without building. A new goal also needs its words in `app/words.js`, its drawing in `app/drawings.js` and its line in `data/pages.json`, the track list of its disc, which is in the same order.
 - `data/discs.json`: the samples. One with music needs its `licence` and its `page`, and a line in `CREDITS.md`; a test looks at that.
 - `app/words.js`: every text, in English and Spanish.
 

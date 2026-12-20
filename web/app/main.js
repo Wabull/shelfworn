@@ -7,7 +7,7 @@ import { languageFor } from './engine/words.js'
 import { enterBy, pileOf, rehearse } from './entrance.js'
 import { createFeedback, createSteps, playIn } from './feedback.js'
 import { frameFor, isPage, PAGES } from './frame.js'
-import { createPages, goalNow, shareOf, write } from './pages.js'
+import { createPages, write } from './pages.js'
 import { showPlain } from './plain.js'
 import { keepUnderBar } from './strip.js'
 import { SAYS } from './words.js'
@@ -90,7 +90,7 @@ const app = (async () => {
   addEventListener('pointerup', () => cds.wake()) // let go where it already was, the picture has nothing new to draw
   const steps = createSteps()
   const was = { id: null, opening: false }
-  framing.before = (cases) => {
+  framing.before = () => {
     const c = cds.state.chosen
     const now = { id: c?.album.id ?? null, opening: Boolean(c?.opening) }
     if (now.id !== was.id) {
@@ -103,9 +103,6 @@ const app = (async () => {
     queueMicrotask(pages.settle)
     if (steps(cds.state.goal, hand.down || hand.repeats) && !now.id) did('next')
     Object.assign(was, now)
-    // Round the disc of Support, how much of the goal of now there is.
-    const goal = support && cases.find((one) => one.album === 'support')
-    if (goal && support) goal.gauge = { track: shareOf(goalNow(support)) ?? 0, trackShows: 1, volume: 0, volumeShows: 0 }
   }
   const at = Math.max(0, cds.rows.placeOf('take-one-out'))
   cds.still({ view: 'pile', since: 60, goal: at, scroll: at })

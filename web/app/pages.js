@@ -4,8 +4,8 @@ import { drawing } from './drawings.js'
 import { isPage } from './frame.js'
 import { SAYS } from './words.js'
 
-/** @typedef {{ id: string, state: 'open' | 'making' | 'done', target: number | null, raised: number | null }} Goal */
-/** @typedef {{ sponsors: string | null, currency: string, goals: Goal[], later: string[], links: Record<'windows' | 'android' | 'source', string | null> }} Support */
+/** What works today, what comes next and what is further on, by name: moving one is moving its name. @typedef {Record<'today' | 'next' | 'further', string[]>} Goals */
+/** @typedef {{ sponsors: string | null, goals: Goals, links: Record<'windows' | 'android' | 'source', string | null> }} Support */
 /** @typedef {import('./words.js').Language} Language */
 
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
@@ -20,20 +20,8 @@ const make = (tag, more = {}, ...inside) => {
 const main = (to, text, soon) => (to ? make('a', { href: to, class: 'main' }, text) : make('p', { class: 'main soon' }, make('span', {}, text), ' ', make('b', {}, soon)))
 const link = (/** @type {string} */ to, /** @type {string} */ text) => make('a', { href: to, class: 'act' }, text)
 
-/** How much of a goal there is, or null while there is nothing true to show. @param {Goal | undefined} goal */
-export const shareOf = (goal) => (goal?.target && goal.raised !== null ? Math.min(1, goal.raised / goal.target) : null)
-/** The goal being paid for now: the first that is not done. @param {Support} support */
-export const goalNow = (support) => support.goals.find((g) => g.state !== 'done')
-
 /** A goal's drawing moves when it comes into sight, and then rests. */
 const inSight = 'IntersectionObserver' in globalThis ? new IntersectionObserver((all) => all.forEach((e) => e.target.classList.toggle('seen', e.isIntersecting)), { threshold: 0.6 }) : null
-
-/** What a goal says beside its name: nothing, while there is nothing true to say. @param {Goal} goal @param {{ making: string, done: string, of: string }} says @param {Intl.NumberFormat} money */
-export function priceOf(goal, says, money) {
-  if (goal.state === 'done') return says.done
-  const price = goal.target && (shareOf(goal) === null ? money.format(goal.target) : says.of.replace('{raised}', money.format(goal.raised ?? 0)).replace('{target}', money.format(goal.target)))
-  return [goal.state === 'making' && says.making, price].filter(Boolean).join(', ')
-}
 
 /** Writes every text of the page. @param {Language} language @param {Support | null} support @param {string[]} artists */
 export function write(language, support, artists) {
@@ -47,14 +35,12 @@ export function write(language, support, artists) {
   $('tabs').setAttribute('aria-label', says.tabs)
   if (!support) return
   const text = (/** @type {string} */ key) => says[/** @type {keyof typeof says} */ (key)]
-  const money = new Intl.NumberFormat(language === 'es' ? 'es-AR' : language, { style: 'currency', currency: support.currency, maximumFractionDigits: 0 })
-  $('goals').replaceChildren(...support.goals.map((goal) => {
-    const how = priceOf(goal, says, money)
-    const li = make('li', {}, drawing(goal.id, '0 0 96 96'), make('h3', {}, text(`goal_${goal.id}`)), ...(how ? [make('span', { class: 'how' }, how)] : []), make('p', {}, text(`goal_${goal.id}_is`)))
+  for (const when of /** @type {const} */ (['today', 'next'])) $(when).replaceChildren(...support.goals[when].map((id) => {
+    const li = make('li', {}, drawing(id, '0 0 96 96'), make('h4', {}, text(`goal_${id}`)), make('p', {}, text(`goal_${id}_is`)))
     inSight?.observe(li)
     return li
   }))
-  $('later').replaceChildren(...support.later.map((id) => make('li', {}, drawing(id, '0 0 64 68'), make('span', {}, text(`later_${id}`)))))
+  $('further').replaceChildren(...support.goals.further.map((id) => make('li', {}, drawing(id, '0 0 64 68'), make('span', {}, text(`goal_${id}`)))))
   const give = main(support.sponsors, says.donate, says.soon)
   if (support.sponsors) for (const [k, v] of [['target', '_blank'], ['rel', 'noopener']]) give.setAttribute(k, v) // what plays goes on
   $('giving').replaceChildren(give, make('p', {}, support.sponsors ? says.hands : says.not_open))

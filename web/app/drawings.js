@@ -23,11 +23,15 @@ function squares() {
   }
   return all
 }
+/** The same five colours without squares, on a disc. @param {string} id */
+const sheen = (id) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="17.5" y1="17.5" x2="78.5" y2="78.5">${BANDS.map((c, i) => `<stop offset="${i / (BANDS.length - 1)}" stop-color="${rgb(c)}"/>`).join('')}</linearGradient>`
+const smooth = (/** @type {string} */ id) => `<g fill="none"><circle cx="48" cy="48" r="29" stroke="url(#${id})" stroke-width="28"/><circle cx="48" cy="48" r="13" stroke="${CREAM}" stroke-width="4"/><circle cx="48" cy="48" r="9" stroke="#5c5168" stroke-width="4"/></g>`
+const cds = () => `<defs>${sheen('d-cds')}</defs><g class="turn">${smooth('d-cds')}</g>`
 const looks = () => `<defs>
-  <linearGradient id="d-sheen" gradientUnits="userSpaceOnUse" x1="17.5" y1="17.5" x2="78.5" y2="78.5">${BANDS.map((c, i) => `<stop offset="${i / (BANDS.length - 1)}" stop-color="${rgb(c)}"/>`).join('')}</linearGradient>
+  ${sheen('d-looks')}
   <clipPath id="d-half"><path class="wipe" d="M50 0h60v96H50z"/></clipPath>
   <clipPath id="d-rest"><path d="M0 0h46v96H0z"/></clipPath></defs>
-  <g clip-path="url(#d-rest)" fill="none"><circle cx="48" cy="48" r="29" stroke="url(#d-sheen)" stroke-width="28"/><circle cx="48" cy="48" r="13" stroke="${CREAM}" stroke-width="4"/><circle cx="48" cy="48" r="9" stroke="#5c5168" stroke-width="4"/></g>
+  <g clip-path="url(#d-rest)" >${smooth('d-looks')}</g>
   <g clip-path="url(#d-half)" shape-rendering="crispEdges">${squares()}</g>`
 
 const reel = (/** @type {number} */ x) => `<g class="turn"><circle cx="${x}" cy="47" r="8" fill="${CREAM}"/><circle cx="${x}" cy="47" r="4.6" fill="${NIGHT}"/>${[0, 60, 120, 180, 240, 300].map((a) => `<path d="M${x - 0.9} 41.6h1.8v2.6h-1.8z" fill="${CREAM}" transform="rotate(${a} ${x} 47)"/>`).join('')}</g>`
@@ -46,7 +50,7 @@ const outline = (/** @type {string} */ edge, /** @type {string} */ inside) => `<
 
 /** @type {Record<string, () => string>} */
 const DRAWINGS = {
-  looks, cassettes, vinyl,
+  cds, looks, cassettes, vinyl,
   video: () => outline('<rect x="9" y="5" width="46" height="62" rx="3"/>', '<path d="M15 5v62M28 27l15 9-15 9z"/>'),
   books: () => outline('<path d="M14 8h36a3 3 0 0 1 3 3v56H14a5 5 0 0 1-5-5V13a5 5 0 0 1 5-5z"/>', '<path d="M9 62a5 5 0 0 1 5-5h39M23 21h20M23 28h13"/>'),
   comics: () => outline('<rect x="8" y="9" width="48" height="58" rx="1.5"/>', '<path d="M8 41h48M34 41l-5 26"/><path d="M20 17h24a5 5 0 0 1 5 5v5a5 5 0 0 1-5 5H33l-6 5v-5h-7a5 5 0 0 1-5-5v-5a5 5 0 0 1 5-5z"/>'),

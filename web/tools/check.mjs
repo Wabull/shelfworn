@@ -252,12 +252,11 @@ const VISITS = {
     await v.page.waitForSelector('#support-words:not([inert])')
     const said = await v.page.$eval('#support-words', (e) => /** @type {HTMLElement} */ (e).innerText)
     assert.equal(await v.page.evaluate(`window.cds.albums.find(({ id }) => id === 'support').title`), 'Apoyar')
-    const plain = said.replaceAll('\u00a0', ' ')
-    assert.deepEqual(plain.match(/US\$ \d+ de US\$ \d+/g), support.goals.map((/** @type {{ target: number, raised: number }} */ g) => `US$ ${g.raised} de US$ ${g.target}`), said)
-    assert.equal(plain.match(/[$€]/g)?.length, 2 * support.goals.length, `an amount nobody set: ${said}`)
-    assert.ok(said.includes('Pronto') && !said.includes('undefined'), said)
-    assert.equal(await v.page.$eval('#giving a', (a) => /** @type {HTMLAnchorElement} */ (a).href), support.sponsors)
-    return 'takes a case out, puts it back, and Support opens with the amounts and the address of support.json'
+    assert.doesNotMatch(said, /[$€%]|\d{2}|undefined/, 'an amount, or a word missing')
+    const { today, next, further } = support.goals
+    assert.equal(await v.page.$$eval('#support-words li', (all) => all.length), [...today, ...next, ...further].length)
+    assert.deepEqual(await v.page.$$eval('#support-words a', (all) => all.map((a) => /** @type {HTMLAnchorElement} */ (a).href)), [support.sponsors])
+    return 'takes a case out, puts it back, and Support opens with the goals of support.json, no amounts, and one link'
   }],
   'an address with #download, and the way back': [{ screen: 'phone', hash: '#download', reduced: true }, async (v) => {
     await enter(v)
