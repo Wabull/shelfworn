@@ -40,7 +40,7 @@ const collection = {
   audio: async (/** @type {string} */ id) => ({ path: join(dir, `${nameOf(id)}.flac`), size: (await stat(join(dir, `${nameOf(id)}.flac`))).size, missing: null })
 }
 await mkdir('shots', { recursive: true })
-const { page, close } = await openPage({ ...(gpu ? { width: 1536, height: 864 } : { width: 400, height: 225 }), gpu, collection, query: gpu ? '' : 'sharp=0.4' })
+const { page, close } = await openPage({ ...(gpu ? { width: 1536, height: 864 } : { width: 400, height: 225 }), gpu, collection, query: gpu ? '' : 'sharp=0.4', open: true })
 const step = (/** @type {string} */ text) => console.log(`ok  ${text}`)
 const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const look = () => page.evaluate(() => {

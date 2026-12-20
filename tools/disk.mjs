@@ -47,7 +47,7 @@ try {
   while (library.status().phase !== 'ready') await wait(20)
   assert.equal(library.albums.length, 6)
   const stop = library.watch(500)
-  it = await openPage({ width: 700, height: 500, gpu: process.argv.includes('--gpu'), library })
+  it = await openPage({ width: 700, height: 500, gpu: process.argv.includes('--gpu'), library, open: true })
   const { page } = it
   await page.evaluate(() => /** @type {any} */ (window).cds.freeze(false))
   const at = () => page.evaluate(() => {
@@ -139,7 +139,7 @@ try {
   const later = await openLibrary({ data: join(dir, 'data') })
   await later.refresh()
   const stopLater = later.watch(500)
-  it = await openPage({ width: 700, height: 500, gpu: process.argv.includes('--gpu'), library: later })
+  it = await openPage({ width: 700, height: 500, gpu: process.argv.includes('--gpu'), library: later, open: true })
   await it.page.evaluate(() => /** @type {any} */ (window).cds.freeze(false))
   const blind = () => /** @type {Awaited<ReturnType<typeof openPage>>} */ (it).page.evaluate(() => {
     const { albums, skins } = /** @type {any} */ (window).cds

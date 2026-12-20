@@ -28,7 +28,7 @@ const collection = {
   tracks: (/** @type {string} */ id) => (id === 'gap' ? ['0', 'cloud', '2'] : ['0', '1', '2']).map((t) => ({ id: t, title: `Track ${t}`, seconds: t === 'cloud' ? 1 : (CUTS[Number(t) + 1] - CUTS[Number(t)]) / RATE })),
   audio: async (/** @type {string} */ id) => (id === 'cloud' ? { path: '', size: 0, missing: 'cloud_only' } : { path: join(dir, `${id}.flac`), size: (await stat(join(dir, `${id}.flac`))).size, missing: null })
 }
-const { page, close } = await openPage({ width: 500, height: 400, gpu: false, collection })
+const { page, close } = await openPage({ width: 500, height: 400, gpu: false, collection, open: true })
 const step = (/** @type {string} */ text) => console.log(`ok  ${text}`)
 const now = () => page.evaluate(() => ({ .../** @type {any} */ (window).cds.now, note: document.getElementById('note')?.textContent }))
 /** Waits until the player says so. @param {boolean} playing */

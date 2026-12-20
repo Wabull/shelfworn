@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { request } from 'node:http'
 import { connect } from 'node:net'
@@ -40,7 +41,7 @@ const get = (path, { method = 'GET', headers = {}, body } = {}) =>
       /** @type {Buffer[]} */
       const parts = []
       res.on('data', (d) => parts.push(d))
-      res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], range: res.headers['content-range'], tag: res.headers.etag, bytes: Buffer.concat(parts) }))
+      res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], range: res.headers['content-range'], tag: res.headers.etag, policy: res.headers['content-security-policy'], bytes: Buffer.concat(parts) }))
     })
     req.on('error', reject)
     req.end(body)
@@ -168,6 +169,19 @@ test('outside it answers to one name, over HTTPS, and only to look and listen', 
     away.close()
     away.closeAllConnections()
   }
+})
+
+test('nothing runs in the page but its own files, nor in what it starts', async () => {
+  const page = await get('/')
+  const rules = new Map(String(page.policy).split(';').map((rule) => rule.trim().split(/\s+/)).map(([what, ...from]) => [what, from]))
+  assert.deepEqual(rules.get('default-src'), ["'none'"])
+  // What is written in the page itself is let in by what it says, word for word.
+  const own = [...String(page.bytes).matchAll(/<script(?![^>]*\ssrc=)[^>]*>([^]*?)<\/script>/g)].map(([, text]) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`)
+  assert.deepEqual(rules.get('script-src'), ["'self'", ...own])
+  // How the signature's drawing is placed is written on it. That runs nothing.
+  assert.ok(!/unsafe|https?:|\*/.test(String(page.policy).replace("style-src-attr 'unsafe-inline'", '')), page.policy)
+  for (const what of ['base-uri', 'form-action', 'frame-ancestors']) assert.deepEqual(rules.get(what), ["'none'"], what)
+  for (const worker of ['/src/painter.js', '/src/players/feeder.js']) assert.equal((await get(worker)).policy, page.policy, worker)
 })
 
 test('a file that has not changed is not sent again', async () => {

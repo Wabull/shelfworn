@@ -1,6 +1,7 @@
 // The program itself opened for the tools: hidden, silent, and looked at from outside.
 import { spawn } from 'node:child_process'
 import puppeteer from 'puppeteer-core'
+import { waitFromOutside } from './browser.mjs'
 
 const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -28,6 +29,7 @@ export async function openProgram({ program = 'dist/win-unpacked/Shelfworn.exe',
   }
   let page
   while (!(page = (await browser.pages()).find((p) => p.url().startsWith('http://127.0.0.1:')))) await wait(30)
+  waitFromOutside(page)
   page.on('console', (m) => m.type() === 'error' && console.error('page:', m.text()))
   return { browser, page, child, began, said, /** Closes it as a person does. @returns {Promise<number>} milliseconds it took */ async close() {
     const asked = performance.now()

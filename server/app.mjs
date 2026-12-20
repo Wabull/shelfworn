@@ -22,6 +22,13 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const ABOUT = { version: JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')).version, windows: `${system()} ${release()}` }
 /** All there is for the page outside, besides its own files: orders to AIMP, the music's folders, this PC's card and whatever comes later are not. */
 const OUTSIDE = /^\/api\/(albums$|config$|(cover|tracks|audio)\/)/
+/** The one script written in the page itself says where three.js is: it is let in by what it says. */
+const WRITTEN = [...(await readFile(join(ROOT, 'public', 'index.html'), 'utf8')).matchAll(/<script(?![^>]*\ssrc=)[^>]*>([^]*?)<\/script>/g)].map(([, text]) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`)
+/** What the page may load, run and ask: only this server's, and what it makes itself (`blob:`). A worker goes by what comes with its own file. */
+const POLICY = [
+  "default-src 'none'", `script-src ${["'self'", ...WRITTEN].join(' ')}`, "style-src 'self'", "style-src-attr 'unsafe-inline'", "img-src 'self' blob:", "font-src 'self'", "connect-src 'self' blob:", "media-src blob:",
+  "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"
+].join('; ')
 /** What opens the PC's folders or gives orders to AIMP: never without the page's own word for it. */
 const OURS = /^\/api\/(library|dj)(\/|$)/
 /** What a proxy says of whom it brings. `tailscale serve` always does, and nobody who comes through it can take it away. */
@@ -110,10 +117,10 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
       // A browser says whose page asks with every POST, and not with a GET: so all of these are asked for by POST.
       if (OURS.test(path) && origin === undefined) return send(403, { error: 'forbidden' })
       /** Over a telephone's connection every byte counts. @param {Buffer | string} body @param {string} type @param {string} tag what it is, and which version */
-      const squeezed = async (body, type, tag) => {
+      const squeezed = async (body, type, tag, more = {}) => {
         const how = away ? /** @type {const} */ (['br', 'gzip']).find((h) => new RegExp(`\\b${h}\\b`).test(String(req.headers['accept-encoding']))) : undefined
         const bytes = how ? await once(`${how} ${tag}`, () => squeeze[how](body)) : body
-        res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache', etag: `"${tag}"`, 'x-content-type-options': 'nosniff', ...(how ? { 'content-encoding': how, vary: 'accept-encoding' } : {}) })
+        res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache', etag: `"${tag}"`, 'x-content-type-options': 'nosniff', ...more, ...(how ? { 'content-encoding': how, vary: 'accept-encoding' } : {}) })
         res.end(bytes)
       }
 
@@ -202,7 +209,7 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
       if (!file || !info?.isFile()) return send(404, { error: 'not found' })
       const tag = `${path} ${info.size} ${Math.round(info.mtimeMs)}`.replace(/[^\x21\x23-\x7e]/g, '_')
       if (req.headers['if-none-match']?.includes(`"${tag}"`)) return res.writeHead(304, { 'cache-control': 'no-cache', etag: `"${tag}"` }).end()
-      return await squeezed(await readFile(file), TYPES[extname(file)] ?? 'application/octet-stream', tag)
+      return await squeezed(await readFile(file), TYPES[extname(file)] ?? 'application/octet-stream', tag, { 'content-security-policy': POLICY })
     } catch (error) {
       console.error(error)
       if (!res.headersSent) send(error instanceof SyntaxError ? 400 : 500, { error: 'failed' })

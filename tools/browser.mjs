@@ -47,6 +47,27 @@ export function atPaceOf(hz) {
   window.cancelAnimationFrame = (id) => void (waiting.delete(id) || cancel(id))
 }
 
+/**
+ * Waits for something in a page by asking it from outside, again and again. Puppeteer's own way makes code out
+ * of text inside the page, and the page's policy does not let anybody do that: not the tools either.
+ * @param {import('puppeteer-core').Page} page
+ */
+export function waitFromOutside(page) {
+  const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  page.waitForFunction = /** @type {any} */ (async (/** @type {string | Function} */ what, /** @type {{ timeout?: number, polling?: unknown }} */ { timeout = 30000, polling } = {}, /** @type {unknown[]} */ ...args) => {
+    const asked = `(async () => Boolean(await (${typeof what === 'string' ? what : `(${what})(...${JSON.stringify(args)})`})))()`
+    const end = performance.now() + timeout
+    while (performance.now() < end) {
+      const is = await Promise.race([wait(timeout), page.evaluate(asked).catch((error) => {
+        if (!/context was destroyed|Cannot find context|navigat/i.test(String(error))) throw error
+      })])
+      if (is) return
+      await wait(typeof polling === 'number' ? polling : 30)
+    }
+    throw new Error(`Waited ${timeout} ms for ${what}`)
+  })
+}
+
 /** The DJ as the tools see it: it answers, and nothing sounds. @param {{ tool: string }} call */
 export const silentDj = async (call) => ({ status: 200, body: call.tool === 'now_playing' ? { data: { state: 'stopped', albumId: null } } : { data: { ok: true } } })
 
@@ -57,8 +78,8 @@ async function realLibrary() {
   return library
 }
 
-/** @param {{ width: number, height: number, gpu: boolean | 'integrated', query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], library?: import('../server/library/library.mjs').Library, choose?: (title: string) => Promise<string | null>, scale?: number, more?: string[], outside?: string, first?: boolean, signature?: boolean, running?: number, hz?: number }} options `gpu`: the fast card, or the processor's own; `outside`: come by this name, as a telephone; `query`: the page's, and the drawing is the full one unless it says `light`, or `auto` for the page to choose; `first`: there are no discs yet, so there is no scene to wait for; `signature`: let it play, as the tools do without it; `running`: the port of a server that is already there; `hz`: as on a screen of that many pictures a second */
-export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', card, collection, library: given, choose, scale = 1, more = [], outside, first = false, signature = false, running, hz }) {
+/** @param {{ width: number, height: number, gpu: boolean | 'integrated', query?: string, ask?: typeof silentDj, output?: string, card?: () => Promise<number | null>, collection?: Parameters<typeof createApp>[0], library?: import('../server/library/library.mjs').Library, choose?: (title: string) => Promise<string | null>, scale?: number, more?: string[], outside?: string, first?: boolean, signature?: boolean, running?: number, hz?: number, open?: boolean }} options `gpu`: the fast card, or the processor's own; `outside`: come by this name, as a telephone; `query`: the page's, and the drawing is the full one unless it says `light`, or `auto` for the page to choose; `first`: there are no discs yet, so there is no scene to wait for; `signature`: let it play, as the tools do without it; `running`: the port of a server that is already there; `hz`: as on a screen of that many pictures a second; `open`: without the page's policy, for a tool that puts something of its own in the sound */
+export async function openPage({ width, height, gpu, query = '', ask = silentDj, output = 'direct', card, collection, library: given, choose, scale = 1, more = [], outside, first = false, signature = false, running, hz, open = false }) {
   // SHELFWORN_CARD=integrated leaves the fast card to whoever is using it.
   if (gpu && process.env.SHELFWORN_CARD === 'integrated') gpu = 'integrated'
   if (gpu === true) await waitForCard()
@@ -76,6 +97,8 @@ export async function openPage({ width, height, gpu, query = '', ask = silentDj,
     args: [...more, onlyHere(way ? `MAP ${outside} 127.0.0.1:${way.port}` : ''), ...(way ? [`--ignore-certificate-errors-spki-list=${way.key}`] : []), '--lang=en-US', '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(gpu ? FAST_CARD.map((a) => (gpu === 'integrated' ? a.replace('high_performance', 'low_power') : a)) : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'])]
   })
   const page = await browser.newPage()
+  waitFromOutside(page)
+  if (open) await page.setBypassCSP(true)
   if (!signature) await page.evaluateOnNewDocument(() => sessionStorage.setItem('signed', '1'))
   if (hz) await page.evaluateOnNewDocument(atPaceOf, hz)
   page.on('console', (m) => m.type() === 'error' && console.error('page:', m.text()))
