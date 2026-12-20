@@ -1,0 +1,39 @@
+# Run it, build it, and how it is made
+
+The code is written with AI.
+
+## Run it from here
+
+It needs Node 24, and Chrome or Edge.
+
+```
+npm install
+npm start          # the server and a window of the browser
+npm run app        # the program, as it is installed
+npm run installer  # dist/Shelfworn-Setup.exe
+```
+
+`npm run shortcut` makes a shortcut in this folder that does what `npm start` does. With `?n=20` in the address, twenty discs by different artists. The sound can come out of AIMP, through [B-Side](https://github.com/icacerescai/b-side), with `{ "output": "aimp" }` in a `config.json` in this folder.
+
+## How it is made
+
+- `blender/case.py` models the case and the disc and writes `public/models/case.glb` (`npm run model`, with Blender).
+- `src/views/` has a view in each file, and `index.js` puts them in order. `src/layouts.js` takes the cases from one to another.
+- `src/shaders.js` has the materials. `src/stage.js` draws the cases from the farthest to the nearest, so that each is seen through the next.
+- `src/glass.js` is the glass of the controls. It is smoked glass that darkens only what is inside its shape, and the letters have a thin shadow, so they can be read over any cover. The discs never change. `src/hud.js` says when they come and go.
+- `src/art.js` paints the disc and the worn spine out of the cover.
+- `src/words.js` has all the texts, in English and in Spanish.
+- `src/players/` has the two ways for the sound to come out. `src/sounds/` can open each format.
+- `server/library/` reads the folders, works out the discs and keeps the index. `online.mjs` is the only file that goes out to the internet.
+- `server/` serves the page and the music on 127.0.0.1.
+- `desktop/` is the program: a window with no access to the PC but through the server.
+- `src/layers.js` is the copy of what is behind, shared by the cases that do not touch. `src/waking.js` makes the first pictures of a movement lighter, while the card wakes up.
+- `src/quality.js` chooses how sharp it is. The 3D picture is drawn with the pixels of 1920x1080 at most; on a larger screen `STRETCH`, in `src/shaders.js`, stretches it along its edges.
+
+`npm run check` runs types, style and tests. The files in `tools/` use the app as a person would, in a hidden browser and without sound, and each says at its top what it looks at. `tools/install.ps1` does the same with the installer, on a Windows where it never was; GitHub runs it for each version. What they leave in `shots/` and `stages/` is ignored by git, because it can show covers.
+
+`npm audit --omit=dev` has to find nothing: that is what the program is made of. Among the tools that make it, what is left is moderate and has no repair that electron-builder 26 accepts: `glob` and `minimatch` can be slow, or miss, with a pattern made to harm them, and here the only patterns are those of `electron-builder.yml`. Their repair is in the trial versions of electron-builder 27. `overrides` in `package.json` brings `tar` and `semver` up to date before electron-builder does; they can go then too.
+
+## The pictures of the README
+
+`tools/readme.py` draws them, in each language, in light and in dark, and writes `docs/readme/`. It needs Python with `fonttools`, `brotli` and `uharfbuzz`. The views use the numbers of `src/views/`.
