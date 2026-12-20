@@ -92,7 +92,7 @@ Only for who runs it from here; the installed program does not do it. The PC can
 { "outside": "the-pc.example.ts.net" }
 ```
 
-The server stays on 127.0.0.1. Something has to bring the telephone here over HTTPS and keep that name, such as `tailscale serve --bg 47801`. **Port 47801 is the one to share**: it only lets look and listen. Port 47800 is this PC’s own, and whoever reaches it can change the folders; do not share it. `npm run serve` leaves it running with no window.
+The server stays on 127.0.0.1. Something has to bring the telephone here over HTTPS and keep that name, such as `tailscale serve --bg 47801`. **Port 47801 is the one to share**: it only lets look and listen. Port 47800 is this PC’s own, and whoever reaches it can change the folders; do not share it. It refuses whoever a proxy such as `tailscale serve` brings, but it cannot tell when something passes the connection on without saying so. `npm run serve` leaves it running with no window.
 
 ## How it is made
 
@@ -111,6 +111,8 @@ The server stays on 127.0.0.1. Something has to bring the telephone here over HT
 - `src/quality.js` chooses how sharp it is. The 3D picture is drawn with the pixels of 1920x1080 at most; on a larger screen `STRETCH`, in `src/shaders.js`, stretches it along its edges.
 
 `npm run check` runs types, style and tests. The files in `tools/` use the app as a person would, in a hidden browser and without sound, and each says at its top what it looks at. `tools/install.ps1` does the same with the installer, on a Windows where it never was; GitHub runs it for each version. What they leave in `shots/` and `stages/` is ignored by git, because it can show covers.
+
+`npm audit --omit=dev` has to find nothing: that is what the program is made of. Among the tools that make it, what is left is moderate and has no repair that electron-builder 26 accepts: `glob` and `minimatch` can be slow, or miss, with a pattern made to harm them, and here the only patterns are those of `electron-builder.yml`. Their repair is in the trial versions of electron-builder 27. `overrides` in `package.json` brings `tar` and `semver` up to date before electron-builder does; they can go then too.
 
 ## Licence
 
