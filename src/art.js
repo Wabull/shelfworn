@@ -322,6 +322,8 @@ export function trackList(cover, album, titles, w = 1408, quiet = []) {
   for (let y = 0; y < c.height; y++) {
     for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 4
+      // Letters have no green yet. A symbol brings colours of its own, and its ink is the strongest of them.
+      if (d[i + 1]) [d[i], d[i + 2]] = [Math.max(d[i], d[i + 1], d[i + 2]), 0]
       if (!d[i]) continue
       const [u, v] = [(x * 1408) / w, (y * 1408) / w]
       const blot = cloud(u / 7, v / 7) * 0.5 + cloud(u / 2.6 + 5, v / 2.6) * 0.5
