@@ -65,6 +65,49 @@ In Cloudflare, leave off what adds its own script to the page (Web Analytics, Ro
 
 `style-src-attr 'unsafe-inline'` is there because the signature and the app place things with `style` attributes. No inline script is allowed.
 
+## Deploying shelfworn.dev
+
+The site lives in container 202 on `aie-pve-01`. Use the SSH host and key in `~/.ssh/config`; these steps require access to Proxmox and the container. Deploy a clean checkout of merged `main`, after its checks pass. Run the following from a POSIX shell at the repository root. The music command needs ffmpeg and downloads the samples; verify it succeeds before building.
+
+```sh
+node web/tools/music.mjs
+npm run web
+tar -C web/dist -cf shelfworn-site.tar .
+scp shelfworn-site.tar aie-pve-01:/tmp/shelfworn-site.tar
+ssh aie-pve-01 'pct push 202 /tmp/shelfworn-site.tar /tmp/shelfworn-site.tar'
+```
+
+Extract into a new directory and retain the current site for rollback. This refuses to overwrite either an existing staging directory or a previous backup; investigate either before continuing.
+
+```sh
+ssh aie-pve-01 'pct exec 202 -- sh -eu' <<'EOF'
+test ! -e /srv/shelfworn.new
+test ! -e /srv/shelfworn.old
+mkdir /srv/shelfworn.new
+tar --no-same-owner -xf /tmp/shelfworn-site.tar -C /srv/shelfworn.new
+mv /srv/shelfworn /srv/shelfworn.old
+mv /srv/shelfworn.new /srv/shelfworn
+EOF
+```
+
+If the music download is unavailable, build anyway and preserve **both** `api/tracks` and `audio` from the current site in the new directory after extraction and before the two `mv` commands. Remove only the new build's empty or incomplete copies, then copy the existing directories:
+
+```sh
+rm -rf /srv/shelfworn.new/api/tracks /srv/shelfworn.new/audio
+cp -a /srv/shelfworn/api/tracks /srv/shelfworn.new/api/tracks
+cp -a /srv/shelfworn/audio /srv/shelfworn.new/audio
+```
+
+These fallback commands run inside container 202 as part of the preceding shell, before the swap. After the swap, verify the live site: `robots.txt` and `sitemap.xml` return HTTP 200; validate the live JSON-LD with the [Schema.org validator](https://validator.schema.org/); check the Open Graph and Twitter share metadata and image; and confirm an `/api/tracks/<disc>` response contains a file whose `/audio/...` URL returns HTTP 200. Also open the site and check that it works. If verification fails, retain `/srv/shelfworn.old` and restore it before trying again.
+
+Only after verification succeeds, remove the backup and the archives created by this deployment:
+
+```sh
+ssh aie-pve-01 'pct exec 202 -- rm -rf /srv/shelfworn.old'
+ssh aie-pve-01 'pct exec 202 -- rm -f /tmp/shelfworn-site.tar && rm -f /tmp/shelfworn-site.tar'
+rm -f shelfworn-site.tar
+```
+
 ## How it wraps the app
 
 `build.mjs` gives the engine the files of `app/engine/` in place of some of its own. Each wraps or replaces one: the sound (compressed files, nothing before a disc is played), the lens (a telephone held upright), the quality (light on a telephone, full on a computer), the views (the pile the signature becomes) and the words.
