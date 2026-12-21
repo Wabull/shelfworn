@@ -77,59 +77,6 @@ The cover is the picture called `cover`, `folder`, `front` or `album`; or else t
 
 </details>
 
-## Controls
-
-The buttons come when you move the mouse, click on the background or press a key, and leave by themselves. The button with three lines, at the top right, opens the menu. Everything can be done with the mouse or with the keyboard.
-
-| To | Mouse | Keyboard |
-| --- | --- | --- |
-| Browse the discs | drag, or the wheel | `←` `→` |
-| Take one out, then open it | click | `Enter` |
-| Turn the case | drag | `Shift` and the arrows |
-| Play or pause | click on the disc, with the lid open | `Space` |
-| Show or hide the lyrics, beside the closed case | menu | `L` |
-| Back | button | `Esc` |
-| See all the keys | menu | `?` |
-
-<details>
-<summary><b>All the others</b></summary>
-
-<br>
-
-**Music**
-
-| To | Mouse | Keyboard |
-| --- | --- | --- |
-| Choose a track | click on its name, inside the lid | `Tab` and `Enter`, with the lid open |
-| Next or previous track | menu | `.` and `,` or the media keys |
-| Move inside the track | drag the bead on the ring round the disc, or the menu’s bar | `←` `→`, with the lid open: 5 s at a time |
-| Volume | menu, or the wheel with the lid open | `↑` `↓` |
-| Mute | menu | `M` |
-| Move through lyrics without times | wheel | `PgUp` `PgDn` |
-
-**Discs and views**
-
-| To | Mouse | Keyboard |
-| --- | --- | --- |
-| Change the view | buttons below | `1` to `6` |
-| Order by artist, album or year | menu, or click on the view you are in | `S` |
-| First or last disc | menu | `Home` `End` |
-| Another letter, or other years | click on the letter or the year | `PgUp` `PgDn` |
-| Show or hide letters and years | menu | `H` |
-| Go to the disc that is playing | menu, or double click on the background | `N` |
-
-**Window**
-
-| To | Mouse | Keyboard |
-| --- | --- | --- |
-| Zoom | menu, `Ctrl` and the wheel, or pinch | `+` `-` |
-| Normal size | menu | `0` or `Esc` |
-| Move the picture, zoomed in | `Ctrl` and drag, the middle button or two fingers; in the views, drag too | `Ctrl` and the arrows |
-| Full screen | menu | `F` |
-| Language: English or Spanish | menu | `?` |
-
-</details>
-
 ## If something goes wrong
 
 - **A disk is not connected.** Its discs stay on the shelf and say why they do not play.

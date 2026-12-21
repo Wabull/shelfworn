@@ -77,59 +77,6 @@ La tapa es la imagen que se llama `cover`, `folder`, `front` o `album`; si no es
 
 </details>
 
-## Controles
-
-Los botones aparecen cuando movés el mouse, hacés clic en el fondo o presionás una tecla, y se van solos. El botón de tres líneas, arriba a la derecha, abre el menú. Todo se puede hacer con el mouse o con el teclado.
-
-| Para | Mouse | Teclado |
-| --- | --- | --- |
-| Recorrer los discos | arrastrar, o la rueda | `←` `→` |
-| Sacar uno, y después abrirlo | clic | `Enter` |
-| Girar la caja | arrastrar | `Shift` y las flechas |
-| Reproducir o pausar | clic en el disco, con la tapa abierta | `Espacio` |
-| Mostrar u ocultar la letra, junto a la caja cerrada | menú | `L` |
-| Volver | botón | `Esc` |
-| Ver todas las teclas | menú | `?` |
-
-<details>
-<summary><b>Todos los demás</b></summary>
-
-<br>
-
-**Música**
-
-| Para | Mouse | Teclado |
-| --- | --- | --- |
-| Elegir un tema | clic en su nombre, dentro de la tapa | `Tab` y `Enter`, con la tapa abierta |
-| Tema siguiente o anterior | menú | `.` y `,` o las teclas multimedia |
-| Moverse dentro del tema | arrastrar la cuenta del anillo del disco, o la barra del menú | `←` `→`, con la tapa abierta: de a 5 s |
-| Volumen | menú, o la rueda con la tapa abierta | `↑` `↓` |
-| Silenciar | menú | `M` |
-| Recorrer una letra sin tiempos | rueda | `RePág` `AvPág` |
-
-**Discos y vistas**
-
-| Para | Mouse | Teclado |
-| --- | --- | --- |
-| Cambiar la vista | botones de abajo | `1` a `6` |
-| Ordenar por artista, álbum o año | menú, o clic en la vista donde estás | `S` |
-| Primer disco o último | menú | `Inicio` `Fin` |
-| Otra letra, u otros años | clic en la letra o el año | `RePág` `AvPág` |
-| Mostrar u ocultar letras y años | menú | `H` |
-| Ir al disco que suena | menú, o doble clic en el fondo | `N` |
-
-**Ventana**
-
-| Para | Mouse | Teclado |
-| --- | --- | --- |
-| Acercar o alejar | menú, `Ctrl` y la rueda, o pellizcar | `+` `-` |
-| Tamaño normal | menú | `0` o `Esc` |
-| Mover la imagen, de cerca | `Ctrl` y arrastrar, el botón del medio o dos dedos; en las vistas, también arrastrar | `Ctrl` y las flechas |
-| Pantalla completa | menú | `F` |
-| Idioma: español o inglés | menú | `?` |
-
-</details>
-
 ## Si algo sale mal
 
 - **Un disco externo o de red no está conectado.** Sus CD siguen en el estante y dicen por qué no suenan.
