@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { freeOnCard } from './card.mjs'
 import { askDj, djCall } from './dj.mjs'
 import { createKeep, createTurns } from './limits.mjs'
+import { browseFolders } from './library/scan.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const MOUNTS = { '/src/': 'src', '/vendor/three/': 'node_modules/three', '/': 'public' }
@@ -148,6 +149,7 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
         const body = await sent(65536)
         if (!body) return send(413, { error: 'too large' })
         if (path === '/api/library/find') return send(200, await library.find())
+        if (path === '/api/library/browse') return send(200, await browseFolders(String(body.path ?? '').slice(0, 1000)).catch(() => ({ error: 'not found' })))
         if (path === '/api/library/choose') return send(200, { path: await choose(String(body.title ?? '').slice(0, 200)) })
         if (path === '/api/library/folders') await library.setFolders(body.folders)
         else if (path === '/api/library/refresh') void library.refresh()
@@ -189,8 +191,10 @@ export function createApp(collection, { ask = askDj, output = 'direct', card = f
         if (!done) return send(503, { error: 'busy' })
         if (res.destroyed) return done()
         const taken = new Promise((resolve) => res.on('close', resolve).setTimeout(SLOW, () => void res.destroy()))
-        const read = () => medium ? collection.discArt?.(id) ?? Promise.resolve(null) : collection.cover(id)
-        const reading = size && shrink ? once(`${medium ? 'medium ' : ''}${size} ${id}`, async () => {
+        // The second disc of a case of two has its own: `?disc=2`.
+        const disc = url.searchParams.get('disc') === '2' ? 2 : 1
+        const read = () => medium ? collection.discArt?.(id, disc) ?? Promise.resolve(null) : collection.cover(id)
+        const reading = size && shrink ? once(`${medium ? `medium ${disc} ` : ''}${size} ${id}`, async () => {
           const whole = await read()
           return whole && shrink(whole.bytes, Number(size))
         }) : read()

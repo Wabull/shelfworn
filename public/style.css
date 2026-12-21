@@ -21,6 +21,8 @@ button:focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
 #views button { padding: 0.95em 0.8em; }
 #close-up button { display: inline-flex; align-items: center; gap: 0.55em; padding: 0.85em 1.4em; border-radius: 0.9em; }
 #close-up button[hidden] { display: none; }
+#disc-pad-hint { display: none; position: absolute; bottom: calc(100% + 0.6em); left: 50%; translate: -50% 0; white-space: nowrap; color: var(--cream); font-size: 0.75em; }
+body.controller-connected #disc-pad-hint:not([hidden]) { display: block; }
 #close-up svg { width: 0.8em; height: 0.8em; fill: currentColor; }
 #note { position: fixed; left: 50%; bottom: 11.5vh; translate: -50% 0; margin: 0; padding: 0.6em 1.1em; border-radius: 99px; font: 400 var(--ui) / 1.3 var(--letters); color: var(--cream); opacity: 0; transition: opacity 0.25s; pointer-events: none; }
 #note.on { opacity: 1; }
@@ -35,6 +37,9 @@ button:focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
 #lyrics > div { transition: translate 0.6s cubic-bezier(0.3, 0.1, 0.2, 1); }
 #lyrics p { margin: 0; padding: 0.07em 0; text-wrap: balance; overflow-wrap: anywhere; opacity: 0; transition: opacity 0.4s; }
 #lyrics p:empty { height: 0.75em; }
+#lyrics p.seek-line { cursor: pointer; }
+#lyrics p.seek-line:hover { color: white; text-shadow: 0 0 0.2em rgb(255 255 255 / 0.4); }
+#lyrics p.seek-line:focus { outline: 2px solid var(--cream); outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { #lyrics :is(div, p) { transition: none !important; } }
 dialog { width: min(30rem, 92vw); max-height: 92vh; padding: 2.1em 2.4em 1.6em; border: 0; border-radius: 10px; font: 400 var(--ui) / 1.35 var(--letters); outline: none; }
 dialog::backdrop { background: none; }
@@ -79,6 +84,12 @@ dialog h1 { margin: 0; font-size: 1.35em; font-weight: 600; color: var(--cream);
 #look-up small { display: block; margin-top: 0.25em; font-size: 0.9em; color: var(--ash); }
 #add { display: flex; gap: 0.7em; margin: 1em 0 1.3em; }
 #path { flex: 1; min-width: 0; padding: 0.6em 0.9em; border: 0; border-radius: 99px; font: inherit; color: var(--cream); background: rgb(255 255 255 / 0.07); }
+#browser { margin: 0 0 1.2em; }
+#browse-path { overflow-wrap: anywhere; margin: 0 0 0.4em; }
+#browse-list { list-style: none; max-height: 30vh; overflow-y: auto; margin: 0 0 0.8em; padding: 0; }
+#browse-list button { width: 100%; text-align: left; padding: 0.45em 0.8em; border: 0; border-radius: 0.6em; font: inherit; color: var(--cream); background: transparent; cursor: pointer; overflow-wrap: anywhere; }
+#browse-list button:hover, #browse-list button:focus-visible { background: rgb(255 255 255 / 0.1); outline: 2px solid var(--cream); outline-offset: -2px; }
+#add { flex-wrap: wrap; }
 #path:focus-visible, #folders input:focus-visible, #look-up input:focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
 .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.7em; margin: 1.2em 0 0; }
 .small { margin: 1.3em 0 0; text-align: center; font-size: 0.9em; color: var(--ash); }
@@ -111,7 +122,7 @@ dialog { color: var(--cream); }
 :is(#views button, #close-up button, #fresh, #more, #menu .choice button, #menu :is(.tile, .wide) span) { color: var(--cream); transition: opacity 0.25s, color 0.2s; }
 :is(#views, #menu .choice) button[aria-pressed="true"], :is(#views button, #close-up button, #fresh:not([disabled]), #more, #menu .choice button):is(:hover, :focus-visible), #menu :is(.tile, .wide):is(:hover, :focus-visible, [aria-pressed="true"]) span { color: #fff; }
 /* The one that is taken out, and nothing else: the box of the logo, tilted on the first letter as there. */
-:is(#views, #menu .choice) button[aria-pressed="true"]::before, #menu .tile[aria-pressed="true"] span::before { content: ""; position: absolute; width: 0.99em; height: 0.25em; margin: -0.42em 0 0 0.05em; border-radius: 1px; background: var(--pink); transform: rotate(-7deg); }
+#views button[aria-pressed="true"]::before, #menu :is(.choice button, .tile)[aria-pressed="true"] span::before { content: ""; position: absolute; width: 0.99em; height: 0.25em; margin: -0.42em 0 0 0.05em; border-radius: 1px; background: var(--pink); transform: rotate(-7deg); }
 #note.word { background: none; box-shadow: none; }
 #close-up :is(svg, span), #more svg, #menu :is(.tile, .round, .wide) svg { transition: transform 0.14s var(--quick); }
 #close-up button:active :is(svg, span), #more:active svg, #menu :is(.tile, .round, .wide):active svg { transform: scale(0.92); }
@@ -154,14 +165,17 @@ body:has(#menu[open]) #more, body:has(:is(#help, #music)[open]) :is(#views, #clo
 #menu [hidden] { display: none !important; }
 #menu .tile { display: flex; flex-direction: column; align-items: center; gap: 0.35em; min-height: 4.5em; padding: 0.6em 0.1em; text-align: center; }
 #menu .tile svg { flex: none; width: 1.9em; height: 1.9em; }
-#menu .tile span { font-size: 0.8em; overflow-wrap: anywhere; }
+#menu .tile span { font-size: 0.8em; }
 #menu .line { display: flex; align-items: center; gap: 0.6em; padding: 0.2em 0.4em; }
 #menu .round { flex: none; width: 2.9em; height: 2.9em; padding: 0; display: grid; place-items: center; margin-left: -0.4em; }
 #menu .round svg { width: 1.7em; height: 1.7em; }
 #menu .round span { display: none; }
 #menu .time { flex: none; min-width: 2.6em; font-size: 0.8em; text-align: center; }
 #menu .choice { display: flex; gap: 0.25em; margin-top: 0.5em; }
-#menu .choice button { flex: 1; min-height: 2.7rem; padding: 0.4em 0.3em; border-radius: 0.9em; font-size: 0.9em; }
+#menu .order-label { margin: 0.7em 0.4em 0; font-size: 0.8em; }
+#menu .choice button { position: relative; flex: 1; min-height: 2.7rem; padding: 0.4em 0.3em; border-radius: 0.9em; font-size: 0.9em; }
+#menu :is(.choice button, .tile) span { position: relative; }
+#menu .choice button[aria-pressed="true"] span::before { top: -0.22em; left: 0; margin: 0; }
 #menu .ends { display: grid; grid-template-columns: 1fr 1fr; gap: 0.3em; }
 #menu .ends .choice { grid-column: 1 / -1; margin-top: 0.2em; }
 #menu .video { display: flex; flex-direction: column; gap: 0.2em; }
@@ -170,7 +184,7 @@ body:has(#menu[open]) #more, body:has(:is(#help, #music)[open]) :is(#views, #clo
 #menu .setting { margin-top: 0.5em; }
 #menu .setting .name { display: block; margin: 0 0.4em; font-size: 0.8em; opacity: 0.75; }
 #menu .setting .choice { margin-top: 0.15em; }
-#menu .setting .choice button, #menu .video > .choice button { padding-inline: 0.1em; font-size: 0.82em; min-height: 2.4rem; overflow-wrap: anywhere; }
+#menu .setting .choice button, #menu .video > .choice button { padding-inline: 0.1em; font-size: 0.82em; min-height: 2.4rem; }
 #menu .wide { display: flex; align-items: center; gap: 0.5em; padding: 0.6em 0.5em; text-align: left; }
 #menu .wide svg { flex: none; width: 1.6em; height: 1.6em; }
 #menu .wide span { font-size: 0.88em; }
@@ -178,3 +192,45 @@ body:has(#menu[open]) #more, body:has(:is(#help, #music)[open]) :is(#views, #clo
 #menu input::-webkit-slider-runnable-track { height: 0.25em; border-radius: 1em; background: linear-gradient(90deg, var(--cream) var(--part, 0%), rgb(255 255 255 / 0.22) var(--part, 0%)); }
 #menu input::-webkit-slider-thumb { appearance: none; width: 1em; height: 1em; margin-top: -0.375em; border-radius: 50%; background: var(--cream); }
 #menu :focus-visible { outline: 2px solid var(--cream); outline-offset: 1px; }
+
+/* Menu sections: all presentation for the section bar and its pages stays here. */
+#menu { overscroll-behavior: contain; }
+#menu[open] { display: flex; flex-direction: column; overflow: hidden; }
+#menu .menu-pages { min-height: 0; padding: 4px 4px 1em; overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: 1em; scrollbar-width: thin; }
+#menu { background: rgb(17 14 21 / 0.97); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+#menu button[disabled] { opacity: 1; color: #aaa5a7; }
+#menu button[disabled] span { color: #aaa5a7; }
+#menu :is(button, span, p, dt, dd, h2) { overflow-wrap: normal; word-break: normal; hyphens: none; }
+#menu .choice { flex-wrap: wrap; }
+#menu .choice button { flex: 1 0 auto; }
+#menu .help-actions { margin-bottom: 1em; }
+#menu .video .setting { margin-top: 0.25em; }
+#menu .video .setting .choice button, #menu .video > .choice button { min-height: 2.15rem; }
+#menu .sections { display: flex; align-items: center; flex: none; gap: 0.1em; margin-bottom: 0.8em; }
+#menu .sections button { min-width: 0; padding: 0.65em 0.15em; font-size: 0.75em; }
+#menu .sections .section-tab { flex: 1 1 auto; padding-inline: 0.55em; border-radius: 0.4em; white-space: nowrap; }
+#menu .sections .section-tab span { position: relative; }
+#menu .sections .section-arrow { flex: 0 0 2.4em; font-size: 0.7em; white-space: nowrap; }
+#menu .menu-prompts { flex: none; margin: 1em 0 0; padding: 0.3em 0; text-align: center; font-size: 0.7em; color: #c9c1b7; }
+#menu .section-tab[aria-current="page"] { color: #fff; }
+#menu .section-tab[aria-current="page"] span::before { content: ""; position: absolute; top: -0.4em; left: 0; width: 0.99em; height: 0.25em; border-radius: 1px; background: var(--pink); transform: rotate(-7deg); }
+#views .view-pad-hint { position: absolute; top: 50%; translate: 0 -50%; padding: 0.2em 0.5em; border-radius: 0.5em; color: #fff; font-size: 0.8em; background: rgb(14 11 18 / 0.78); text-shadow: 0 0 0.3em #000; pointer-events: none; }
+#views .view-pad-left { right: calc(100% + 0.7em); }
+#views .view-pad-right { left: calc(100% + 0.7em); }
+#more .menu-pad-hint { position: absolute; right: calc(100% + 0.6em); padding: 0.2em 0.5em; border-radius: 0.5em; background: rgb(14 11 18 / 0.78); text-shadow: 0 0 0.3em #000; white-space: nowrap; color: #fff; font: 400 0.65em var(--letters); pointer-events: none; }
+body.controller-connected.quiet:not(.coming):not(:has(dialog[open])) :is(#views, #close-up, #more) { opacity: 1; pointer-events: auto; }
+body:has(#menu[open]) #views .view-pad-hint { display: none; }
+#menu :is(.main, .appearance, .video, .menu-help):not([hidden]) { animation: section-in 0.16s ease-out; }
+@keyframes section-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+#menu .setting .hint { display: none; }
+#menu .video-hint { position: sticky; bottom: -4px; min-height: 3.1em; margin: 0.6em 0 0; padding: 0.5em 0.5em 0.3em; font-size: 0.76em; line-height: 1.35; color: var(--ash); background: rgb(17 14 21 / 0.97); }
+#menu .says.tag { display: inline-block; margin: 0.4em 0.4em 0; padding: 0.2em 0.8em; border: 1px solid rgb(245 235 221 / 0.4); border-radius: 99px; font-size: 0.8em; color: var(--cream); }
+#menu .help-intro { margin: 0.7em 0; font-size: 0.85em; line-height: 1.4; }
+#menu .menu-keys section { margin-top: 0.7em; }
+#menu .menu-keys h2 { font-size: 0.95em; }
+#menu .menu-keys dl { display: grid; grid-template-columns: minmax(5em, auto) 1fr; gap: 0.4em; font-size: 0.8em; }
+#menu .menu-keys dd { margin: 0; }
+#menu .menu-keys kbd + kbd { margin-left: 0.35em; }
+#menu button:focus, #menu input:focus { outline: 2px solid var(--cream); outline-offset: 1px; }
+body.controller-connected dialog :is(button, input, select, a):focus { outline: 2px solid var(--cream); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { #menu :is(.main, .appearance, .video, .menu-help):not([hidden]) { animation: none; } }
