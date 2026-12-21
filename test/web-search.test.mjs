@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
+import { test } from 'node:test'
+import { serve } from '../web/tools/serve.mjs'
+
+test('built search pages expose localized content, metadata and crawlable links', async () => {
+  execFileSync(process.execPath, ['web/build.mjs'], { cwd: new URL('..', import.meta.url) })
+  const server = serve()
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(null)))
+  try {
+    const address = /** @type {import('node:net').AddressInfo} */ (server.address())
+    const origin = `http://127.0.0.1:${address.port}`
+    const robots = await (await fetch(`${origin}/robots.txt`)).text()
+    assert.match(robots, /Sitemap: https:\/\/shelfworn\.dev\/sitemap\.xml/)
+    const sitemap = await fetch(`${origin}/sitemap.xml`)
+    assert.equal(sitemap.status, 200)
+    assert.match(sitemap.headers.get('content-type') ?? '', /application\/xml/)
+    const xml = await sitemap.text()
+    for (const path of ['/', '/es/']) {
+      const url = `https://shelfworn.dev${path}`
+      assert.ok(xml.includes(`<loc>${url}</loc>`))
+      const response = await fetch(`${origin}${path}`)
+      assert.equal(response.status, 200)
+      const html = await response.text()
+      assert.ok(html.includes(`<link rel="canonical" href="${url}" />`))
+      for (const lang of ['en', 'es', 'x-default']) assert.ok(html.includes(`hreflang="${lang}"`))
+      assert.match(html, /<noscript><main class="no-script">[\s\S]*?<h1>[^<]+<\/h1>[\s\S]*?<p>[^<]+<\/p>/)
+      assert.match(html, /<meta property="og:image" content="https:\/\/shelfworn\.dev\/static\/share\.[A-Z0-9]{8}\.jpg"/)
+      assert.match(html, /<meta name="twitter:card" content="summary_large_image"/)
+      const structured = JSON.parse(/<script type="application\/ld\+json">([^<]+)<\/script>/.exec(html)?.[1] ?? '')
+      assert.equal(structured['@type'], 'SoftwareApplication')
+      assert.equal(structured.name, 'Shelfworn')
+      assert.equal(structured.operatingSystem, 'Windows')
+      assert.equal(structured.offers.price, '0')
+      assert.equal(structured.url, url)
+      assert.equal(structured.sameAs, 'https://github.com/icacerescai/shelfworn')
+      assert.equal(structured.downloadUrl, 'https://github.com/icacerescai/shelfworn/releases/latest/download/Shelfworn-Setup.exe')
+      const image = /property="og:image" content="https:\/\/shelfworn\.dev([^"]+)"/.exec(html)?.[1]
+      assert.ok(image)
+      assert.ok((await readFile(new URL(`../web/dist${image}`, import.meta.url))).length > 0)
+      assert.ok(html.includes(path === '/' ? 'A physical media launcher' : 'Un lanzador de medios físicos'))
+    }
+  } finally {
+    server.closeAllConnections()
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
