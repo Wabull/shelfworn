@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { openProgram } from './app.mjs'
 const dir = await mkdtemp(join(tmpdir(), 'shelfworn-first-pad-'))
 try {
+  await mkdir('stages/qa-ui', { recursive: true })
   const data = join(dir, 'data'); await mkdir(data); await writeFile(join(data, 'settings.json'), JSON.stringify({ folders: [], online: false }))
   const app = await openProgram({ program: resolve('node_modules/electron/dist/electron.exe'), flags: [resolve('.')], env: { SHELFWORN_DATA: data, LOCALAPPDATA: join(dir, 'local') } })
   try {
@@ -32,6 +33,15 @@ try {
       await page.evaluate((i) => { /** @type {any} */ (window).fakePad.buttons[i].pressed = false }, n)
       await new Promise((resolve) => setTimeout(resolve, 150))
     }
+    await page.$eval('#first-languages button[lang=es]', (e) => /** @type {HTMLElement} */ (e).focus())
+    await press(0)
+    assert.equal(await page.evaluate(() => document.documentElement.lang), 'es', 'first-run language changes with the controller')
+    assert.equal(await page.$eval('#first-languages button[lang=es]', (e) => e.getAttribute('aria-pressed')), 'true')
+    await page.screenshot({ path: 'stages/qa-ui/first-run-es.png' })
+    await page.$eval('#first-languages button[lang=en]', (e) => /** @type {HTMLElement} */ (e).focus())
+    await press(0)
+    assert.equal(await page.evaluate(() => document.documentElement.lang), 'en')
+    await page.screenshot({ path: 'stages/qa-ui/first-run-en.png' })
     assert.equal(await page.$eval('#quit', (e) => !(/** @type {HTMLElement} */ (e)).hidden), true, 'the program can be left from here')
     await page.evaluate(() => document.getElementById('browse')?.focus())
     await press(0)
