@@ -30,6 +30,8 @@ export const discs = (words, n) => fill(n === 1 ? words.one_disc : words.discs, 
 let words
 /** @type {Line[]} */
 let lines = []
+/** Folders currently saved on the server, in lowercase, to detect whether Show my collection changed anything. @type {string[]} */
+let savedFolders = []
 /** Each opening leaves the one before behind. */
 let turn = 0
 let busy = false
@@ -112,7 +114,8 @@ function draw() {
     item.append(label)
     return item
   }))
-  for (const id of ['choose', 'path', 'again']) $(id).toggleAttribute('disabled', busy)
+  for (const id of ['choose', 'browse', 'path', 'again']) $(id).toggleAttribute('disabled', busy)
+  if (busy) browser.hidden = true
   $('done').toggleAttribute('disabled', busy || !lines.some((l) => l.on))
 }
 /** @param {string} text */
@@ -132,21 +135,33 @@ function lineOf({ path, trouble, closed }) {
   return { path, on: true, says, wrong: Boolean(trouble) }
 }
 
-/** Follows the reading until it ends; then the collection is shown anew. @param {number} mine @param {number | null} version the discs already on screen */
-async function follow(mine, version) {
+/** Follows the reading until it ends; then the collection is shown anew. @param {number} mine @param {number | null} version the discs already on screen @param {boolean} [closeIfSame] */
+async function follow(mine, version, closeIfSame = false) {
   busy = true
   draw()
   for (;;) {
-    const s = await libraryNow()
+    /** @type {Status} */
+    let s
+    try {
+      s = await libraryNow()
+    } catch {
+      if (mine !== turn) return
+      busy = false
+      $('reading').hidden = true
+      draw()
+      return say(words.failed)
+    }
     if (mine !== turn) return
     const bar = /** @type {HTMLProgressElement} */ ($('reading'))
     bar.hidden = s.phase === 'ready'
     if (s.phase === 'ready') {
       busy = false
+      savedFolders = s.folders.map((f) => f.path.toLowerCase())
       lines = s.folders.map(lineOf)
       draw()
       $('look').hidden = true
       if (s.discs && s.version !== version) return location.reload()
+      if (s.discs && closeIfSame && version !== null) return dialog.close()
       return say(s.discs ? words.nothing_new : words.no_music)
     }
     if (s.total) Object.assign(bar, { max: s.total, value: s.read })
@@ -160,6 +175,7 @@ async function follow(mine, version) {
 /** @param {Words} to @param {number | null} version the discs on screen, or null when there are none yet */
 export async function openMusic(to, version) {
   words = to
+  onScreen = version
   const mine = ++turn
   firstLanguages.hidden = version !== null
   translateMusic()
@@ -172,6 +188,7 @@ export async function openMusic(to, version) {
   if (version === null && status.phase === 'ready' && status.discs) return location.reload()
   online.checked = status.online
   $('asking').textContent = status.asking ? fill(words.asking, { discs: discs(words, status.asking) }) : ''
+  savedFolders = status.folders.map((f) => f.path.toLowerCase())
   lines = status.folders.map(lineOf)
   say(version === null ? words.find_first : '')
   draw()
@@ -251,17 +268,63 @@ $('add').addEventListener('submit', (e) => {
   written()
 })
 $('done').addEventListener('click', async () => {
+  if (busy) return
   const mine = ++turn
-  await ask('/folders', { folders: lines.filter((l) => l.on).map((l) => l.path) })
-  void follow(mine, null)
+  const chosen = lines.filter((l) => l.on).map((l) => l.path)
+  const sameFolders = onScreen !== null && chosen.length === savedFolders.length && chosen.every((p, i) => p.toLowerCase() === savedFolders[i])
+  busy = true
+  draw()
+  if (sameFolders) {
+    try {
+      const s = await libraryNow()
+      if (mine !== turn) return
+      if (s.phase === 'looking' || s.phase === 'reading') return void follow(mine, onScreen, true)
+      busy = false
+      draw()
+      if (s.discs && s.version !== onScreen) return location.reload()
+      return dialog.close()
+    } catch {
+      if (mine !== turn) return
+      busy = false
+      draw()
+      return say(words.failed)
+    }
+  }
+  try {
+    await ask('/folders', { folders: chosen })
+  } catch {
+    if (mine !== turn) return
+    busy = false
+    draw()
+    return say(words.failed)
+  }
+  if (mine !== turn) return
+  void follow(mine, onScreen, true)
 })
-online.addEventListener('change', () => {
+online.addEventListener('change', async () => {
+  const next = online.checked
   $('asking').textContent = ''
-  void ask('/online', { on: online.checked })
+  try {
+    await ask('/online', { on: next })
+  } catch {
+    if (online.checked === next) online.checked = !next
+    say(words.failed)
+  }
 })
 $('again').addEventListener('click', async () => {
+  if (busy) return
   const mine = ++turn
-  await ask('/refresh', {})
+  busy = true
+  draw()
+  try {
+    await ask('/refresh', {})
+  } catch {
+    if (mine !== turn) return
+    busy = false
+    draw()
+    return say(words.failed)
+  }
+  if (mine !== turn) return
   void follow(mine, onScreen)
 })
 $('look').addEventListener('click', () => location.reload())
