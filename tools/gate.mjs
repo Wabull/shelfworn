@@ -92,7 +92,7 @@ async function open(n, fresh = false) {
   const folders = [await manyDiscs(root, n, 12), await sounding()]
   if (fresh) await rm(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   await mkdir(data, { recursive: true })
-  if (!existsSync(join(data, 'settings.json'))) await writeFile(join(data, 'settings.json'), JSON.stringify({ folders, online: false }))
+  if (!existsSync(join(data, 'settings.json'))) await writeFile(join(data, 'settings.json'), JSON.stringify({ folders, online: false, lookupConsent: 'answered' }))
   const it = await openProgram({ program: values.program, flags: fast ? [] : ['--force_low_power_gpu'], env: { SHELFWORN_DATA: data, LOCALAPPDATA: join(root, 'local') } })
   return {
     ...it, pid: Number(it.child.pid),

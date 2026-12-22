@@ -105,8 +105,10 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
   const settings = await loadOr(SETTINGS)
   let folders = cleanFolders(settings?.folders)
   const kept = await loadOr(INDEX)
-  let needsOnlineConsent = settings?.lookupConsent === 'pending' || (!settings?.lookupConsent && kept?.reader === 2)
-  let consentRecorded = Boolean(settings?.lookupConsent) || needsOnlineConsent
+  // Existing settings without a recorded 0.2.0 decision need a choice even if the old index is missing.
+  let needsOnlineConsent = settings?.lookupConsent === 'pending' || (settings?.lookupConsent !== 'answered' && (Boolean(settings) || kept?.reader === 2))
+  // A fresh installation records its offline default the first time it saves settings.
+  let consentRecorded = !settings || Boolean(settings?.lookupConsent) || needsOnlineConsent
   let online = !needsOnlineConsent && settings?.online === true
   const keepSettings = () => save(SETTINGS, { folders, online, ...(consentRecorded ? { lookupConsent: needsOnlineConsent ? 'pending' : 'answered' } : {}) })
   // Save the pending decision before a scan can upgrade the old index.
