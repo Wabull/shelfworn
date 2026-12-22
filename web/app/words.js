@@ -38,7 +38,7 @@ const en = {
   hands: 'GitHub takes the payment; this page never touches money.',
 
   download_title: 'Shelfworn, for Windows.',
-  download_why: 'Windows 10 or 11, 64-bit. Free, no account and no administrator.',
+  download_why: 'Version 0.2.0: two case styles, two-disc albums, a new menu, video settings and gamepad controls. Windows 10 or 11, 64-bit. Free, no account and no administrator.',
   releases: 'Releases',
   android: 'Android',
   source: 'Source code',
@@ -102,7 +102,7 @@ const es = {
   hands: 'El pago lo toma GitHub; esta página nunca toca dinero.',
 
   download_title: 'Shelfworn, para Windows.',
-  download_why: 'Windows 10 u 11, de 64 bits. Gratis, sin cuenta ni administrador.',
+  download_why: 'Versi?n 0.2.0: dos estilos de caja, ?lbumes de dos discos, un men? nuevo, ajustes de video y controles con gamepad. Windows 10 u 11, de 64 bits. Gratis, sin cuenta ni administrador.',
   releases: 'Versiones',
   android: 'Android',
   source: 'Código',
