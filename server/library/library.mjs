@@ -21,7 +21,7 @@ import { readLyrics, readPicture, readTags } from './tags.mjs'
  *   `discs`: how many CDs the one case holds (one when missing); `discTracks`: how many tracks each has, only where there is more than one
  * @typedef {'cloud_only' | 'away' | 'format' | 'empty_file' | 'unreadable' | null} Trouble why a track cannot sound
  * @typedef {{ id: string, title: string, seconds: number, codec: string, disc: number, number: number | null, trouble: Trouble, from?: number, to?: number }} Track
- * @typedef {{ phase: 'new' | 'looking' | 'reading' | 'ready', files: number, read: number, total: number, discs: number, version: number, art: number, online: boolean, asking: number,
+ * @typedef {{ needsOnlineConsent: boolean, phase: 'new' | 'looking' | 'reading' | 'ready', files: number, read: number, total: number, discs: number, version: number, art: number, online: boolean, asking: number,
  *   folders: { path: string, trouble: 'away' | 'closed' | 'empty' | null, closed: number }[] }} Status
  *   `new`: no folders chosen yet; `files`: found so far; `read` of `total`: how many were opened for their names; `version` changes with the discs;
  *   `art`: changes when a cover or a track's name is found; `online`: whether they may be looked for; `asking`: how many discs are still to be asked about
@@ -104,13 +104,17 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
   await mkdir(data, { recursive: true })
   const settings = await loadOr(SETTINGS)
   let folders = cleanFolders(settings?.folders)
-  let online = settings?.online === true
-  const keepSettings = () => save(SETTINGS, { folders, online })
+  const kept = await loadOr(INDEX)
+  let needsOnlineConsent = settings?.lookupConsent === 'pending' || (!settings?.lookupConsent && kept?.reader === 2)
+  let consentRecorded = Boolean(settings?.lookupConsent) || needsOnlineConsent
+  let online = !needsOnlineConsent && settings?.online === true
+  const keepSettings = () => save(SETTINGS, { folders, online, ...(consentRecorded ? { lookupConsent: needsOnlineConsent ? 'pending' : 'answered' } : {}) })
+  // Save the pending decision before a scan can upgrade the old index.
+  if (needsOnlineConsent) await keepSettings()
   if (!settings && before) {
     folders = cleanFolders((await loadOr(before))?.folders?.map?.((/** @type {any} */ f) => f?.path ?? f))
     if (folders.length) await keepSettings()
   }
-  const kept = await loadOr(INDEX)
   /** What the internet said, by disc. @type {Map<string, Answer>} */
   const answers = new Map(Object.entries((await loadOr(FOUND))?.discs ?? {}))
   const wanted = () => new Set(folders.map(pathKey))
@@ -140,12 +144,12 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
   function build() {
     const all = buildModel(files).map((d) => {
       own.set(d.id, d)
-      return completed(d, online ? answers.get(d.id)?.found : null)
+      return completed(d, answers.get(d.id)?.found ?? null)
     })
     discs = new Map(all.map((d) => [d.id, d]))
     for (const id of own.keys()) if (!discs.has(id)) own.delete(id)
     tracks = new Map(all.flatMap((d) => d.tracks.map((t) => /** @type {const} */ ([t.id, t]))))
-    albums = all.map((d) => ({ id: d.id, title: d.title, artist: d.artist, year: d.year, tracks: d.tracks.length, ...discsOf(d.tracks), hasCover: d.cover !== null || Boolean(online && answers.get(d.id)?.cover), hasDiscArt: Boolean(online && answers.get(d.id)?.medium) }))
+    albums = all.map((d) => ({ id: d.id, title: d.title, artist: d.artist, year: d.year, tracks: d.tracks.length, ...discsOf(d.tracks), hasCover: d.cover !== null || Boolean(answers.get(d.id)?.cover), hasDiscArt: Boolean(online && answers.get(d.id)?.medium) }))
     const now = JSON.stringify(albums.map((a) => ({ ...a, hasCover: true, hasDiscArt: true }))) // a cover or disc art that arrives is shown without starting again
     if (now !== seen) version++
     seen = now
@@ -286,7 +290,7 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
     const tags = track.file.tags
     // Names that came only from file or folder names never leave this PC.
     const ask = {
-      title: track.taggedTitle ? track.title : '',
+      title: track.taggedTitle ? (track.lookupTitle ?? track.title) : '',
       artist: tags?.artist || tags?.albumArtist || (disc?.tagged?.artist ? disc.artist : ''),
       album: tags?.album || (disc?.tagged?.title ? disc.title : ''),
       seconds: track.seconds
@@ -402,9 +406,11 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
               if (halted()) throw new Away('cancelled')
               return out.ask(path, signal)
             }
-            const found = needMeta || (needArt && !tagged && !was?.found?.release)
+            const fresh = needMeta || (needArt && !tagged && !was?.found?.release)
               ? await identify(disc, ask, Boolean(needArt && !tagged))
-              : (was?.found ?? null)
+              : null
+            // A new search can fail even though an earlier version saved a good answer.
+            const found = fresh ?? was?.found ?? null
             if (halted()) break
             const bytes = needMeta && found && lacks(disc).cover ? await out.picture(found.art, signal) : null
             if (halted()) break
@@ -461,7 +467,7 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
     /** The cover's bytes, or null when there is none on this PC. @param {string} id */
     async cover(id) {
       const from = discs.get(id)?.cover
-      if (!from && online && answers.get(id)?.cover) {
+      if (!from && answers.get(id)?.cover) {
         const bytes = await picture(join(COVERS, id)).catch(() => null)
         const type = bytes && imageType(bytes)
         return type ? { bytes, type } : null
@@ -514,15 +520,16 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
       source = from
     },
     /** @returns {Status} */
-    status: () => ({ phase, ...count, discs: albums.length, version, art, online, asking: online ? asking : 0, folders: folders.map((path) => ({ path, trouble: null, closed: 0, ...troubles.get(path) })) }),
+    status: () => ({ needsOnlineConsent, phase, ...count, discs: albums.length, version, art, online, asking: online ? asking : 0, folders: folders.map((path) => ({ path, trouble: null, closed: 0, ...troubles.get(path) })) }),
     /** Where there may be music, to choose from. */
     find: () => find(),
     refresh,
     look,
     complete,
-    /** Whether what is missing may be looked for on the internet. Off, what was found is not used either. @param {boolean} on */
+    /** Whether what is missing may be looked for on the internet. @param {boolean} on */
     async setOnline(on) {
-      if (on === online) return
+      if (on === online && !needsOnlineConsent) return
+      if (needsOnlineConsent) { needsOnlineConsent = false; consentRecorded = true }
       online = on
       if (!on) {
         wantedMedia.clear()

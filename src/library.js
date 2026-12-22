@@ -10,6 +10,7 @@ import { LANGUAGES, WORDS } from './words.js'
 
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
 const dialog = /** @type {HTMLDialogElement} */ ($('music'))
+const consent = /** @type {HTMLDialogElement} */ ($('lookup-consent'))
 const path = /** @type {HTMLInputElement} */ ($('path'))
 const online = /** @type {HTMLInputElement} */ ($('online'))
 const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -20,6 +21,28 @@ async function ask(what, body = {}) {
   return res.json()
 }
 export const libraryNow = () => /** @type {Promise<Status>} */ (ask(''))
+
+/** Ask once after a 0.1.0 upgrade. Closing leaves lookups off and asks again next time.
+ * @param {Words} text @param {Status | null} status */
+export async function askOnlineConsent(text, status) {
+  if (!status?.needsOnlineConsent) return
+  $('lookup-consent-title').textContent = text.consent_title
+  $('lookup-consent-detail').textContent = text.consent_detail
+  $('lookup-yes').textContent = text.consent_yes
+  $('lookup-no').textContent = text.consent_no
+  await new Promise((resolve) => {
+    const close = () => resolve(undefined)
+    consent.addEventListener('close', close, { once: true })
+    for (const [id, on] of /** @type {const} */ ([['lookup-yes', true], ['lookup-no', false]])) {
+      $(id).onclick = async () => {
+        try { await ask('/online', { on }); consent.close() } catch { /* stay open so the choice can be retried */ }
+      }
+    }
+    consent.showModal()
+    $('lookup-no').focus()
+  })
+}
+
 
 /** Puts numbers in a text. @param {string} text @param {Record<string, string | number>} what */
 export const fill = (text, what) => text.replace(/\{(\w+)\}/g, (_, key) => (typeof what[key] === 'number' ? what[key].toLocaleString(document.documentElement.lang) : what[key] ?? ''))
@@ -83,11 +106,12 @@ function firstController(time) {
   const pressed = pad ? pad.buttons.map((b) => b.pressed) : []
   const directions = firstDirections.read(pressed, pad?.axes ?? [], time)
   const hit = (/** @type {number} */ i) => pressed[i] && !firstHeld[i]
-  if (dialog.open) {
+  const activeDialog = consent.open ? consent : dialog
+  if (activeDialog.open) {
     if (hit(1)) {
-      if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close()
+      if (activeDialog.dispatchEvent(new Event('cancel', { cancelable: true }))) activeDialog.close()
     } else if (directions.length) {
-      const items = [...dialog.querySelectorAll('button:not([disabled]), input:not([disabled])')].filter((e) => e instanceof HTMLElement && e.getClientRects().length > 0)
+      const items = [...activeDialog.querySelectorAll('button:not([disabled]), input:not([disabled])')].filter((e) => e instanceof HTMLElement && e.getClientRects().length > 0)
       const index = items.indexOf(/** @type {Element} */ (document.activeElement))
       const step = directions.some((i) => i === 12 || i === 14) ? -1 : 1
       const next = items[(index < 0 ? 0 : index + step + items.length) % items.length]

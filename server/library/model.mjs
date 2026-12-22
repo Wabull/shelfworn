@@ -11,7 +11,7 @@ import { codecOf } from './tags.mjs'
  * @typedef {{ path: string, root: string, size: number, mtime: number, kind: 'audio' | 'image' | 'cue', cloud?: true, sure?: true,
  *   unread?: true, tags?: Partial<import('./tags.mjs').Tags>, sheet?: import('./cue.mjs').Sheet }} FileRecord
  *   `cloud`: only in the cloud, never to be opened; `sure`: it takes no room on its disk and yet it is here; `unread`: it was not opened yet, or could not be
- * @typedef {{ id: string, title: string, seconds: number, codec: string, file: FileRecord, number: number | null, disc: number, named: boolean, taggedTitle?: boolean, from?: number, to?: number }} Track
+ * @typedef {{ id: string, title: string, seconds: number, codec: string, file: FileRecord, number: number | null, disc: number, named: boolean, taggedTitle?: boolean, lookupTitle?: string, from?: number, to?: number }} Track
  *   `named`: its title is one, and not “Track 1”; `taggedTitle`: its title came from tags (or CUE), not the file name; `from`, `to`: its part of a file with a whole disc, in seconds
  * @typedef {{ id: string, title: string, artist: string, year: number | null, tracks: Track[], cover: { file: FileRecord, picture: import('./tags.mjs').Picture | null } | null, tagged?: { artist: boolean, title: boolean } }} Disc
  */
@@ -265,7 +265,7 @@ export function buildModel(files) {
       title: album, artist, year: years.length ? mostOf(years) : null, cover,
       tagged: { artist: taggedArtist, title: list.some((t) => t.taggedAlbum && t.album === album) },
       // On a disc by several, each track says whose it is.
-      tracks: list.map(({ track, artist: by }) => (written(artist) === written(VARIOUS) && by && written(by) !== written(artist) ? { ...track, title: `${by} – ${track.title}` } : track))
+      tracks: list.map(({ track, artist: by }) => (written(artist) === written(VARIOUS) && by && written(by) !== written(artist) ? { ...track, lookupTitle: track.title, title: `${by} – ${track.title}` } : track))
     }
     return { disc, list }
   })

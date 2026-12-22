@@ -7,7 +7,7 @@ import { createLyrics } from './lyrics.js'
 import { createVerses, ROOM, seenAt } from './verses.js'
 import { albumAt, CLOSE_UP, lensAt, only, poseAmong, poseBetween, READ, REST, reachOf, restIn, share, viewOf } from './layouts.js'
 import { groups, orderFor, ORDERS, placeOncePerGroup } from './order.js'
-import { fill, forVersion, libraryNow, openMusic } from './library.js'
+import { askOnlineConsent, fill, forVersion, libraryNow, openMusic } from './library.js'
 import { headset } from './players/headset.js'
 import { createPlayer } from './players/player.js'
 import { createQuality, finest, isModest, LIGHT, needs } from './quality.js'
@@ -48,6 +48,7 @@ const [albums, { output, away, lyrics: canRead = false }, atFirst] = /** @type {
 if (!away) new EventSource('/api/alive') // the server stops by itself when the last window closes
 let language = languageFor(remember('language') ?? navigator.language)
 let words = WORDS[language]
+await askOnlineConsent(words, atFirst)
 if (!albums.length) {
   // Nothing to show yet: where the music is comes first, and then the page starts again.
   document.documentElement.lang = language

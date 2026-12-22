@@ -118,7 +118,7 @@ jobs:
             dist/Shelfworn-Setup.exe.sha256
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
+          retention-days: 7
   # The page in a browser without a graphics card, with made-up discs.
   page:
     runs-on: windows-latest

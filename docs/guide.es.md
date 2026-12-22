@@ -7,7 +7,7 @@ Necesitás Windows 10 u 11, de 64 bits. Nada más: ni cuenta ni administrador.
 1. [Descargá el instalador](https://github.com/icacerescai/shelfworn/releases/latest/download/Shelfworn-Setup.exe) y abrilo.
 2. **El instalador no tiene firma**, así que Windows puede decir *«Windows protegió su PC»*. Elegí **Más información** y después **Ejecutar de todas formas** si confiás en la descarga.
 3. Se instala solo, deja un ícono en el escritorio y en el menú Inicio, y se abre.
-4. Muestra las carpetas donde encontró música. Marcá las tuyas, o tocá *Explorar…* y elegí otra de la lista de unidades y carpetas, con el mouse, el teclado o un gamepad. También sirve un disco externo o una carpeta de red. En una instalación nueva, buscar cosas en internet viene apagado salvo que lo marqués ahí. Una opción activada guardada por la 0.1.0 sigue activada después de actualizar.
+4. Muestra las carpetas donde encontró música. Marcá las tuyas, o tocá *Explorar…* y elegí otra de la lista de unidades y carpetas, con el mouse, el teclado o un gamepad. También sirve un disco externo o una carpeta de red. En una instalación nueva, buscar cosas en internet viene apagado salvo que lo marqués ahí. Al actualizar desde la 0.1.0, Shelfworn pregunta antes de hacer cualquier búsqueda en internet.
 
 **El código está escrito con IA.** Está todo acá, por si preferís leerlo antes.
 
@@ -103,7 +103,7 @@ Los botones se nombran como en tu control: Sony (✕ ○ □ △, L1 R1 L2 R2) o
 - No le informa nada a nadie.
 - Lo que sabe de tus discos se guarda en `%LOCALAPPDATA%\Shelfworn`. La próxima vez abre enseguida, y lee solo lo que cambió.
 
-**Qué busca en internet, si querés.** En una instalación nueva viene apagado hasta que lo actives en *Carpetas de música*; si la 0.1.0 lo guardó activado, sigue activado después de actualizar. Entonces, si a un disco le faltan los nombres de los temas, el año o la tapa, le pregunta a [MusicBrainz](https://musicbrainz.org) y a [Cover Art Archive](https://coverartarchive.org). Pregunta por un disco a la vez. La política de privacidad describe lo que puede contener cada consulta. Usa la respuesta solo cuando está seguro de qué disco es. El mismo interruptor busca también letras, en [LRCLIB](https://lrclib.net), pero solo para un tema que no las tiene en su archivo ni en un .lrc al lado, y solo cuando lo reproducís: dice el artista, el título, el álbum y la duración de ese tema. Las letras con tiempos andan como un .lrc. Nunca reemplaza lo que tenés, y no lo escribe en tus archivos. Podés apagarlo ahí mismo. [Privacidad](privacy.md).
+**Qué busca en internet, si querés.** En una instalación nueva viene apagado hasta que lo actives en *Carpetas de música*; al actualizar desde la 0.1.0, Shelfworn pregunta antes de hacer cualquier búsqueda en internet. Entonces, si a un disco le faltan los nombres de los temas, el año o la tapa, le pregunta a [MusicBrainz](https://musicbrainz.org) y a [Cover Art Archive](https://coverartarchive.org). Pregunta por un disco a la vez. La política de privacidad describe lo que puede contener cada consulta. Usa la respuesta solo cuando está seguro de qué disco es. El mismo interruptor busca también letras, en [LRCLIB](https://lrclib.net), pero solo para un tema que no las tiene en su archivo ni en un .lrc al lado, y solo cuando lo reproducís: dice el artista, el título, el álbum y la duración de ese tema. Las letras con tiempos andan como un .lrc. Nunca reemplaza lo que tenés, y no lo escribe en tus archivos. Podés apagarlo ahí mismo. [Privacidad](privacy.md).
 
 ## Qué reproduce
 

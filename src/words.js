@@ -148,6 +148,10 @@ const en = {
   no_card: 'The graphics card does not answer. Close Shelfworn and open it again. If it goes on, update the card’s driver.',
 
   where_music: 'Where is your music?',
+  consent_title: 'Allow online lookups?',
+  consent_detail: 'Shelfworn can look up missing names, covers and lyrics. It sends tagged artist, album and track names, track count, duration or release ID, plus your IP address and the app name, to the services. Your files never leave your PC. You can change this later in Music folders.',
+  consent_yes: 'Yes',
+  consent_no: 'No',
   find_first: 'Choose the folders your discs are in.',
   searching: 'Looking for music on this PC…',
   found_some: 'This is what there is. Leave marked what you want to see.',
@@ -335,6 +339,10 @@ const es = {
   no_card: 'La placa de video no responde. Cerrá Shelfworn y volvé a abrirlo. Si sigue así, actualizá el controlador de la placa.',
 
   where_music: '¿Dónde está tu música?',
+  consent_title: '¿Permitir búsquedas en internet?',
+  consent_detail: 'Shelfworn puede buscar nombres, tapas y letras que faltan. Envía a los servicios nombres de artista, álbum y tema de las etiquetas, cantidad de temas, duración o identificador de edición, además de tu dirección IP y el nombre de la app. Tus archivos nunca salen de tu PC. Podés cambiarlo después en Carpetas de música.',
+  consent_yes: 'Sí',
+  consent_no: 'No',
   find_first: 'Elegí las carpetas donde están tus discos.',
   searching: 'Buscando música en esta PC…',
   found_some: 'Esto es lo que hay. Dejá marcado lo que quieras ver.',

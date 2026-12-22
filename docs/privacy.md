@@ -6,7 +6,7 @@ The program shows its pages from your own PC (`127.0.0.1`, which only your PC ca
 
 ## Online lookups: MusicBrainz, the Cover Art Archive and LRCLIB
 
-**They are off for a new installation until you turn them on.** An enabled setting saved by version 0.1.0 stays enabled after an upgrade; if there is no saved setting, 0.2.0 starts with lookups off. If you do, Shelfworn asks two free services about a disc when it is missing track names, track order, artist, year or front cover — and, when you use the *Classic* skin, for disc artwork ("Medium" images) of the discs you look at (complete discs are not looked up while you use the default *Translucent* skin):
+**They are off for a new installation until you turn them on.** When upgrading a 0.1.0 library, Shelfworn asks before making any online lookup, even if it was enabled before. Closing without answering leaves lookups off and asks again next time. If you enable them, Shelfworn asks two free services about a disc when it is missing track names, track order, artist, year or front cover — and, when you use the *Classic* skin, for disc artwork ("Medium" images) of the discs you look at (complete discs are not looked up while you use the default *Translucent* skin):
 
 - [MusicBrainz](https://musicbrainz.org) (`musicbrainz.org`): [privacy policy](https://metabrainz.org/privacy).
 - The [Cover Art Archive](https://coverartarchive.org) (`coverartarchive.org`, whose pictures are served by `archive.org`): run by the Internet Archive, [privacy policy](https://archive.org/about/terms.php).
@@ -27,7 +27,7 @@ Open *Music folders* (the first time you use Shelfworn it opens by itself, and l
 
 With it off, the covers and the lyrics that are in your files or next to them keep working as always, and no lyrics are looked for on the internet.
 
-The installer does not ask about this setting. Version 0.1.0 had lookups on by default, so check the checkbox after upgrading.
+The installer does not ask about this setting. Version 0.1.0 had lookups on by default; after upgrading, the app asks you to choose. Previously saved names, years and covers remain visible even if you choose No.
 
 ## Report a problem
 

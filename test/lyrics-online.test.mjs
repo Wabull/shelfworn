@@ -243,3 +243,27 @@ test('turning lookups off aborts in-flight LRCLIB lookup and drops queued ones',
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('a compilation asks LRCLIB for the tagged title without the displayed artist prefix', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'shelfworn-compilation-'))
+  try {
+    const music = join(root, 'music')
+    await mkdir(join(music, 'Mix'), { recursive: true })
+    for (const [i, artist] of ['Ana', 'Beto'].entries()) {
+      await writeFile(join(music, 'Mix', `${i + 1}.flac`), flacFile({ artist, albumArtist: 'Various Artists', album: 'Mix', title: `Song ${i + 1}`, number: i + 1 }))
+    }
+    const asked = /** @type {import('../server/library/lrclib.mjs').Track[]} */ ([])
+    const library = await openLibrary({ data: join(root, 'data') })
+    await library.setFolders([music])
+    await library.setOnline(true)
+    library.useLyrics(async (track) => (asked.push(track), null))
+    while (library.status().phase !== 'ready') await pause()
+    const tracks = library.tracks(library.albums[0].id)
+    assert.match(tracks[0].title, /^Ana /)
+    await library.lyrics(tracks[0].id)
+    assert.equal(asked[0].artist, 'Ana')
+    assert.equal(asked[0].title, 'Song 1')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
