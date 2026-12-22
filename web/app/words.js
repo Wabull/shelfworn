@@ -102,7 +102,7 @@ const es = {
   hands: 'El pago lo toma GitHub; esta página nunca toca dinero.',
 
   download_title: 'Shelfworn, para Windows.',
-  download_why: 'Versi?n 0.2.0: dos estilos de caja, ?lbumes de dos discos, un men? nuevo, ajustes de video y controles con gamepad. Windows 10 u 11, de 64 bits. Gratis, sin cuenta ni administrador.',
+  download_why: 'Versión 0.2.0: dos estilos de caja, álbumes de dos discos, un menú nuevo, ajustes de video y controles con gamepad. Windows 10 u 11, de 64 bits. Gratis, sin cuenta ni administrador.',
   releases: 'Versiones',
   android: 'Android',
   source: 'Código',
