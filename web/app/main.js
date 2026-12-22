@@ -32,7 +32,7 @@ const NEW = 9000
 
 // --- Words ------------------------------------------------------------------------------------------
 
-let language = languageFor(kept('language') ?? navigator.language)
+let language = location.pathname === '/es/' || location.pathname === '/es/index.html' ? 'es' : languageFor(kept('language') ?? navigator.language)
 /** @type {import('./pages.js').Support | null} */
 let support = null
 /** Whose music the samples are. @type {string[]} */
@@ -72,6 +72,7 @@ const app = (async () => {
   const sounds = loadSounds(/** @type {any} */ (new OfflineAudioContext(1, 1, RATE)))
   await Promise.race([import('../../src/main.js'), new Promise((_, reject) => (without.lost = reject))])
   const { cds } = /** @type {any} */ (window)
+  if (location.pathname === '/es/' || location.pathname === '/es/index.html') cds.speak(language)
   cds.freeze(true)
   artists = [...new Set(/** @type {string[]} */ (cds.albums.map((/** @type {any} */ a) => a.artist)))].filter((a) => !['Shelfworn', 'Various Artists', 'Nobody in Particular', 'Your Handwriting'].includes(a))
   speak()

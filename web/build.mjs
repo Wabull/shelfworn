@@ -136,19 +136,35 @@ await Promise.all([
   mkdir(join(DIST, 'static/font'), { recursive: true }).then(() => cp(join(WEB, 'static/font/OFL.txt'), join(DIST, 'static/font/OFL.txt'))),
   cp(join(WEB, 'static/favicon.ico'), join(DIST, 'favicon.ico')),
   readFile(join(WEB, '404.html'), 'utf8').then((page) => writeFile(join(DIST, '404.html'), readdress(page))),
-  writeFile(join(DIST, 'robots.txt'), 'User-agent: *\nAllow: /\n'),
+  writeFile(join(DIST, 'robots.txt'), `User-agent: *\nAllow: /\nSitemap: ${SITE}/sitemap.xml\n`),
+  writeFile(join(DIST, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${SITE}/</loc></url>\n  <url><loc>${SITE}/es/</loc></url>\n</urlset>\n`),
   cp(join(WEB, 'data/support.json'), join(DIST, 'support.json')),
   Promise.all(['web/CREDITS.md', 'node_modules/three/LICENSE', 'licenses/fsr1.txt'].map((file) => readFile(join(ROOT, file), 'utf8'))).then(([ours, three, stretch]) => writeFile(join(DIST, 'credits.txt'), `${ours}\n\nthree.js\n\n${three}\n\nFidelityFX Super Resolution 1\n\n${stretch}`))
 ])
 
 const made = Object.entries(/** @type {NonNullable<typeof app.metafile>} */ (app.metafile).outputs)
 const named = (/** @type {RegExp} */ what) => `/${made.map(([file]) => file.split('/').at(-1) ?? '').find((name) => what.test(name))}`
-/** With its words in English already in it, for whoever reads it without running it. */
-const html = readdress(await readFile(join(WEB, 'index.html'), 'utf8')).replaceAll('{{here}}', SITE)
-  .replace(/(<(\w+)[^>]* data-say="(\w+)"[^>]*>)[^<]*(<\/\2>)/g, (_, opens, _tag, key, closes) => opens + SAYS.en[/** @type {keyof typeof SAYS.en} */ (key)].replace('{artists}', 'other people') + closes)
+/** Both pages have their own address, metadata and real text before JavaScript runs. */
+const template = readdress(await readFile(join(WEB, 'index.html'), 'utf8')).replaceAll('{{here}}', SITE)
+const languages = {
+  en: { path: '/', title: 'Shelfworn — A physical media launcher', description: 'Shelfworn is a free physical media launcher for Windows. Browse your music collection as CD cases and play the files on your PC.', locale: 'en_US', alternate_locale: 'es_AR', noscript_title: 'Shelfworn — A physical media launcher', noscript_description: 'Shelfworn is free software for Windows that lets you browse your own music files as CD cases and play them from your PC.', noscript_download: 'Download Shelfworn for Windows', noscript_javascript: 'The interactive collection on this page needs JavaScript.', artists: 'other people' },
+  es: { path: '/es/', title: 'Shelfworn — Un lanzador de medios físicos', description: 'Shelfworn es un lanzador gratuito de medios físicos para Windows. Explorá tu música en cajas de CD y reproducí los archivos de tu PC.', locale: 'es_AR', alternate_locale: 'en_US', noscript_title: 'Shelfworn — Un lanzador de medios físicos', noscript_description: 'Shelfworn es software libre para Windows que te permite explorar tu música en cajas de CD y reproducir los archivos de tu PC.', noscript_download: 'Descargar Shelfworn para Windows', noscript_javascript: 'La colección interactiva de esta página necesita JavaScript.', artists: 'otras personas' }
+}
+const support = await read('support.json')
+/** @param {'en' | 'es'} lang */
+function page(lang) {
+  const words = languages[lang]
+  const data = { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Shelfworn', operatingSystem: 'Windows', applicationCategory: 'MultimediaApplication', description: words.description, url: `${SITE}${words.path}`, downloadUrl: support.links.windows, sameAs: support.links.source, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } }
+  const values = { ...words, lang, url: `${SITE}${words.path}`, structured_data: JSON.stringify(data).replaceAll('<', '\\u003c'), app: named(/^app\..*\.js$/), site: named(/^site\..*\.css$/) }
+  return template.replace(/{{(\w+)}}/g, (_, key) => String(/** @type {Record<string, string>} */ (values)[key] ?? (() => { throw new Error(`Unknown page value: ${key}`) })()))
+    .replace(/(<(\w+)[^>]* data-say="(\w+)"[^>]*>)[^<]*(<\/\2>)/g, (_, opens, _tag, key, closes) => opens + SAYS[lang][/** @type {keyof typeof SAYS.en} */ (key)].replace('{artists}', words.artists) + closes)
+}
+const html = page('en')
+const spanish = page('es')
 const lost = [...assets, ...lines].filter(([, { used }]) => !used).map(([path]) => path)
 if (lost.length) throw new Error(`Nobody asks for ${lost.join(', ')}: its address changed in the code, and build.mjs has the old one`)
-await writeFile(join(DIST, 'index.html'), html.replace('{{app}}', named(/^app\..*\.js$/)).replace('{{site}}', named(/^site\..*\.css$/)))
+await mkdir(join(DIST, 'es'), { recursive: true })
+await Promise.all([writeFile(join(DIST, 'index.html'), html), writeFile(join(DIST, 'es/index.html'), spanish)])
 
 // Made small here, once, so the home server only hands them over. Not support.json: it can be changed where it is served.
 const SMALLER = new Set(['.js', '.css', '.html', '.svg', '.bin', '.json', '.txt'])

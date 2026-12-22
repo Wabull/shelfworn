@@ -10,6 +10,10 @@
 }
 html { -webkit-text-size-adjust: 100%; }
 body { color: var(--cream); font: 400 1rem/1.5 'Schibsted Grotesk', system-ui, sans-serif; -webkit-tap-highlight-color: transparent; -webkit-font-smoothing: antialiased; }
+.no-script { position: relative; z-index: 10; max-width: 42rem; margin: 0 auto; padding: 3rem 1.5rem; background: #000; }
+.no-script a { color: var(--cream); }
+body:has(.no-script) { overflow: auto; }
+body:has(.no-script) #enter { display: none; }
 ::selection { color: #241a30; background: var(--cream); }
 button { color: var(--ash); transition: color 0.2s, opacity 0.16s; touch-action: manipulation; }
 button:hover { color: var(--cream); background: none; }
