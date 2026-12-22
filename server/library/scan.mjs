@@ -159,12 +159,16 @@ export async function scanFolder(root, { onFolder = () => {}, stopped = () => fa
           skipped.push(path) // Do not follow an untrusted destination merely to describe it.
           return
         }
-        const target = await realpath(path).catch(() => null)
-        // A separately chosen root supplies its own files; do not index them twice through this link.
-        if (target && !isIn(pathKey(target), rootHome) && chosenHomes.some((home) => isIn(pathKey(target), home))) return
       }
       const info = await stat(path).catch(() => null)
-      if (info?.isDirectory()) return void (SKIP.test(entry.name) || links.push(path))
+      if (info?.isDirectory()) {
+        if (entry.isSymbolicLink()) {
+          const target = await realpath(path).catch(() => null)
+          // A separately chosen root supplies its own files; do not index them twice through this folder link.
+          if (target && !isIn(pathKey(target), rootHome) && chosenHomes.some((home) => isIn(pathKey(target), home))) return
+        }
+        return void (SKIP.test(entry.name) || links.push(path))
+      }
       if (!info?.isFile() || !kind) return
       /** @type {FileRecord} */
       const file = { path, root, size: info.size, mtime: Math.round(info.mtimeMs), kind }
