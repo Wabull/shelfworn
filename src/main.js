@@ -48,7 +48,14 @@ const [albums, { output, away, lyrics: canRead = false }, atFirst] = /** @type {
 if (!away) new EventSource('/api/alive') // the server stops by itself when the last window closes
 let language = languageFor(remember('language') ?? navigator.language)
 let words = WORDS[language]
-await askOnlineConsent(words, atFirst)
+if (atFirst?.needsOnlineConsent) {
+  // Let the introductory picture finish before a decision is shown over it.
+  signature?.ready()
+  await signature?.over
+  const intro = document.getElementById('signature')
+  if (intro) await Promise.all(intro.getAnimations().map((animation) => animation.finished.catch(() => {})))
+  await askOnlineConsent(words, atFirst)
+}
 if (!albums.length) {
   // Nothing to show yet: where the music is comes first, and then the page starts again.
   document.documentElement.lang = language

@@ -33,7 +33,7 @@ Assert-That ((Get-FileHash (Join-Path $data 'settings.json')).Hash -eq $settings
 Assert-That ((Get-FileHash (Join-Path $data 'library.json')).Hash -eq $libraryHash) 'library survives installation unchanged'
 node tools/upgrade-check.mjs $program after
 if ($LASTEXITCODE -ne 0) { throw '0.2.0 verification failed' }
-foreach ($phase in @('offline', 'missing')) {
+foreach ($phase in @('yes', 'mouse', 'offline', 'missing')) {
   node tools/upgrade-check.mjs $program $phase
   if ($LASTEXITCODE -ne 0) { throw "0.2.0 $phase setting verification failed" }
 }
