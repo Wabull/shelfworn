@@ -154,9 +154,10 @@ function add(folder, on = true) {
 }
 
 /** @param {Status['folders'][number]} folder @returns {Line} */
-function lineOf({ path, trouble, closed }) {
-  const says = trouble ? words[/** @type {const} */ (`folder_${trouble}`)] : closed ? fill(words.folders_closed, { n: closed }) : ''
-  return { path, on: true, says, wrong: Boolean(trouble) }
+function lineOf({ path, trouble, closed, skipped = [] }) {
+  const problem = trouble ? words[/** @type {const} */ (`folder_${trouble}`)] : closed ? fill(words.folders_closed, { n: closed }) : ''
+  const links = skipped.map((link) => fill(words.folder_link_skipped, { path: link }))
+  return { path, on: true, says: [problem, ...links].filter(Boolean).join(' '), wrong: Boolean(trouble || links.length) }
 }
 
 /** Follows the reading until it ends; then the collection is shown anew. @param {number} mine @param {number | null} version the discs already on screen @param {boolean} [closeIfSame] */

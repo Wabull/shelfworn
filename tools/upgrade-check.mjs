@@ -12,12 +12,27 @@ assert.ok(program && ['before', 'after', 'yes', 'mouse', 'offline', 'missing'].i
 const data = join(process.env.LOCALAPPDATA, 'Shelfworn')
 const music = join(process.env.RUNNER_TEMP, 'shelfworn-upgrade-music')
 const away = join(process.env.RUNNER_TEMP, 'shelfworn-upgrade-away')
+const extra = join(process.env.RUNNER_TEMP, 'shelfworn-upgrade-linked')
+const outsideLink = join(music, 'Linked')
 const snapshot = join(process.env.RUNNER_TEMP, 'shelfworn-upgrade.json')
 const shots = join(process.env.RUNNER_TEMP, 'shelfworn-upgrade-shots')
+/** A first-run scan can reload the page while it becomes ready.
+ * @template T @param {() => Promise<T>} work @returns {Promise<T>} */
+async function afterNavigation(work) {
+  for (let i = 0; ; i++) {
+    try { return await work() } catch (error) {
+      if (i >= 20 || !/Execution context was destroyed|Cannot find context|Inspected target navigated/.test(String(error))) throw error
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    }
+  }
+}
 if (phase === 'before') {
   await mkdir(join(music, 'Album'), { recursive: true })
   await writeFile(join(music, 'Album', 'track.flac'), flacFile({ artist: 'Upgrade Artist', album: 'Upgrade Album', number: 1 }))
   await symlink(join(music, 'Album'), join(music, 'Album alias'), 'junction')
+  await mkdir(extra, { recursive: true })
+  await writeFile(join(extra, 'track.flac'), flacFile({ artist: 'Linked Artist', album: 'Linked Album', title: 'Linked Song', number: 1 }))
+  await symlink(extra, outsideLink, 'junction')
   await mkdir(away, { recursive: true })
   await writeFile(join(away, 'track.flac'), flacFile({ artist: 'Away Artist', album: 'Away Album', title: 'Away Song', number: 1 }))
 }
@@ -37,7 +52,7 @@ try {
   const config = await page.evaluate(async () => (await fetch('/api/config')).json())
   assert.equal(config.about.version, phase === 'before' ? '0.1.0' : '0.2.0')
   if (phase === 'before') {
-    await page.evaluate(async (folders) => {
+    await afterNavigation(() => page.evaluate(async (folders) => {
       /** @param {string} path @param {object} body */
       const post = async (path, body) => {
         const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -47,7 +62,7 @@ try {
       await post('/api/library/folders', { folders })
       localStorage.setItem('volume', '0.375')
       localStorage.setItem('language', 'en')
-    }, [music, away])
+    }, [music, away]))
   }
   if (phase === 'after') {
     await page.waitForSelector('#lookup-consent[open]', { timeout: 30000 })
@@ -56,6 +71,7 @@ try {
     assert.equal(pending.online, false)
     assert.equal(pending.needsOnlineConsent, true)
     await mkdir(shots, { recursive: true })
+    assert.equal(await page.$('#signature'), null, 'the introduction no longer obscures the question')
     await page.screenshot({ path: join(shots, 'english.png') })
     await (await page.createCDPSession()).send('Emulation.setFocusEmulationEnabled', { enabled: true })
     await page.focus('#lookup-no')
@@ -87,6 +103,7 @@ try {
   } else if (phase === 'yes' || phase === 'mouse') {
     await page.waitForSelector('#lookup-consent[open]', { timeout: 30000 })
     if (phase === 'yes') {
+      await (await page.createCDPSession()).send('Emulation.setFocusEmulationEnabled', { enabled: true })
       await page.focus('#lookup-yes')
       await page.keyboard.press('Enter')
     } else await page.click('#lookup-no')
@@ -94,21 +111,21 @@ try {
   } else if (phase !== 'before') {
     assert.equal(await page.$('#lookup-consent[open]'), null, 'the answered question is not shown again')
   }
-  await page.waitForFunction(async () => {
+  await page.waitForFunction(async (count) => {
     const response = await fetch('/api/library', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
     const status = await response.json()
-    return status.phase === 'ready' && status.discs === 2
-  }, { timeout: 120000 })
-  const result = await page.evaluate(async () => {
+    return status.phase === 'ready' && status.discs === count
+  }, { timeout: 120000 }, phase === 'after' ? 2 : 3)
+  const result = await afterNavigation(() => page.evaluate(async () => {
     const status = await (await fetch('/api/library', { method: 'POST', body: '{}' })).json()
     const albums = await (await fetch('/api/albums')).json()
     const album = albums.find((/** @type {any} */ a) => a.title === 'Upgrade Album')
     const tracks = await (await fetch(`/api/tracks/${album.id}`)).json()
     return { status, albums, album, tracks, volume: localStorage.getItem('volume') }
-  })
+  }))
   assert.equal(result.status.folders[0].path.toLowerCase(), music.toLowerCase())
   assert.equal(result.volume, '0.375')
-  assert.equal(result.albums.length, 2, 'both albums remain and the junction adds no duplicate')
+  assert.equal(result.albums.length, phase === 'after' ? 2 : 3, 'the right albums appear and junctions add no duplicates')
   assert.ok(result.albums.some((/** @type {any} */ a) => a.title === 'Away Album'), 'the disconnected library record is retained')
   assert.equal(result.album.title, 'Upgrade Album')
   if (phase === 'before') {
@@ -131,9 +148,33 @@ try {
     assert.equal(result.tracks[0].title, 'Previously found song')
     assert.ok((await page.evaluate(async (id) => (await fetch(`/api/cover/${id}`)).ok, before.id)), 'the cached cover is served')
     const index = JSON.parse(await readFile(join(data, 'library.json'), 'utf8'))
-    for (const file of before.files) assert.ok(index.files.some((/** @type {any} */ now) => now.path === file.path && now.size === file.size && now.tags?.album === file.tags?.album), `missing indexed file ${file.path}`)
+    for (const file of before.files.filter((/** @type {any} */ f) => !f.path.toLowerCase().startsWith(outsideLink.toLowerCase() + '\\'))) assert.ok(index.files.some((/** @type {any} */ now) => now.path === file.path && now.size === file.size && now.tags?.album === file.tags?.album), `missing indexed file ${file.path}`)
     assert.equal(JSON.parse(await readFile(join(data, 'found.json'), 'utf8')).discs[before.id].found.year, 1999)
     assert.deepEqual(await readFile(join(data, 'covers', before.id)), JPEG)
+    assert.deepEqual(result.status.folders[0].skipped, [outsideLink], 'the excluded link is reported')
+    await page.evaluate(async (version) => {
+      const libraryModule = String('/src/library.js'), wordsModule = String('/src/words.js')
+      const { openMusic } = await import(libraryModule)
+      const { WORDS } = await import(wordsModule)
+      await openMusic(WORDS.es, version)
+    }, result.status.version)
+    await page.waitForSelector('#music[open]', { timeout: 30000 })
+    assert.ok((await page.$eval('#folders', (e) => e.textContent ?? '')).includes(outsideLink), 'Music folders shows the excluded link')
+    await page.evaluate(async (folders) => {
+      /** @type {HTMLDialogElement | null} */ (document.getElementById('music'))?.close()
+      const response = await fetch('/api/library/folders', { method: 'POST', body: JSON.stringify({ folders }) })
+      if (!response.ok) throw new Error(`folders: ${response.status}`)
+    }, [music, away, extra])
+    await page.waitForFunction(async () => {
+      const status = await (await fetch('/api/library', { method: 'POST', body: '{}' })).json()
+      return status.phase === 'ready' && status.discs === 3
+    }, { timeout: 120000 })
+    const added = await page.evaluate(async () => ({
+      status: await (await fetch('/api/library', { method: 'POST', body: '{}' })).json(),
+      albums: await (await fetch('/api/albums')).json()
+    }))
+    assert.deepEqual(added.status.folders[0].skipped ?? [], [])
+    assert.equal(added.albums.filter((/** @type {any} */ a) => a.title === 'Linked Album').length, 1, 'adding the destination restores the album without a duplicate')
   } else {
     assert.equal(result.status.online, phase === 'yes', 'the selected online decision is used')
     assert.equal(result.status.needsOnlineConsent, false)

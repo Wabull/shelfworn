@@ -22,7 +22,7 @@ import { readLyrics, readPicture, readTags } from './tags.mjs'
  * @typedef {'cloud_only' | 'away' | 'format' | 'empty_file' | 'unreadable' | null} Trouble why a track cannot sound
  * @typedef {{ id: string, title: string, seconds: number, codec: string, disc: number, number: number | null, trouble: Trouble, from?: number, to?: number }} Track
  * @typedef {{ needsOnlineConsent: boolean, phase: 'new' | 'looking' | 'reading' | 'ready', files: number, read: number, total: number, discs: number, version: number, art: number, online: boolean, asking: number,
- *   folders: { path: string, trouble: 'away' | 'closed' | 'empty' | null, closed: number }[] }} Status
+ *   folders: { path: string, trouble: 'away' | 'closed' | 'empty' | null, closed: number, skipped?: string[] }[] }} Status
  *   `new`: no folders chosen yet; `files`: found so far; `read` of `total`: how many were opened for their names; `version` changes with the discs;
  *   `art`: changes when a cover or a track's name is found; `online`: whether they may be looked for; `asking`: how many discs are still to be asked about
  * @typedef {{ asked: number, about: string, found: import('./identify.mjs').Found | null, cover: boolean, mediumChecked?: boolean, medium?: boolean }} Answer about one disc
@@ -122,7 +122,7 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
   let files = (kept?.reader === READER || kept?.reader === 2) && Array.isArray(kept.files)
     ? kept.files.filter((/** @type {FileRecord} */ f) => wanted().has(pathKey(f.root))).map((/** @type {FileRecord} */ f) => kept.reader === 2 && f.kind === 'audio' && !f.cloud ? { ...f, unread: true } : f)
     : []
-  /** By folder, what is wrong with it. @type {Map<string, { trouble: Status['folders'][number]['trouble'], closed: number }>} */
+  /** By folder, what is wrong with it. @type {Map<string, { trouble: Status['folders'][number]['trouble'], closed: number, skipped?: string[] }>} */
   let troubles = new Map()
   /** @type {Status['phase']} */
   let phase = folders.length ? 'ready' : 'new'
@@ -203,7 +203,7 @@ export async function openLibrary({ data = dataFolder(), before, scan = scanFold
       found.push(...got.files, ...was)
       count.files = before + got.files.length + was.length
       const music = found.some((f) => f.root === root && f.kind === 'audio')
-      wrong.set(root, { trouble: got.away ? 'away' : music ? null : got.closed.length ? 'closed' : 'empty', closed: got.closed.length })
+      wrong.set(root, { trouble: got.away ? 'away' : music ? null : got.closed.length ? 'closed' : 'empty', closed: got.closed.length, ...(got.skipped?.length ? { skipped: got.skipped } : {}) })
     }
     troubles = wrong
     /** @type {FileRecord[]} */
