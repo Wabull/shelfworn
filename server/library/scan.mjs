@@ -126,7 +126,7 @@ async function walk(root, look, stopped) {
  * Goes through a folder and all inside it.
  * @param {string} root
  * @param {{ onFolder?: (files: number) => void, stopped?: () => boolean, marks?: typeof marksOf, folders?: string[] }} [how] `folders`: all the ones chosen
- * @returns {Promise<{ files: FileRecord[], closed: string[], away: boolean }>} `closed`: folders that could not be read; `away`: the folder itself is not there
+ * @returns {Promise<{ files: FileRecord[], closed: string[], away: boolean, skipped?: string[] }>} `skipped`: links outside the chosen folders; `away`: the folder itself is not there
  */
 export async function scanFolder(root, { onFolder = () => {}, stopped = () => false, marks = marksOf, folders = [root] } = {}) {
   /** @type {FileRecord[]} */
@@ -134,6 +134,9 @@ export async function scanFolder(root, { onFolder = () => {}, stopped = () => fa
   /** @type {string[]} */
   const closed = []
   const suspects = /** @type {FileRecord[]} */ ([])
+  const skipped = /** @type {string[]} */ ([])
+  const rootHome = pathKey(await real(root))
+  const chosenHomes = await homesOf(folders)
   let away = false
   const look = async (/** @type {string} */ dir) => {
     const inside = await readdir(dir, { withFileTypes: true }).catch(async (error) => {
@@ -151,9 +154,21 @@ export async function scanFolder(root, { onFolder = () => {}, stopped = () => fa
       if (entry.isDirectory()) return void (SKIP.test(entry.name) || dirs.push(path))
       // OneDrive's files and folders look like links: only what they are says it.
       if (!kind && !entry.isSymbolicLink()) return
-      if (entry.isSymbolicLink() && (await isStray(path, folders))) return
+      if (entry.isSymbolicLink()) {
+        if (await isStray(path, folders)) {
+          skipped.push(path) // Do not follow an untrusted destination merely to describe it.
+          return
+        }
+      }
       const info = await stat(path).catch(() => null)
-      if (info?.isDirectory()) return void (SKIP.test(entry.name) || links.push(path))
+      if (info?.isDirectory()) {
+        if (entry.isSymbolicLink()) {
+          const target = await realpath(path).catch(() => null)
+          // A separately chosen root supplies its own files; do not index them twice through this folder link.
+          if (target && !isIn(pathKey(target), rootHome) && chosenHomes.some((home) => isIn(pathKey(target), home))) return
+        }
+        return void (SKIP.test(entry.name) || links.push(path))
+      }
       if (!info?.isFile() || !kind) return
       /** @type {FileRecord} */
       const file = { path, root, size: info.size, mtime: Math.round(info.mtimeMs), kind }
@@ -175,7 +190,7 @@ export async function scanFolder(root, { onFolder = () => {}, stopped = () => fa
   if (!away && !(await isThere(root))) away = true
   if (away) return { files: [], closed: [], away }
   files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
-  return { files, closed, away }
+  return { files, closed, away, ...(skipped.length ? { skipped: skipped.sort() } : {}) }
 }
 
 // --- Where somebody may keep their music ------------------------------------------------------------------

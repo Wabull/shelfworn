@@ -297,7 +297,7 @@ test('music behind a link is found, and each folder is gone through once whereve
   await link('music/Nowhere', 'not there')
   const chosen = [music, join(dir, 'far')]
   const { files, closed } = await scanFolder(music, { folders: chosen, marks: async (paths) => paths.map(() => 0) })
-  assert.deepEqual(files.map((f) => f.path.slice(music.length + 1)), ['A friend\\Beto\\Four\\1.flac', 'A friend\\Beto\\Three\\1.flac', 'Ana\\One\\1.flac', 'Ana\\Two\\1.flac'])
+  assert.deepEqual(files.map((f) => f.path.slice(music.length + 1)), ['Ana\\One\\1.flac', 'Ana\\Two\\1.flac'])
   assert.deepEqual(closed, [])
   assert.deepEqual(await countDiscs(music, 4000, chosen), { discs: 4, more: false })
 })
@@ -393,7 +393,8 @@ test('empty folders, broken indexes, and folders taken from B-Side', async () =>
   const heir = await openLibrary({ data: join(dir, 'data2'), before: join(dir, 'bside.json') })
   await heir.refresh()
   assert.equal(heir.albums.length, 1)
-  assert.deepEqual(JSON.parse(await readFile(join(dir, 'data2/settings.json'), 'utf8')), { folders: [join(dir, 'music')], online: false })
+  assert.deepEqual(JSON.parse(await readFile(join(dir, 'data2/settings.json'), 'utf8')), { folders: [join(dir, 'music')], online: false, lookupConsent: 'answered' })
+  assert.equal((await openLibrary({ data: join(dir, 'data2') })).status().needsOnlineConsent, false)
   assert.equal((await openLibrary({ data: join(dir, 'bad') })).status().phase, 'new')
   assert.deepEqual(cleanFolders(['D:\\Music\\', 'd:\\music', 'D:\\Music\\Jazz', 'E:\\', 'relative', 7, '\\\\nas\\share\\x']), ['d:\\music', 'E:\\', '\\\\nas\\share\\x'])
 })
@@ -532,4 +533,23 @@ test('concurrent saves of settings and index do not race on temporary files', as
   const saved = JSON.parse(await readFile(join(data, 'settings.json'), 'utf8'))
   assert.deepEqual(saved.folders, [music])
   assert.equal(typeof saved.online, 'boolean')
+})
+
+test('skipped linked folders are shown until the target is chosen, without duplicate albums', async () => {
+  const dir = await folder({
+    'music/Own/1.flac': flacFile({ artist: 'Ana', album: 'Own', title: 'One', number: 1 }),
+    'other/More/1.flac': flacFile({ artist: 'Beto', album: 'More', title: 'Two', number: 1 })
+  })
+  const music = join(dir, 'music'), other = join(dir, 'other'), link = join(music, 'Link')
+  await symlink(other, link, 'junction')
+  const library = await openLibrary({ data: join(dir, 'data') })
+  await library.setFolders([music])
+  await until(library)
+  assert.deepEqual(library.status().folders[0].skipped, [link])
+  assert.deepEqual(library.albums.map((a) => a.title), ['Own'])
+  await library.setFolders([music, other])
+  await until(library)
+  assert.deepEqual(library.status().folders[0].skipped ?? [], [])
+  assert.deepEqual(library.albums.map((a) => a.title).sort(), ['More', 'Own'])
+  assert.equal(library.albums.find((a) => a.title === 'More')?.tracks, 1)
 })

@@ -7,7 +7,7 @@ import { openProgram } from './app.mjs'
 const dir = await mkdtemp(join(tmpdir(), 'shelfworn-first-pad-'))
 try {
   await mkdir('stages/qa-ui', { recursive: true })
-  const data = join(dir, 'data'); await mkdir(data); await writeFile(join(data, 'settings.json'), JSON.stringify({ folders: [], online: false }))
+  const data = join(dir, 'data'); await mkdir(data); await writeFile(join(data, 'settings.json'), JSON.stringify({ folders: [], online: false, lookupConsent: 'answered' }))
   const app = await openProgram({ program: resolve('node_modules/electron/dist/electron.exe'), flags: [resolve('.')], env: { SHELFWORN_DATA: data, LOCALAPPDATA: join(dir, 'local') } })
   try {
     const { page } = app

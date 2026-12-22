@@ -28,7 +28,7 @@ const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(r
 await mkdir(join(music, 'Nobody', '2001 - Heard'), { recursive: true })
 // Nobody is asked about discs that do not exist.
 await mkdir(data)
-await writeFile(join(data, 'settings.json'), JSON.stringify({ folders: [], online: false }))
+await writeFile(join(data, 'settings.json'), JSON.stringify({ folders: [], online: false, lookupConsent: 'answered' }))
 for (let n = 1; n <= 8; n++) await copyFile('test/tone.flac', join(music, 'Nobody', '2001 - Heard', `0${n} Tone ${n}.flac`))
 for (let i = 1; i <= 12; i++) {
   const disc = join(music, `Artist ${i % 4}`, `Disc ${i}`)

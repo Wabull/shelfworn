@@ -7,7 +7,7 @@ You need Windows 10 or 11, 64 bits. Nothing else: no account, no administrator.
 1. [Download the installer](https://github.com/icacerescai/shelfworn/releases/latest/download/Shelfworn-Setup.exe) and open it.
 2. **The installer is not signed**, so Windows may say *“Windows protected your PC”*. Choose **More info**, and then **Run anyway** if you trust the download.
 3. It installs by itself, leaves an icon on the desktop and in the Start menu, and opens.
-4. It shows the folders where it found music. Tick yours, or press *Browse…* and choose another one from the list of drives and folders, with the mouse, the keyboard or a gamepad. An external disk or a network folder works too. Looking things up on the internet is off, and stays off unless you tick it there.
+4. It shows the folders where it found music. Tick yours, or press *Browse…* and choose another one from the list of drives and folders, with the mouse, the keyboard or a gamepad. An external disk or a network folder works too. On a new installation, looking things up on the internet is off unless you tick it there. When upgrading from 0.1.0, Shelfworn asks before making any online lookup.
 
 **The code is written with AI.** All of it is here, if you prefer to read it first.
 
@@ -103,7 +103,7 @@ The buttons are named as on your pad: Sony (✕ ○ □ △, L1 R1 L2 R2) or Xbo
 - It reports nothing to anybody.
 - What it knows of your discs is kept in `%LOCALAPPDATA%\Shelfworn`. The next time it opens at once, and reads only what changed.
 
-**What it looks for on the internet, if you want.** It is off until you turn it on in *Music folders*. Then, if a disc has no track names, year or front cover, it asks [MusicBrainz](https://musicbrainz.org) and the [Cover Art Archive](https://coverartarchive.org). It asks about one disc at a time, and only says the artist, the title and how many tracks there are. It uses the answer only when it is sure which disc it is. The same switch also looks for lyrics, with [LRCLIB](https://lrclib.net), but only for a track that has none in its file or in an .lrc beside it, and only when you play it: it says the artist, the title, the album and the length of that track. Synced lyrics work like an .lrc. It never replaces what you have, and does not write it in your files. You can switch it off again there. [Privacy](privacy.md).
+**What it looks for on the internet, if you want.** On a new installation it is off until you turn it on in *Music folders*; when upgrading from 0.1.0, Shelfworn asks before making any online lookup. Then, if a disc has no track names, year or front cover, it asks [MusicBrainz](https://musicbrainz.org) and the [Cover Art Archive](https://coverartarchive.org). It asks about one disc at a time. The privacy policy describes what each request can contain. It uses the answer only when it is sure which disc it is. The same switch also looks for lyrics, with [LRCLIB](https://lrclib.net), but only for a track that has none in its file or in an .lrc beside it, and only when you play it: it says the artist, the title, the album and the length of that track. Synced lyrics work like an .lrc. It never replaces what you have, and does not write it in your files. You can switch it off again there. [Privacy](privacy.md).
 
 ## What it plays
 

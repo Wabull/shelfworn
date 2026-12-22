@@ -34,3 +34,33 @@ jobs:
       - run: node tools/controller-first.mjs
       - run: node tools/controller-electron.mjs
       - run: node tools/video-electron-all.mjs --software
+
+  upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npm run installer
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Shelfworn-Setup-upgrade-test
+          path: dist/Shelfworn-Setup.exe
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upgrade from the published 0.1.0
+        shell: powershell
+        run: |
+          [Environment]::CurrentDirectory = $PWD
+          & tools\upgrade.ps1 (Resolve-Path dist\Shelfworn-Setup.exe).Path
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() }}
+        with:
+          name: upgrade-consent-screenshots
+          path: ${{ runner.temp }}/shelfworn-upgrade-shots/
+          if-no-files-found: ignore
+          retention-days: 7

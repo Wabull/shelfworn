@@ -4,3 +4,4 @@ export const openMusic = async () => {}
 export const forVersion = () => {}
 /** @param {string} text @param {Record<string, string | number>} what */
 export const fill = (text, what) => text.replace(/\{(\w+)\}/g, (_, key) => String(what[key] ?? ''))
+export const askOnlineConsent = async () => {}
