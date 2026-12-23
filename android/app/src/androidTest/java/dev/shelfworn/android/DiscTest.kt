@@ -210,11 +210,19 @@ class DiscTest {
         assertEquals(before + back + on, place(), 0.08)
         // Let go right before the end of the song: the disc takes it over the border, and the player after it.
         hand(((9 - place() - 0.8) / 2).coerceAtLeast(0.1)) { 2.0 }
+        // What is on its way out goes at twice the speed, and slowing down from there takes it a sixth of a second further.
+        val from = SystemClock.elapsedRealtime()
+        val left = place() + deck.output!!.delay(System.nanoTime()) + 0.17
         main { deck.release() }
         waitUntil("the player has it back") { deck.state == Deck.State.WARM }
         waitUntil("in the next song") { main { controller.currentMediaItem?.mediaId } == "song 2" }
         assertTrue(main { controller.isPlaying })
-        assertTrue("from its start", place() < 6)
+        Thread.sleep(300)
+        // However long it took to give it back, the song is where it would be if it had begun when the one before it ended.
+        val passed = (SystemClock.elapsedRealtime() - from) / 1000.0
+        val there = place()
+        say("over the border and given back after ${"%.2f".format(passed)} s: at ${"%.2f".format(there)} s of the next song, out of ${"%.2f".format(left + passed - 9)}")
+        assertEquals("from its start", left + passed - 9, there, 0.35)
         // A pause keeps what was read, and only lets go of the way out.
         main { controller.pause() }
         waitUntil("the way out is shut") { deck.output == null }

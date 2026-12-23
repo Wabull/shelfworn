@@ -530,7 +530,10 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
         return if (found != null && found.likeness > 0.8) from + found.at.toDouble() else near
     }
     companion object {
-        /** Seconds one takes to give way to the other. */
-        const val MIX = 0.04
+        /**
+         * Seconds one takes to give way to the other. Android does not count what its change of sample rate takes, so they may be
+         * up to a millisecond apart, and while both sound they take away from each other: no longer than it has to be.
+         */
+        const val MIX = 0.006
     }
 }
