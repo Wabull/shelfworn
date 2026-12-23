@@ -309,8 +309,8 @@ try {
   await finger('DOWN', round[0])
   const grabbed = await until(async () => { const d = await heardAt(); return d.scratching && d.rate === 0 && Number.isFinite(d.tapeAt) && d }, 'the disc under the finger, as Android says')
   await wait(1500)
-  const still = await heardAt()
-  assert.ok(Math.abs(still.at - grabbed.at) < 0.02, `it goes on under a still finger: from ${JSON.stringify(grabbed)} to ${JSON.stringify(still)}`)
+  const resting = await heardAt()
+  assert.ok(Math.abs(resting.at - grabbed.at) < 0.02, `it goes on under a still finger: from ${JSON.stringify(grabbed)} to ${JSON.stringify(resting)}`)
   // Each place is given the time to be seen: of several in one picture the page only hears of the last.
   const goes = async (/** @type {{ x: number, y: number }[]} */ points) => {
     for (const point of points) {

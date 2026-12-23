@@ -11,6 +11,7 @@ function hand() {
   const canvas = /** @type {any} */ (Object.assign(new EventTarget(), { style: {}, classList: { add() {}, remove() {} }, setPointerCapture() {} }))
   /** @type {{ grabs: number, taps: number, others: number, stills: boolean[], fingers: number[] }} */
   const heard = { grabs: 0, taps: 0, others: 0, stills: [], fingers: [] }
+  /** @type {{ at: number, of: number, rate: number, scratching: boolean, session: number, tapeAt?: number }} */
   const place = { at: 1, of: 100, rate: 1, scratching: false, session: 1 }
   const player = /** @type {any} */ ({
     grab: () => Boolean(++heard.grabs), turn() {}, release: (/** @type {boolean} */ still) => void heard.stills.push(Boolean(still)),
