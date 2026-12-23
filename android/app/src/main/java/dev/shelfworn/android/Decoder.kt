@@ -103,6 +103,7 @@ private class PlayersPackets(context: Context, private val uri: Uri) : Packets, 
     private var sound: Format? = null
     private var bytes = ByteArray(1 shl 16)
     private var count = 0
+    private var ended = false
     val format: Format
     val seconds get() = map!!.durationUs.let { if (it == C.TIME_UNSET) 0.0 else it / 1e6 }
 
@@ -124,13 +125,13 @@ private class PlayersPackets(context: Context, private val uri: Uri) : Packets, 
         input = DefaultExtractorInput(source, position, if (length == C.LENGTH_UNSET.toLong()) length else position + length)
     }
     private fun step(): Boolean = when (extractor.read(input, place)) {
-        Extractor.RESULT_END_OF_INPUT -> false
+        Extractor.RESULT_END_OF_INPUT -> { ended = true; false }
         Extractor.RESULT_SEEK -> { open(place.position); true }
         else -> true
     }
     override fun next(): Packets.Packet? {
-        // The last one may come with the news that there are no more.
-        while (ready.isEmpty()) if (!step() && ready.isEmpty()) return null
+        // The last one may come with the news that there are no more, and past that an extractor is not to be asked again: that of FLAC fails.
+        while (ready.isEmpty()) if (ended || (!step() && ready.isEmpty())) return null
         return ready.removeFirst()
     }
     override fun seek(time: Long) {
@@ -138,6 +139,7 @@ private class PlayersPackets(context: Context, private val uri: Uri) : Packets, 
         extractor.seek(to.position, to.timeUs)
         ready.clear()
         count = 0
+        ended = false
         open(to.position)
     }
     override fun close() { extractor.release(); source.close() }

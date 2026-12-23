@@ -115,6 +115,38 @@ class DiscTest {
         }
     }
 
+    /** How many frames late the sound is, against what the song has at `from`: the best of all within 1500. */
+    private fun late(pcm: ShortArray, from: Int, rate: Int, zero: Double): Int {
+        fun off(late: Int, step: Int): Double { var sum = 0.0; for (i in from until from + 4000 step step) { val t = zero + (i - late).toDouble() / rate; val l = pcm[i * 2] / 32768.0 - Tones.left(t); val r = pcm[i * 2 + 1] / 32768.0 - Tones.right(t); sum += l * l + r * r }; return sum }
+        return (-1500..1500).minBy { off(it, 7) }
+    }
+    @Test fun eachFileIsCountedFromItsFirstFrameToItsLast() {
+        val wrong = ArrayList<String>()
+        for (format in formats) for (n in 0..2) Decoder(context, song(format, "part$n"), null).use { file ->
+            var pcm = ShortArray(0)
+            var frames = 0
+            var first = 0L
+            fun read(most: Int) {
+                frames = 0
+                pcm = ShortArray(most * 2)
+                while (frames < most) { val some = file.read(); if (some < 0) break; if (frames == 0) first = file.at; val taken = minOf(some, most - frames); System.arraycopy(file.pcm, 0, pcm, frames * 2, taken * 2); frames += taken }
+            }
+            read(500_000)
+            val rate = file.rate
+            val start = late(pcm, 1600, rate, 9.0 * n)
+            val end = late(pcm, frames - 6000, rate, 9.0 * n)
+            // The end is read again, as going on past it must do no harm, and then a place in the middle.
+            val more = file.read()
+            file.seek(4L * rate)
+            read(20_000)
+            val middle = late(pcm, 8000, rate, 9.0 * n + first.toDouble() / rate)
+            say("$format, song ${n + 1} alone: $frames, rate $rate, late at the start by $start, at the end by $end, after a seek by $middle, then $more")
+            if (abs(start) > 1 || abs(end) > 1) wrong.add("$format, song ${n + 1}: $start frames late at the start, $end at the end")
+            if (more >= 0) wrong.add("$format, song ${n + 1} goes on after its end")
+        }
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+    }
+
     @Test fun theSongsOfADiscFollowOneAnotherBothWays() {
         val wrong = ArrayList<String>()
         for (format in formats) {
