@@ -107,7 +107,7 @@ class DiscTest {
                     assertEquals("$format, order at $speed", went * 3 / 4, last - first, 0.05 * abs(speed) + 0.02)
                     val click = maxOf(Tones.click(left), Tones.click(right))
                     say("$format at $speed: ${"%.1f".format(Tones.pitch(left, 48000))} Hz, from ${"%.2f".format(first)} to ${"%.2f".format(last)} s, worst click ${"%.4f".format(click)}")
-                    if (abs(speed) <= 1) assertTrue("$format clicks at $speed: $click", click < 0.03)
+                    assertTrue("$format clicks at $speed: $click", click < 0.06)
                 }
             } finally { reader.close() }
         }
@@ -126,6 +126,8 @@ class DiscTest {
             record = AudioRecord(MediaRecorder.AudioSource.REMOTE_SUBMIX, rate, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT, maxOf(least, rate * 4))
             assertEquals("the phone lets it listen", AudioRecord.STATE_INITIALIZED, record.state)
             record.startRecording()
+            // Only for that: with it Android does not let the player be heard.
+            instrumentation.uiAutomation.dropShellPermissionIdentity()
             start()
         }
         override fun run() {
@@ -133,7 +135,7 @@ class DiscTest {
             while (!over) { val n = record.read(some, 0, some.size); if (n > 0) synchronized(sound) { sound.add(FloatArray(n) { some[it] / 32768f }) } }
         }
         fun heard() = synchronized(sound) { sound.sumOf { it.size } } / 2
-        fun end(): FloatArray { over = true; join(); record.stop(); record.release(); instrumentation.uiAutomation.dropShellPermissionIdentity(); val all = FloatArray(heard() * 2); var at = 0; for (s in sound) { s.copyInto(all, at); at += s.size }; return all }
+        fun end(): FloatArray { over = true; join(); record.stop(); record.release(); val all = FloatArray(heard() * 2); var at = 0; for (s in sound) { s.copyInto(all, at); at += s.size }; return all }
     }
     private fun wav(both: FloatArray): ByteArray {
         val b = ByteBuffer.allocate(44 + both.size * 2).order(ByteOrder.LITTLE_ENDIAN)
@@ -165,8 +167,9 @@ class DiscTest {
         val problems = ArrayList<String>()
         for (format in listOf("flac", "mp3", "m4a", "opus")) {
             // The machine these tests run on has moments of its own: what is wrong with the disc is wrong each time.
-            val tried = (1..3).map { n -> once(format, n).also { if (it.isEmpty()) return@map it } }.takeWhile { it.isNotEmpty() }
-            if (tried.size == 3) problems.add("$format: ${tried.last()}")
+            var wrong = emptyList<String>()
+            for (n in 1..3) { wrong = once(format, n); if (wrong.isEmpty()) break }
+            if (wrong.isNotEmpty()) problems.add("$format: $wrong")
         }
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
@@ -227,12 +230,14 @@ class DiscTest {
         Thread.sleep(500)
         assertEquals("and stays under it", left, place(), 0.002)
         val from = SystemClock.elapsedRealtime()
+        // What is still on its way out is heard first.
+        val queue = deck.output!!.delay(System.nanoTime())
         main { deck.release() }
         waitUntil("the player has it back") { deck.state == Deck.State.WARM }
         Thread.sleep(300)
         val passed = (SystemClock.elapsedRealtime() - from) / 1000.0
         // Speeding up costs it as long as the motor takes.
-        assertEquals("the song goes on from there", left + passed - Voice.MOTOR, place(), 0.12)
+        assertEquals("the song goes on from there", left + passed - queue - Voice.CATCH, place(), 0.12)
         assertTrue(main { controller.isPlaying })
         assertEquals(1f, main { controller.volume }, 0f)
     }

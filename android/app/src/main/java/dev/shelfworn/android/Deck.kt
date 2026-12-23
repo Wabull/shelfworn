@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -226,7 +227,6 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
     private var awake = true
     private var mine = false
     private var since = 0L
-    private var told = 0L
     private var brought = 0L
     /** Seconds the player takes from being told to go somewhere to being heard there: learnt as it goes. */
     private var lead = 0.25
@@ -237,6 +237,7 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
     private var last = DeckOutput.Place(0.0, 1.0)
     private val gaps = ArrayList<Double>()
     /** A moment of the player's clock, and the frame it is in the window. */
+    private var likeness = 0.0
     private var match: Pair<Double, Double>? = null
     private val ticking = Runnable { tick() }
 
@@ -260,7 +261,7 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
     fun grab(): Boolean {
         if (state == State.HELD || state == State.WAITING) return true
         if (sounds) {
-            if (state == State.MIXING) output!!.voice.fade(1f, 0.006)
+            if (state == State.MIXING) output!!.voice.fade(1f, 0.003)
             player.volume = 0f
             output!!.voice.grab()
             ear.stop()
@@ -333,7 +334,7 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
         brought = System.nanoTime()
     }
     private fun report(last: Boolean = false) {
-        told = System.nanoTime()
+
         val at = at() ?: (player.currentPosition / 1000.0)
         listener?.invoke(Report(at, if (sounds) place().rate else 1.0, state == State.HELD || state == State.WAITING, !last))
     }
@@ -369,7 +370,7 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
                 if (player.volume == 1f && waited > MIX + late + 0.02) { become(State.WARM); report(true); return look() }
             }
         }
-        if (state >= State.WAITING && now - told > 33_000_000) report()
+        if (state >= State.WAITING) report()
         main.removeCallbacks(ticking)
         main.postDelayed(ticking, when (state) { State.WARM -> 100L; State.HELD, State.LOOSE -> 16L; State.MIXING, State.WAITING -> 4L; else -> 20L })
     }
@@ -380,8 +381,8 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
         val at = first + player.currentPosition / 1000.0
         if (reader!!.failed || waited > 3) { become(State.WARM); report(true); return look() }
         if (music == null || out.frames() == 0L || !reader!!.ready((at * music.rate).toLong())) return
-        // It is heard a little after it is written, when the player will be a little further on.
-        last = DeckOutput.Place((at + out.delay(System.nanoTime())) * music.rate, 1.0)
+        // It stops where it was heard: the player goes quiet, and the disc is still until it is turned.
+        last = DeckOutput.Place(at * music.rate, 0.0)
         opened = out.frames() + 2 * out.burst
         out.voice.start(music, last.frame)
         player.volume = 0f
@@ -427,6 +428,7 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
             val doubt = (reader!!.doubt * 1.5 * music.rate).toInt()
             val from = near - doubt
             val found = if (piece.rate != music.rate || from < music.from || near + doubt + piece.mono.size > music.to) null else Alignment.find(piece.mono, music.mono(from, piece.mono.size + 2 * doubt))
+            likeness = found?.likeness ?: 0.0
             match = piece.time to (if (found != null && found.likeness > 0.8) from + found.at.toDouble() else near.toDouble())
         }
         val (time, frame) = match!!
@@ -434,6 +436,7 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
         if (gaps.size < 6) return null
         val middle = gaps.sorted().let { (it[2] + it[3]) / 2 }
         gaps.clear()
+        if (BuildConfig.DEBUG) Log.d("Disc", "the player is ${"%.1f".format(middle * 1000)} ms ahead, found with ${"%.3f".format(likeness)}, asked ${"%.0f".format(lead * 1000)} ms before")
         return middle
     }
     private companion object { const val MIX = 0.04 }

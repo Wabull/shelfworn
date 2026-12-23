@@ -83,7 +83,7 @@ JSON text, through `WebViewCompat.addWebMessageListener` with the name `android`
 | --- | --- |
 | `now` | what sounds, or whether it does, changed, or it moved to another second. The page counts the time in between |
 | `trouble` | a song could not be played: it goes on with the next one. When its storage went (`away`) it stays there, paused |
-| `scratch` | thirty times a second, from the grab until the music is as before: where the disc is, as it is heard, and how fast it goes, signed. The last one has `on: false`, whoever ended it |
+| `scratch` | sixty times a second, from the grab until the music is as before: where the disc is, as it is heard, and how fast it goes, signed. The last one has `on: false`, whoever ended it |
 | `volume` | it was changed with the telephone's buttons |
 | `insets` | the room the system's bars and the camera take, in CSS pixels |
 | `back` | the Back button or its gesture. The page goes one step back, or asks to `leave` |
@@ -102,7 +102,7 @@ What the native half does by itself, and does not ask the page: audio focus (it 
 
 ## The disc under a hand
 
-The page says what the hand does (`grab`, `turn`, `release`), and the app makes the sound. The page does not do it yet: this is the half that sounds.
+The page says what the hand does (`grab`, `turn`, `release`), and the app makes the sound. The page does not do it yet: this is the half that sounds. `android/web/scratch.js` gives the page what the player of the PC gives it, by the same names: `grab()`, `turn(deltaSeconds, atMilliseconds)`, `release()`, and a `position()` with `rate` and `scratching`. It has one more, `ready(on)`, for when the case of the disc that plays is opened or closed.
 
 Two ways were compared in December 2026.
 
@@ -117,7 +117,7 @@ Two ways were compared in December 2026.
 **The first one was chosen**, with `AudioTrack` and not Oboe: Oboe is a library in C++ and needs its tools to build, and would take off some milliseconds at most where a phone has a faster way than `AudioTrack` gets.
 
 - `SongReader.kt` keeps the music decoded some seconds each way in a `PcmWindow`. What comes next follows on; what came before is read in pieces, and joined where the two sound the same, because in some files a place is only a guess.
-- `Voice.kt` is the needle: it follows the hand over that window, and has no Android in it. A disc that is still makes no sound, and one that turns round goes through silence, as with a real needle: that is why it does not click.
+- `Voice.kt` is the needle: it follows the hand over that window, and has no Android in it. It has to feel as on the PC, so it does what `src/players/reel.js` does, with the same numbers: it follows the hand within 3 ms, goes silent in 3 ms under a still one, and speeds up again as `src/dj-feel.js` says. `VoiceTest` compares the two sample by sample.
 - `Deck.kt` puts it together. The player goes on in silence under the hand, so a call, another app, the headset and the notification go on being its business, and whatever stops it stops the disc, with the player left where the disc was. After the release the player is brought to where the disc is, still in silence; it is measured how far it is from the disc, by comparing the music itself, and when both sound the same at the same moment one gives way to the other. Until then the disc goes on making the sound, so there is no hurry and no gap.
 
 With the screen off or another app in front, the disc is let go by itself.

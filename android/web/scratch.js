@@ -1,0 +1,42 @@
+// The disc under a hand: what src/players/direct.js gives the page on the PC, with the sound made by the app.
+// docs/scratch-contract.md says what each means to the page, and docs/android.md what the app does with it.
+import { listen, tell } from './native.js'
+
+const FRESH = 100 // ms that what the app said of the disc is worth
+
+/** @param {() => boolean} playing @param {() => number} at where the music is, in seconds of the track */
+export function createScratch(playing, at) {
+  let held = false
+  /** What the app said last of the disc, from the grab until the music is as before. @type {{ at: number, rate: number, since: number } | null} */
+  let disc = null
+  const over = () => {
+    held = false
+    disc = null
+  }
+  listen((told) => {
+    if (told.event !== 'scratch' || !disc) return
+    if (told.on) disc = { at: told.at, rate: told.rate, since: performance.now() }
+    else over()
+  })
+  return {
+    /** The case is open and the disc in it plays, or no longer: a grab after it is heard at once. @param {boolean} on */
+    ready: (on) => void tell('ready', { on }).catch(() => {}),
+    grab() {
+      if (held || !playing()) return false
+      held = true
+      disc ??= { at: at(), rate: 0, since: performance.now() }
+      tell('grab').catch(over)
+      return true
+    },
+    /** @param {number} deltaSeconds @param {number} atMilliseconds */
+    turn(deltaSeconds, atMilliseconds) {
+      if (held && Number.isFinite(deltaSeconds) && Number.isFinite(atMilliseconds)) tell('turn', { by: deltaSeconds, at: atMilliseconds }).catch(() => {})
+    },
+    release() {
+      if (held) tell('release').catch(over)
+      held = false
+    },
+    /** Where the disc is while it is not simply playing, as it is heard. */
+    place: () => disc && { at: Math.max(0, disc.at + (disc.rate * Math.min(FRESH, performance.now() - disc.since)) / 1000), rate: disc.rate, scratching: true }
+  }
+}

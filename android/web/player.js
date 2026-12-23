@@ -2,6 +2,7 @@
 import { fetch } from './fetch.js'
 import { listen, tell } from './native.js'
 import { hello } from './hello.js'
+import { createScratch } from './scratch.js'
 
 /** @typedef {import('../../src/players/direct.js').Track & { path: string }} Track */
 const ARTWORK = 512 // pixels
@@ -32,12 +33,17 @@ export function createPlayer(_kind, { changed, heard, trouble }) {
   /** Each order to play leaves the ones before behind. */
   let turn = 0
   const fails = () => trouble('failed')
+  const at = () => Math.min(now.of, now.at + (now.playing ? (performance.now() - since) / 1000 : 0))
+  const { place, ...scratch } = createScratch(() => now.playing, at)
 
   listen((told) => {
     if (told.event === 'now') {
       now = told
       since = performance.now()
       changed({ playing: now.playing, albumId: now.albumId, trackId: now.trackId })
+    } else if (told.event === 'scratch' && !told.on) {
+      now = { ...now, at: told.at }
+      since = performance.now()
     } else if (told.event === 'volume') heard?.(told.level)
     else if (told.event === 'trouble') {
       const song = songs.get(told.trackId)
@@ -51,6 +57,7 @@ export function createPlayer(_kind, { changed, heard, trouble }) {
   })
 
   return {
+    ...scratch,
     ownsVolume: true,
     async play(albumId, trackId) {
       const mine = ++turn
@@ -82,6 +89,6 @@ export function createPlayer(_kind, { changed, heard, trouble }) {
     skip: (by) => tell('skip', { by }).then(() => {}, fails),
     volume: (level) => void tell('volume', { level }).catch(() => {}),
     seek: (at) => tell('seek', { at }).then(() => {}, fails),
-    position: () => (now.trackId ? { at: Math.min(now.of, now.at + (now.playing ? (performance.now() - since) / 1000 : 0)), of: now.of } : null)
+    position: () => (now.trackId ? { at: at(), rate: now.playing ? 1 : 0, scratching: false, ...place(), of: now.of } : null)
   }
 }

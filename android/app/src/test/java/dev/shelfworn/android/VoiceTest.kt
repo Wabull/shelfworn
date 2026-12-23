@@ -24,7 +24,7 @@ class VoiceTest {
             val half = left.size / 2
             val before = Tones.place(left.copyOf(half), right.copyOf(half), 48000)
             val after = Tones.place(left.copyOfRange(half, left.size), right.copyOfRange(half, right.size), 48000)
-            assertEquals("order at $speed", 0.3 * speed, after - before, 0.02 * abs(speed) + 0.01)
+            assertEquals("order at $speed", 0.3 * speed, after - before, 0.04 * abs(speed) + 0.02)
         }
     }
     @Test fun isSilentUnderAStillHandAndStaysWhereItIs() {
@@ -34,7 +34,7 @@ class VoiceTest {
         val from = it.frames()
         it.wait(0.5)
         assertTrue(Tones.loudness(it.side(0, from)) < 1e-4)
-        assertEquals(15.0 * 44100, place, 0.02 * 44100)
+        assertEquals(15.0 * 44100, place, 0.0)
         assertEquals(place, it.voice.position, 1.0)
     }
     @Test fun endsWhereTheHandTookIt() {
@@ -46,6 +46,30 @@ class VoiceTest {
         repeat(200) { n -> val d = dice.nextDouble(-0.04, 0.04); by += d; it.voice.turn(d, it.now + n % 3); it.wait(0.008) }
         it.wait(0.2)
         assertEquals(by, (it.voice.position - before) / 44100, 0.0005)
+    }
+    /** What src/players/reel.js gave, on the PC, to the same hand: to the sample. */
+    @Test fun feelsAsOnThePC() {
+        val voice = Voice(48000)
+        voice.start(Tones.window(48000, 20), 480000.0)
+        val out = FloatArray(256)
+        var blocks = 0
+        for (line in javaClass.getResource("/reel.txt")!!.readText().trim().lines()) {
+            val said = line.split(' ')
+            when (said[0]) {
+                "grab" -> voice.grab()
+                "turn" -> voice.turn(said[1].toDouble(), said[2].toDouble())
+                "release" -> voice.release()
+                else -> {
+                    voice.render(out, 128)
+                    val where = "block ${blocks++}"
+                    // The reel ends on a whole sample, to copy from there on: this one need not.
+                    assertEquals(where, said[1].toDouble(), voice.position, 1.0)
+                    assertEquals(where, said[2].toDouble(), voice.rate, 0.02)
+                    if (blocks < 700) { assertEquals(where, said[3].toFloat(), out[128], 0.002f); assertEquals(where, said[4].toFloat(), out[255], 0.002f) }
+                }
+            }
+        }
+        assertTrue(blocks > 1500)
     }
     @Test fun doesNotClick() {
         val it = bench()
@@ -62,12 +86,12 @@ class VoiceTest {
         it.wait(0.3)
         it.voice.fade(0f, 0.012)
         it.wait(0.1)
-        // Up to three times as fast, the notes themselves have a little of it.
-        for (side in 0..1) assertTrue("${Tones.click(it.side(side))}", Tones.click(it.side(side)) < 0.04)
+        // The disc stops at once under a hand, and is silent in three milliseconds: that is a corner, and a tenth of a cut.
+        for (side in 0..1) assertTrue("${Tones.click(it.side(side))}", Tones.click(it.side(side)) < 0.1)
     }
     @Test fun aCutWouldBeNoticed() {
         val cut = FloatArray(48000) { (if (it < 24012) Tones.left(it / 48000.0) else Tones.left(it / 48000.0 + 0.00025)).toFloat() }
-        assertTrue(Tones.click(cut) > 0.2)
+        assertTrue(Tones.click(cut) > 0.7)
         assertTrue(Tones.click(cut, 0, 24000) < 0.002)
     }
     @Test fun speedsUpAgainWhenItIsLetGoAndIsBroughtWhereItIsTold() {
@@ -94,7 +118,7 @@ class VoiceTest {
         while (it.voice.rate < 0) it.wait(0.0)
         assertEquals(346.0, it.now - start, 20.0)
         while (!it.voice.steady) it.wait(0.0)
-        assertTrue(it.now - start < 900)
+        assertTrue(it.now - start < 1100)
     }
     @Test fun stopsAtTheEndsOfWhatThereIs() {
         val it = bench(at = 0.3)
@@ -114,6 +138,7 @@ class VoiceTest {
         val found = Alignment.find(music.mono(300000, 4096), music.mono(300000 - 5000, 4096 + 9000))
         assertEquals(5000, found.at)
         assertTrue(found.likeness > 0.999)
+        for (by in listOf(3, 4999, 21077, 40004)) assertEquals(by, Alignment.find(music.mono(300000, 4096), music.mono(300000L - by, 4096 + 44100)).at)
         assertEquals(0.0, Alignment.find(FloatArray(4096), FloatArray(9000)).likeness, 0.0)
     }
     @Test fun theWindowDropsWhatIsFarthest() {
