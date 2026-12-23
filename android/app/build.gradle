@@ -17,6 +17,10 @@ android {
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     buildFeatures { buildConfig true }
     sourceSets.main.assets.srcDir file('build/generated/shelfworn')
+    sourceSets.test.kotlin.srcDir file('src/sharedTest/java')
+    sourceSets.androidTest.kotlin.srcDir file('src/sharedTest/java')
+    // Made-up songs in each format: node tools/android-tones.mjs writes them, and needs ffmpeg.
+    sourceSets.androidTest.assets.srcDir file('build/generated/tones')
 }
 
 def pageDir = layout.buildDirectory.dir('generated/shelfworn/web')

@@ -46,6 +46,14 @@ export type Orders = {
   resume: [{}, {}]
   skip: [{ by: 1 | -1 }, {}]
   seek: [{ at: number }, {}]
+  /** The disc can be reached by a hand, or no longer: with the music around it at hand, a grab is heard at once */
+  ready: [{ on: boolean }, {}]
+  /** `failed` if nothing plays. The disc stops under the hand */
+  grab: [{}, {}]
+  /** `by`: seconds of music, signed; a whole turn is 1.8. `at`: when the hand did it, the `timeStamp` of the event */
+  turn: [{ by: number, at: number }, {}]
+  /** The disc speeds up again from where it is, and the music goes on */
+  release: [{}, {}]
   volume: [{ level: number }, {}]
   open: [{ url: string }, {}]
   leave: [{}, {}]
@@ -58,5 +66,7 @@ export type Told =
   | ({ event: 'now' } & Now)
   | { event: 'trouble', what: 'format' | 'unreadable' | 'file_gone' | 'away' | 'empty_file' | 'failed', trackId: string }
   | { event: 'volume', level: number }
+  /** The disc while a hand has it and until the music is as before: `at` seconds of the track, `rate` seconds of music per second, signed. `on: false` is the last, whoever ended it */
+  | { event: 'scratch', at: number, rate: number, held: boolean, on: boolean }
   | ({ event: 'insets' } & Insets)
   | { event: 'back' }

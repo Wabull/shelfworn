@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
     private val volumeObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) { emit(JSONObject().put("event", "volume").put("level", volume())) }
     }
+    private val onDisc = { it: Deck.Report -> emit(JSONObject().put("event", "scratch").put("at", it.at).put("rate", it.rate).put("held", it.held).put("on", it.on)) }
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val pending = pickerReply
         pickerReply = null
@@ -89,6 +90,8 @@ class MainActivity : ComponentActivity() {
         })
         val future = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         future.addListener({
+            if (page != null) deck()?.listener = onDisc
+            deck()?.away(!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
             controller = future.get().also { c ->
                 c.addListener(object : Player.Listener {
                     override fun onEvents(player: Player, events: Player.Events) { emitNow() }
@@ -117,6 +120,7 @@ class MainActivity : ComponentActivity() {
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 page = null
                 pickerReply = null
+                letGo()
                 (view.parent as? android.view.ViewGroup)?.removeView(view)
                 view.destroy()
                 web = WebView(this@MainActivity)
@@ -143,8 +147,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onResume() { super.onResume(); emitNow() }
+    override fun onStart() { super.onStart(); deck()?.away(false) }
+    override fun onStop() { deck()?.away(true); super.onStop() }
     override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); ViewCompat.requestApplyInsets(web) }
-    override fun onDestroy() { contentResolver.unregisterContentObserver(volumeObserver); controller?.release(); worker.shutdown(); web.destroy(); super.onDestroy() }
+    override fun onDestroy() { letGo(); deck()?.apply { if (listener === onDisc) listener = null }; contentResolver.unregisterContentObserver(volumeObserver); controller?.release(); worker.shutdown(); web.destroy(); super.onDestroy() }
 
     private fun isOrigin(uri: Uri) = uri.scheme == "https" && uri.host == "appassets.androidplatform.net" && (uri.port == -1 || uri.port == 443) && uri.userInfo == null
     private fun response(type: String, status: Int, body: ByteArray, headers: Map<String, String> = emptyMap()): WebResourceResponse =
@@ -210,11 +216,16 @@ class MainActivity : ComponentActivity() {
     private fun fail(proxy: JavaScriptReplyProxy, id: Int, error: String) = proxy.postMessage(JSONObject().put("id", id).put("error", error).toString())
     private fun emit(value: JSONObject) { page?.postMessage(value.toString()) }
     private fun emitNow() { emit(now().put("event", "now")) }
+    private fun deck(): Deck? = PlaybackService.deck
+    /** There is no page now, or another one: nobody holds the disc. */
+    private fun letGo() { deck()?.apply { release(); ready(false) } }
     private fun now(): JSONObject {
         val c = controller
+        // Under a hand the disc is what sounds, and the player goes on in silence somewhere else.
+        val held = deck()?.at()
         val extra = c?.currentMediaItem?.mediaMetadata?.extras
-        return JSONObject().put("playing", c?.isPlaying ?: false).put("albumId", extra?.getString("albumId") ?: JSONObject.NULL)
-            .put("trackId", c?.currentMediaItem?.mediaId ?: JSONObject.NULL).put("at", (c?.currentPosition ?: 0L) / 1000.0)
+        return JSONObject().put("playing", held != null || c?.isPlaying ?: false).put("albumId", extra?.getString("albumId") ?: JSONObject.NULL)
+            .put("trackId", c?.currentMediaItem?.mediaId ?: JSONObject.NULL).put("at", held ?: ((c?.currentPosition ?: 0L) / 1000.0))
             .put("of", (c?.duration?.takeIf { it > 0 } ?: 0L) / 1000.0)
     }
     private fun onMessage(message: WebMessageCompat, proxy: JavaScriptReplyProxy) {
@@ -223,7 +234,7 @@ class MainActivity : ComponentActivity() {
             val data = JSONObject(message.data ?: throw IllegalArgumentException())
             id = data.getInt("id")
             when (data.getString("do")) {
-                "hello" -> { page = proxy; reply(proxy, id, JSONObject().put("version", BuildConfig.VERSION_NAME)
+                "hello" -> { page = proxy; letGo(); deck()?.listener = onDisc; reply(proxy, id, JSONObject().put("version", BuildConfig.VERSION_NAME)
                     .put("android", "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
                     .put("formats", formats())
                     .put("now", now()).put("volume", volume()).put("insets", inset)) }
@@ -235,6 +246,10 @@ class MainActivity : ComponentActivity() {
                 "resume" -> { player().play(); reply(proxy, id, JSONObject()) }
                 "skip" -> { val c = player(); val by = data.getInt("by"); require(by == 1 || by == -1); if (by == 1) c.seekToNextMediaItem() else if (c.currentPosition > 3000) c.seekTo(0) else c.seekToPreviousMediaItem(); reply(proxy, id, JSONObject()) }
                 "seek" -> { val at = data.getDouble("at"); require(at.isFinite() && at >= 0); player().seekTo((at * 1000).toLong()); reply(proxy, id, JSONObject()) }
+                "ready" -> { player(); deck()?.ready(data.getBoolean("on")); reply(proxy, id, JSONObject()) }
+                "grab" -> { player(); if (deck()?.grab() == true) reply(proxy, id, JSONObject()) else fail(proxy, id, "failed") }
+                "turn" -> { val by = data.getDouble("by"); val at = data.getDouble("at"); require(by.isFinite() && at.isFinite()); deck()?.turn(by, at); reply(proxy, id, JSONObject()) }
+                "release" -> { deck()?.release(); reply(proxy, id, JSONObject()) }
                 "volume" -> { val level = data.getDouble("level"); require(level in 0.0..1.0); val audio = getSystemService(AUDIO_SERVICE) as AudioManager; audio.setStreamVolume(AudioManager.STREAM_MUSIC, (level * audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).toInt(), 0); reply(proxy, id, JSONObject()); emit(JSONObject().put("event", "volume").put("level", volume())) }
                 "open" -> { val uri = Uri.parse(data.getString("url")); require(uri.scheme == "https" && uri.host != null); startActivity(Intent(Intent.ACTION_VIEW, uri)); reply(proxy, id, JSONObject()) }
                 "leave" -> { reply(proxy, id, JSONObject()); moveTaskToBack(true) }
