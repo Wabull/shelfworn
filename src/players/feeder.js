@@ -1,6 +1,8 @@
 // A worker: reads the album's files a piece at a time, decodes them ahead and hands them to the reel
 // as one tape. Away from the page's own thread, so the music goes on when the picture does not.
 import { openSound } from '../sounds/open.js'
+import { blocks, convert, lengthOf } from './decode.js'
+import { capacity, CHUNK, HISTORY } from './window.js'
 
 /**
  * What the page asks for, and what it is told. `rate`: an output at this rate is needed, and comes
@@ -8,10 +10,10 @@ import { openSound } from '../sounds/open.js'
  * @typedef {{ id: string, from?: number, to?: number }} Wanted a track; `from` and `to` are its part of a file that has more
  * @typedef {{ run: number, tracks: Wanted[], first: number, at: number, ahead: number } | { quit: true } | { reel: MessagePort, rate: number }} Ask
  * `waits`: the disk went, and it will go on if it comes back soon; `lost`: it did not.
- * @typedef {{ session: number, rate?: number, begin?: true, start?: { at: number, index: number, from: number, seconds?: number }, broken?: string, index?: number, waits?: true, lost?: true, over?: true }} Told
+ * @typedef {{ session: number, rate?: number, begin?: number, start?: { at: number, index: number, seconds: number }, broken?: string, index?: number, waits?: true, lost?: true, over?: true }} Told
  */
 
-const PIECE = 1 << 20 // bytes asked for at a time
+const PIECE = 1 << 17 // bytes asked for at a time
 const PATIENCE = 15 // times a piece is asked for again when the connection fails, a minute and a half in all
 const CUT = 4 // times it is when it comes cut short: a damaged disk does that always
 const DISK = 60000 // how long a disk that went is waited for: later, music that starts by itself is a fright
@@ -20,8 +22,8 @@ let session = 0
 let ahead = 12
 /** @type {{ port: MessagePort, rate: number } | null} */
 let reel = null
-let sent = 0
 let played = 0
+let scratched = false
 /** Woken each time something arrives. @type {Set<() => void>} */
 const waiting = new Set()
 const beat = () => /** @type {Promise<void>} */ (new Promise((resolve) => waiting.add(resolve)))
@@ -83,127 +85,203 @@ async function openFile(id) {
   return { total, read: async (from, size = PIECE) => (from < head.length ? head.slice(from, from + size) : read(from, size)) }
 }
 
-/** Two channels out of any number: what is in the middle or behind is heard on both sides. @param {Float32Array<ArrayBuffer>[]} planes */
-function toStereo(planes) {
-  if (planes.length < 3) return planes
-  const [left, right, ...more] = planes
-  // As they come: left, right, middle, lowest, and those behind. With four there is no middle.
-  const four = planes.length === 4
-  const sides = more.filter((_, i) => four || (i !== 0 && (i !== 1 || planes.length === 5)))
-  const middle = four ? null : more[0]
-  const loud = 1 / (1 + (middle ? Math.SQRT1_2 : 0) + (sides.length ? Math.SQRT1_2 : 0))
-  return [left, right].map((own, side) => own.map((v, i) => {
-    const behind = sides.reduce((sum, plane, k) => sum + (k % 2 === side ? plane[i] : 0), 0)
-    return (v + (middle ? middle[i] : 0) * Math.SQRT1_2 + behind * Math.SQRT1_2) * loud
-  }))
-}
-
-/** Sends one track to the reel. @param {Wanted} wanted @param {number} index @param {number} at seconds into it @param {number} mine @param {{ begun: boolean }} tape */
-async function feed({ id, from = 0, to }, index, at, mine, tape) {
-  const sound = await openSound(await openFile(id))
-  const { config } = sound
-  if (mine !== session) return
-  // A track can be a part of its file.
-  const begins = Math.round(from * sound.rate)
-  const ends = Math.min(sound.samples, to === undefined ? Infinity : Math.round(to * sound.rate))
-  const first = Math.max(0, Math.min(begins + Math.round(at * sound.rate), ends - 1))
-  let { early, pieces } = await sound.from(first) // `early`: decoded but not asked for
-  let left = ends - first
-  if (reel?.rate !== sound.rate) {
-    // Another rate needs another output: what is on the tape is heard first.
-    while (tape.begun && mine === session && played < sent) await beat()
-    if (mine !== session) return
-    tell({ session: mine, rate: sound.rate })
-    while (mine === session && reel?.rate !== sound.rate) await beat()
-    tape.begun = false
-  }
-  if (mine !== session || !reel) return
-  const { port, rate } = reel
-  if (!tape.begun) {
-    tape.begun = true
-    sent = played = 0
-    port.postMessage({ start: mine })
-    tell({ session: mine, begin: true })
-  }
-  tell({ session: mine, start: { at: sent, index, from: first - begins, ...(Number.isFinite(ends) ? { seconds: (ends - begins) / rate } : {}) } })
-  /** Puts on the tape what of this was asked for. @param {number} length @param {(skip: number, count: number) => Float32Array<ArrayBuffer>[]} take */
-  const give = (length, take) => {
-    const skip = Math.min(early, length)
-    const count = Math.min(length - skip, left)
-    early -= skip
-    if (!count || mine !== session) return
-    const planes = toStereo(take(skip, count))
-    left -= count
-    sent += count
-    port.postMessage({ session: mine, sound: planes }, planes.map((s) => s.buffer))
-  }
-  /** @type {unknown} */
-  let broken = null
-  const decoder = config && new AudioDecoder({
-    error: (error) => (broken = error),
-    output(data) {
-      if (data.sampleRate !== rate) broken = new Error('format') // half the sound was folded into it, and nothing said so
-      else give(data.numberOfFrames, (skip, count) => Array.from({ length: data.numberOfChannels }, (_, planeIndex) => {
-        const plane = new Float32Array(count)
-        data.copyTo(plane, { planeIndex, format: 'f32-planar', frameOffset: skip, frameCount: count })
-        return plane
-      }))
-      data.close()
-    }
-  })
-  try {
-    if (decoder && config) {
-      if (!(await AudioDecoder.isConfigSupported(config)).supported) throw new Error('format')
-      decoder.configure(config)
-      decoder.ondequeue = wake
-    }
-    let time = 0
-    for await (const some of pieces) {
-      if (mine !== session) return
-      for (const piece of some) {
-        if (piece instanceof Uint8Array) decoder?.decode(new EncodedAudioChunk({ type: 'key', timestamp: time++, data: piece }))
-        else give(piece[0].length, (skip, count) => piece.map((plane) => plane.slice(skip, skip + count)))
-      }
-      // What is still being decoded counts as here too.
-      while (mine === session && left > 0 && ((decoder && decoder.decodeQueueSize > 16) || sent - played > ahead * rate)) await beat()
-      if (broken) throw broken
-      if (mine !== session) return
-      if (left <= 0) break
-    }
-    if (left > 0) await decoder?.flush()
-    if (broken) throw broken
-  } finally {
-    if (decoder && decoder.state !== 'closed') decoder.close()
-  }
-}
+/** @typedef {{ index: number, at: number, end: number, first: number, last: number, rate: number }} Span
+ * at/end are on the reel. first/last are in the original file, excluding cue neighbours. */
 
 /** @param {Wanted[]} tracks @param {number} first @param {number} at @param {number} mine */
 async function run(tracks, first, at, mine) {
-  const tape = { begun: false }
-  let lost = false
-  for (let i = first; i < tracks.length && mine === session && !lost; i++) {
-    await feed(tracks[i], i, i === first ? at : 0, mine, tape).catch((error) => {
-      lost = error.message === 'away' // and the rest of the disc with it
-      if (mine === session && !lost) tell({ session: mine, broken: error.message, index: i })
-    })
+  const active = () => mine === session
+  // Keep only nearby file readers, including their packet indexes and cached headers.
+  /** @type {Map<number, import('../sounds/bytes.js').Sound>} */
+  const cache = new Map()
+  async function source(/** @type {number} */ i) {
+    let sound = cache.get(i)
+    if (!sound) {
+      sound = await openSound(await openFile(tracks[i].id))
+      if (cache.size === 3) cache.delete(/** @type {number} */ (cache.keys().next().value))
+    }
+    cache.delete(i)
+    cache.set(i, sound)
+    return sound
   }
-  if (mine !== session) return
-  if (lost) return tell({ session: mine, lost: true })
-  if (tape.begun) reel?.port.postMessage({ session: mine, end: true })
-  else tell({ session: mine, over: true })
+
+  // Discover neighbours only as the window reaches them. A skipped file has no length.
+  let hz = 0
+  /** @param {number} index @param {number} boundary @param {1 | -1} direction */
+  async function neighbour(index, boundary, direction) {
+    for (let i = index; active() && i >= 0 && i < tracks.length; i += direction) {
+      try {
+        const sound = await source(i)
+        const { rate } = sound
+        const first = Math.round((tracks[i].from ?? 0) * rate)
+        const last = Math.min(await lengthOf(sound, active), Math.round((tracks[i].to ?? Infinity) * rate))
+        if (!(last > first)) throw new Error('empty_file')
+        hz ||= rate
+        const length = Math.round((last - first) * hz / rate)
+        const at = direction === 1 ? boundary : boundary - length
+        return { index: i, at, end: at + length, first, last, rate }
+      } catch (error) {
+        if (!(error instanceof Error) || error.message === 'away') throw error
+        if (active()) tell({ session: mine, broken: error.message, index: i })
+      }
+    }
+    return null
+  }
+
+  const anchor = await neighbour(first, 0, 1)
+  if (!active()) return
+  if (!anchor) return tell({ session: mine, over: true })
+  if (reel?.rate !== hz) {
+    tell({ session: mine, rate: hz })
+    while (active() && reel?.rate !== hz) await beat()
+  }
+  if (!active() || !reel) return
+  const { port } = reel
+  const size = capacity(ahead, hz)
+  const chunk = CHUNK * hz
+  played = Math.min(anchor.end - 1, Math.max(0, Math.round(at * hz)))
+  let low = played
+  let high = played
+  port.postMessage({ start: mine, ahead, at: played })
+  tell({ session: mine, begin: played })
+  const spans = [anchor]
+  /** @param {Span} span */
+  const mark = (span) => tell({ session: mine, start: { at: span.at, index: span.index, seconds: (span.end - span.at) / hz } })
+  mark(anchor)
+  let beginning = false
+  let ending = false
+  /** @type {ReturnType<typeof blocks> | null} */
+  let stream = null
+  try {
+    while (active()) {
+      const left = played - low
+      const right = high - played
+      const needPast = !beginning && left < HISTORY * hz
+      const needFuture = !ending && right < ahead * hz
+      if (!needPast && !needFuture) {
+        await beat()
+        continue
+      }
+      // First make sound. Then fill the shorter side, so the first grab after a
+      // seek gets some history long before the entire lookahead has been decoded.
+      const waitingForRate = !scratched && spans.some((s) => s.at === high && s.rate !== hz)
+      const back = needPast && (!needFuture || left < right || waitingForRate)
+      const frame = back ? low - 1 : high
+      let span = spans.find((s) => s.at <= frame && frame < s.end)
+      if (!span) {
+        const edge = back ? spans[0] : spans[spans.length - 1]
+        const next = await neighbour(edge.index + (back ? -1 : 1), back ? low : high, back ? -1 : 1)
+        if (!active()) return
+        if (!next) {
+          if (back) beginning = true
+          else {
+            ending = true
+            port.postMessage({ session: mine, end: true })
+          }
+          continue
+        }
+        if (back) spans.unshift(next)
+        else spans.push(next)
+        mark(next)
+        span = next
+      }
+      // Preserve native, exact playback across a format change unless the user
+      // has put a hand on this reel. A scratch must keep its one continuous clock.
+      if (!back && span.rate !== hz && !scratched) {
+        if (needPast) continue
+        while (active() && !scratched && played < high) await beat()
+        if (!active()) return
+        if (!scratched) return run(tracks, span.index, 0, mine)
+      }
+
+      const start = back ? Math.max(span.at, low - chunk) : high
+      const end = back ? low : Math.min(span.end, high + chunk)
+      let sound
+      try {
+        const file = await source(span.index)
+        if (span.rate !== hz) {
+          sound = await convert(file, span.first, span.last, start - span.at, end - span.at, hz, active)
+        } else if (back) {
+          for await (const block of blocks(file, span.first + start - span.at, span.first + end - span.at, active)) {
+            sound = block
+            break
+          }
+        } else {
+          stream ??= blocks(file, span.first + high - span.at, span.last, active)
+          sound = (await stream.next()).value
+          if (end === span.end) {
+            await stream.return()
+            stream = null
+          }
+        }
+        if (!sound || sound[0].length !== end - start) throw new Error('unreadable')
+      } catch (error) {
+        if (!active()) return
+        if (!(error instanceof Error) || error.message === 'away') throw error
+        tell({ session: mine, broken: error.message, index: span.index })
+        if (back) beginning = true
+        else {
+          await stream?.return()
+          stream = null
+          span.end = high
+        }
+        continue
+      }
+      if (!active()) return
+      // A read that has become obsolete must never evict the needle on a reversal.
+      if (back && start + size <= played) continue
+      if (!back && end - size > played) {
+        await stream?.return()
+        stream = null
+        continue
+      }
+      port.postMessage({ session: mine, at: start, sound }, sound.map((p) => p.buffer))
+      if (back) {
+        low = start
+        if (high > low + size) {
+          high = low + size
+          ending = false
+          await stream?.return()
+          stream = null
+        }
+      } else {
+        high = end
+        if (low < high - size) {
+          low = high - size
+          beginning = false
+        }
+      }
+    }
+  } finally {
+    await stream?.return()
+  }
 }
 
 addEventListener('message', (/** @type {MessageEvent<Ask>} */ { data }) => {
   if ('reel' in data) {
     reel = { port: data.reel, rate: data.rate }
+    const dataPort = reel.port
     reel.port.onmessage = ({ data }) => {
-      if (data.session === session) played = data.played
+      if (data.session === session && reel?.port === dataPort) {
+        played = data.played
+        scratched ||= data.scratching
+        if (data.done) session = -1
+      }
       wake()
     }
   } else if ('run' in data) {
     session = data.run
     ahead = data.ahead
-    void run(data.tracks, data.first, data.at, session)
+    scratched = false
+    void run(data.tracks, data.first, data.at, session).catch((error) => {
+      if (session === data.run) {
+        if (error.message === 'away') tell({ session, lost: true })
+        else {
+          tell({ session, broken: error.message, index: data.first })
+          tell({ session, over: true })
+        }
+      }
+    })
   } else session = -1
   wake()
 })

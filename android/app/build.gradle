@@ -8,7 +8,7 @@ android {
         applicationId 'dev.shelfworn.app'
         minSdk 26
         targetSdk 37
-        versionCode 2
+        versionCode 3
         versionName new groovy.json.JsonSlurper().parse(file('../../package.json')).version
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
@@ -16,7 +16,13 @@ android {
     buildTypes { debug { applicationIdSuffix '.debug' }; release { minifyEnabled false; shrinkResources false } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     buildFeatures { buildConfig true }
+    // The reader of the disc runs in the tests of this PC too, where Android's own calls do nothing.
+    testOptions { unitTests.returnDefaultValues = true }
     sourceSets.main.assets.srcDir file('build/generated/shelfworn')
+    sourceSets.test.kotlin.srcDir file('src/sharedTest/java')
+    sourceSets.androidTest.kotlin.srcDir file('src/sharedTest/java')
+    // Made-up songs in each format: node tools/android-tones.mjs writes them, and needs ffmpeg.
+    sourceSets.androidTest.assets.srcDir file('build/generated/tones')
 }
 
 def pageDir = layout.buildDirectory.dir('generated/shelfworn/web')

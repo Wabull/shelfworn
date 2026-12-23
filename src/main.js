@@ -11,6 +11,7 @@ import { askOnlineConsent, fill, forVersion, libraryNow, openMusic } from './lib
 import { headset } from './players/headset.js'
 import { createPlayer } from './players/player.js'
 import { createQuality, finest, isModest, LIGHT, needs, PHONE } from './quality.js'
+import { bindScratch } from './scratch.js'
 import { cadence, change, choose as chooseVideo, every, ladder, pick, PRESETS, qualityMode, read as readVideo, valuesOf, write as writeVideo } from './video.js'
 import { reportAddress } from './report.js'
 import { createRows } from './rows.js'
@@ -690,13 +691,15 @@ function followPin() {
   zoom.y = zoom.toY = Math.max(-most, Math.min(most, pin.y - at.y * zoom.z))
 }
 
-const CLOSEST = 4.5
-const COARSE = 2.2 // screen pixels for each of the cover's
+const CLOSEST = handheld ? 3.5 : 4.5
+const COARSE = handheld ? 1.7 : 2.2 // screen pixels for each of the cover's
 /** How close some cases can come before the cover of any looks coarse. @param {Placed[]} cases */
 function closest(cases) {
   // Edge on, what is looked at is the spine, which is drawn as fine as needed.
   if (!state.chosen && viewOf(state.view).spines) return CLOSEST
-  return Math.max(1.6, Math.min(CLOSEST, ...cases.map((p) => (p.skin.native * COARSE) / stage.discAt(p).size)))
+  // A larger original cannot add detail past the phone's close-up texture.
+  const print = (/** @type {Placed} */ p) => handheld ? Math.min(CLOSE_PRINT, p.skin.native) : p.skin.native
+  return Math.max(handheld ? 1.4 : 1.6, Math.min(CLOSEST, ...cases.map((p) => (print(p) * COARSE) / stage.discAt(p).size)))
 }
 
 /** Brings the picture closer, or further, about a point of it. @param {number} times @param {number} x @param {number} y from -1 to 1 */
@@ -782,6 +785,10 @@ function turnDiscs(dt) {
     disc.out = seen ? toward(out, plays ? 1 : 0, plays ? 1.5 : 1.1, dt) : plays ? 1 : 0
     if (mine) {
       disc.left = null
+      if (scratch.follow(disc, dt)) {
+        if (how !== 'changing') how = disc.out === out && Boolean(whirl) === Boolean(disc.whirl) ? 'steady' : 'changing'
+        continue
+      }
       disc.whirl = seen ? toward(whirl, plays ? WHIRL : 0, plays ? 1.5 : 1.1, dt) : plays ? WHIRL : 0
       if (seen) disc.spin = (disc.spin + disc.whirl * dt) % TURN
     } else {
@@ -803,7 +810,8 @@ function turnDiscs(dt) {
 /** Moves everything but the discs on by dt seconds. Returns whether anything is still moving. */
 function step(/** @type {number} */ dt) {
   state.since += dt
-  let moving = hand.down || state.then !== null || state.since < ENTER + 0.8 || state.scroll !== state.goal || state.side !== 0
+  // Each touch move wakes the page. Between them a held case needs no duplicate pictures.
+  let moving = (hand.down && !(handheld && state.chosen)) || state.then !== null || state.since < ENTER + 0.8 || state.scroll !== state.goal || state.side !== 0
   if (state.then) {
     state.fade = Math.max(0, state.fade - dt / EXIT)
     if (state.fade === 0) {
@@ -946,7 +954,9 @@ function arrange() {
     }, c))
     slots.push(0)
     followPin()
-    if (!clearing) keepClear(c)
+    // Phone controls are temporary overlays. In landscape even the resting lid
+    // reaches behind them, so using them as a stop can block the entire turn.
+    if (!handheld && !clearing) keepClear(c)
     return
   }
   if (serpent.here()) return arrangeSnake()
@@ -1012,7 +1022,7 @@ function render(onlyDiscs = false) {
     const { light: lit, moved } = serpent.view()
     const c = state.chosen
     const rest = restIn(aspect(), handheld)
-    const seenFrom = c ? { fov: mixed(rest.lens, CLOSE_UP, c.reading), wide: mixed(0.55 + (rest.wide - 0.55) * c.open, reading().wide, c.reading), zoom: { ...zoom, x: zoom.x + moved } } : shelfView()
+    const seenFrom = c ? { fov: mixed(rest.lens, CLOSE_UP, c.reading), wide: mixed(mixed(rest.shut, rest.wide, c.open), reading().wide, c.reading), zoom: { ...zoom, x: zoom.x + moved } } : shelfView()
     stage.draw(placed, { ...seenFrom, fade: state.fade * lit, close: state.chosen ? 1 : 0, bend: state.chosen ? state.chosen.open : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), live: running }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
   }
   glass.draw(state.scroll - state.goal)
@@ -1136,6 +1146,7 @@ function frame(/** @type {number} */ t) {
   const moving = step(dt)
   const discs = turnDiscs(dt)
   before = t
+  scratch.look(Boolean(state.chosen?.opening && now.albumId === state.chosen.album.id))
   touches.look({ id: state.chosen?.album.id ?? null, opened: Boolean(state.chosen?.opening), goal: state.goal, busy: hand.down || keyboard.repeats })
   if (!moving && document.title !== caption) document.title = caption
   calm = moving || discs === 'changing' ? 0 : calm + 1
@@ -1149,12 +1160,14 @@ function frame(/** @type {number} */ t) {
   worked = performance.now() - from
   if (handheld) makeReady()
   // So slow that it stands still by itself: at once.
+  let emptied = false
   if (owed && (!moving || t - owed > 1000 || (owed < Infinity && lastWhole && t - lastWhole > 100))) {
     owed = 0
     fit()
+    emptied = true // new buffers have no picture: one more, though all is still
   }
   lastWhole = calm <= 2 ? t : 0
-  if ((moving || stage.light() || discs !== 'still' || glass.changing()) && !document.hidden && !frozen) next = requestAnimationFrame(frame)
+  if ((emptied || moving || stage.light() || discs !== 'still' || glass.changing()) && !document.hidden && !frozen) next = requestAnimationFrame(frame)
   else rest()
 }
 /** No more pictures until somebody asks. */
@@ -1787,6 +1800,15 @@ const fingers = createTouchGestures({
   ringEnd: endRing,
   dragging: (on) => void canvas.classList.toggle('dragging', on),
   wake
+})
+const scratch = bindScratch(canvas, player, now, {
+  wake, fingers, project: stage.roundDisc, restful: () => restful.matches,
+  tap() {
+    playOrPause()
+    showRing()
+  },
+  stop: () => { if (state.chosen) state.chosen.dyaw = state.chosen.dpitch = 0 },
+  open: () => !state.then && state.chosen?.opening && state.chosen.open > 0.9 ? placed[0] : null
 })
 for (const [what, does] of /** @type {const} */ ([['pointerdown', 'down'], ['pointermove', 'move'], ['pointerup', 'up'], ['pointercancel', 'cancel']])) {
   canvas.addEventListener(what, (e) => {

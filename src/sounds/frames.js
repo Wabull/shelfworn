@@ -27,8 +27,8 @@ export function aacFrame(b, i) {
 }
 
 const HEADER = 8
-/** Cuts a file into frames, over whatever else is between them. @param {typeof mp3Frame} header @param {Frame} like */
-function cutter(header, like) {
+/** Cuts a file into frames, over whatever else is between them. @param {typeof mp3Frame} header @param {Frame} like @param {number} offset @param {(at: number) => void} found */
+function cutter(header, like, offset, found) {
   let held = new Uint8Array(0)
   const ours = (/** @type {Uint8Array} */ b, /** @type {number} */ i) => {
     const h = header(b, i)
@@ -53,10 +53,12 @@ function cutter(header, like) {
         i++
         continue
       }
+      found(offset + i)
       frames.push(all.slice(i, end))
       i = end
     }
     held = all.slice(i)
+    offset += i
     return frames
   }
 }
@@ -92,12 +94,30 @@ export async function openFrames(file, start, kind) {
   if (!first) throw new Error(head.length ? 'format' : 'empty_file')
   const notes = kind === 'mp3' ? mp3Notes(head.subarray(first.at, first.at + first.size), first) : null
   const sound = start + first.at + (notes ? first.size : 0)
-  const { before, samples } = notes ?? { before: 0, samples: Infinity }
-  // Each frame needs some of the ones before it: an MP3's sound can start nine back.
-  const back = kind === 'mp3' ? 10 : 2
+  const before = notes?.before ?? 0
+  let samples = notes?.samples ?? Infinity
+  // The bit reservoir and synthesis filter both need priming. Index real byte
+  // offsets as we read, since a VBR seek by average frame size loses samples.
+  const back = kind === 'mp3' ? 24 : 2
+  let stride = 128
+  const offsets = [sound]
   async function* frames(/** @type {number} */ skip) {
-    const cut = cutter(header, first ?? /** @type {never} */ (null))
-    for (let from = sound; from < file.total; ) {
+    const point = Math.min(offsets.length - 1, Math.floor(skip / stride))
+    let index = point * stride
+    skip -= index
+    const cut = cutter(header, first ?? /** @type {never} */ (null), offsets[point], (at) => {
+      if (index % stride === 0) {
+        // For very long recordings halve the resolution instead of growing the index.
+        if (index === 8192 * stride) {
+          for (let i = 0; i < 4096; i++) offsets[i] = offsets[2 * i]
+          offsets.length = 4096
+          stride *= 2
+        }
+        offsets[index / stride] = at
+      }
+      index++
+    })
+    for (let from = offsets[point]; from < file.total; ) {
       const bytes = await file.read(from)
       from += bytes.length
       const some = cut(bytes, !bytes.length || from >= file.total)
@@ -105,6 +125,11 @@ export async function openFrames(file, start, kind) {
       skip = Math.max(0, skip - some.length)
       if (!bytes.length) return // it is shorter than it was
     }
+  }
+  // Untagged streams have no end mark. Count packets once without decoding PCM.
+  if (!Number.isFinite(samples)) {
+    samples = -before
+    for await (const some of frames(0)) for (const packet of some) samples += header(packet, 0)?.samples ?? 0
   }
   return {
     rate: first.rate, channels: first.channels, samples,

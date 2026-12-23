@@ -131,10 +131,10 @@ try {
   assert.ok(result.albums.some((/** @type {any} */ a) => a.title === 'Away Album'), 'the disconnected library record is retained')
   assert.equal(result.album.title, 'Upgrade Album')
   if (phase === 'before') {
-    await page.evaluate(async () => {
+    await afterNavigation(() => page.evaluate(async () => {
       const response = await fetch('/api/library/online', { method: 'POST', body: JSON.stringify({ on: true }) })
       if (!response.ok) throw new Error(`online: ${response.status}`)
-    })
+    }))
     const settings = JSON.parse(await readFile(join(data, 'settings.json'), 'utf8'))
     assert.equal(settings.online, true)
     const index = JSON.parse(await readFile(join(data, 'library.json'), 'utf8'))

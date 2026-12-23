@@ -55,11 +55,22 @@ export async function openPhone({ gpu = false, discs = 40, scale = gpu ? 2.75 : 
         if (pathname === '/native/list') return send(200, JSON.stringify({ entries: await Promise.all((await readdir(file)).map(async (name) => ({ name, ...await says(join(file, name)) }))) }))
         if (pathname === '/native/stat') return send(200, JSON.stringify(await says(file)))
         const handle = await open(file)
-        const { size } = await handle.stat()
-        const bytes = Buffer.alloc(Math.max(0, Math.min(Number(searchParams.get('length')), size - Number(searchParams.get('from')))))
-        if (bytes.length) await handle.read(bytes, 0, bytes.length, Number(searchParams.get('from')))
-        await handle.close()
-        return send(200, bytes, 'application/octet-stream', { 'x-size': size })
+        try {
+          const { size } = await handle.stat()
+          const from = Number(searchParams.get('from'))
+          const bytes = Buffer.alloc(Math.max(0, Math.min(Number(searchParams.get('length')), size - from)))
+          // As in MusicFiles.read, a short read is not the end of a song. Never
+          // send the unused part of the buffer as if it belonged to the header.
+          let done = 0
+          while (done < bytes.length) {
+            const { bytesRead } = await handle.read(bytes, done, bytes.length - done, from + done)
+            if (!bytesRead) break
+            done += bytesRead
+          }
+          return send(200, bytes.subarray(0, done), 'application/octet-stream', { 'x-size': size })
+        } finally {
+          await handle.close()
+        }
       }
       const own = join(web, pathname === '/' ? 'index.html' : pathname)
       if (!own.startsWith(web + sep)) return send(403, '')
@@ -76,7 +87,9 @@ export async function openPhone({ gpu = false, discs = 40, scale = gpu ? 2.75 : 
     /** Every order, in turn. @type {string[]} */
     heard: [], kept: /** @type {string[]} */ ([]), opened: /** @type {string[]} */ ([]), artwork: '', volume: 0.5,
     albumId: /** @type {string | null} */ (null), songs: /** @type {Song[]} */ ([]), index: 0, playing: false, at: 0, since: 0,
-    place: () => phone.at + (phone.playing ? (performance.now() - phone.since) / 1000 : 0),
+    /** The disc: whether it can be reached, whether it is held, and the seconds each movement of the hand was. */
+    reached: false, held: false, tape: 100, turns: /** @type {number[]} */ ([]),
+    place: () => phone.held ? phone.at : phone.at + (phone.playing ? (performance.now() - phone.since) / 1000 : 0),
     now: () => ({ playing: phone.playing, albumId: phone.albumId, trackId: phone.songs[phone.index]?.id ?? null, at: phone.place(), of: phone.songs[phone.index]?.seconds ?? 0 }),
     move(/** @type {Partial<{ index: number, playing: boolean, at: number }>} */ to) {
       Object.assign(phone, { at: phone.place(), ...to, since: performance.now() })
@@ -98,6 +111,18 @@ export async function openPhone({ gpu = false, discs = 40, scale = gpu ? 2.75 : 
     if (how.do === 'resume') phone.move({ playing: true })
     if (how.do === 'skip') phone.move({ index: Math.max(0, Math.min(phone.songs.length - 1, phone.index + how.by)), at: 0 })
     if (how.do === 'seek') phone.move({ at: how.at })
+    if (how.do === 'ready') phone.reached = how.on
+    // Without the glide of the real one: let go, the music is at once as before.
+    if (how.do === 'grab') Object.assign(phone, { at: phone.place(), held: true, turns: [] })
+    if (how.do === 'turn' && phone.held) {
+      phone.turns.push(how.by)
+      phone.at += how.by
+      phone.tape += how.by
+      if (phone.at < 0 && phone.index > 0) phone.at += phone.songs[--phone.index].seconds
+      else if (phone.at > phone.songs[phone.index].seconds) phone.at -= phone.songs[phone.index++].seconds
+    }
+    if (how.do === 'release') Object.assign(phone, { held: false, since: performance.now() })
+    if (['grab', 'turn', 'release'].includes(how.do)) void tellPage({ event: 'scratch', trackId: phone.songs[phone.index].id, at: phone.at, tape: phone.held ? phone.tape : null, rate: phone.held ? 0 : 1, held: phone.held, on: phone.held })
     if (how.do === 'volume') phone.volume = how.level
     if (how.do === 'open') phone.opened.push(how.url)
     return {}

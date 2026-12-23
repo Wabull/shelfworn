@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
+import { aroundDisc, discNow } from './hand.mjs'
+import { startTurn } from './android-turn.mjs'
 import { FOLDER, INSETS, openPhone } from './made-phone.mjs'
 
 const { values } = parseArgs({ options: { gpu: { type: 'boolean' }, shots: { type: 'boolean' }, discs: { type: 'string', default: '40' } } })
@@ -134,7 +136,7 @@ try {
   assert.ok(flown.goal >= slow.goal + (values.gpu ? 3 : 1), `thrown from ${slow.goal}, it stopped at ${flown.goal}`)
   await wait(900)
   const [a, b] = [await page.touchscreen.touchStart(170, 420), await page.touchscreen.touchStart(220, 420)]
-  for (let i = 1; i <= 10; i++) {
+  for (let i = 1; i <= 12; i++) {
     await a.move(170 - i * 6, 420)
     await b.move(220 + i * 6, 420)
     await wait(16)
@@ -142,6 +144,7 @@ try {
   await a.end()
   await b.end()
   const close = await until((s) => s.zoom > 1.3, 'two fingers bring it closer')
+  assert.ok(close.zoom <= 3.5, 'the phone pinch went past its stop')
   assert.equal(close.out, false, 'two fingers took a disc out')
   await pressBack()
   await until((s) => s.zoom === 1, 'Back leaves the zoom')
@@ -154,10 +157,37 @@ try {
   await wait(1300)
   await shot('out')
   await page.touchscreen.tap(196, 400)
-  await until((s) => s.open > 0.98, 'another opens it')
-  await wait(500)
+  await until((s) => s.open === 1, 'another opens it')
+  // The buttons themselves animate while they fade. Count only the case.
+  await page.waitForFunction(() => {
+    const { cds } = /** @type {any} */ (window)
+    return !cds.hud.shown() && !cds.glass.changing()
+  })
+  // Across the lid, below the hinge. On a tall phone the lower edge used to reach
+  // the hidden controls after a few degrees, rejecting every move after that.
+  const drawn = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  const turnLid = async (/** @type {number} */ left, /** @type {number} */ y) => {
+    await page.evaluate(startTurn)
+    const swipe = await page.touchscreen.touchStart(left, y)
+    for (let x = left + 20; x <= left + 160; x += 20) {
+      await swipe.move(x, y)
+      await drawn()
+    }
+    await swipe.end()
+    const turn = await page.evaluate(() => /** @type {any} */ (window).finishTurn())
+    assert.ok(turn.rotation > 1 && turn.poses >= 7, `the open case stopped following the finger: ${JSON.stringify(turn)}`)
+    await drawn()
+    return turn
+  }
+  const turn = await turnLid(118, 511)
+  assert.ok(turn.frames <= turn.poses + 2, `the held case kept drawing: ${JSON.stringify(turn)}`)
+  assert.equal(turn.lists, 1, 'the tracks remain printed during the turn')
   await pressPlay()
   await until(() => phone.playing && phone.artwork?.length > 100, 'it plays')
+  if (phone.songs.length !== 9) {
+    const listed = await page.evaluate(() => /** @type {any} */ (window).cds.state.chosen.list.tracks)
+    console.error({ listed, sent: phone.songs.map((t) => t.title) })
+  }
   assert.equal(phone.songs.length, 9)
   assert.equal(phone.songs[0].path.startsWith(FOLDER), true)
   await wait(1200)
@@ -173,6 +203,97 @@ try {
   await page.waitForFunction(() => /** @type {any} */ (window).cds.state.chosen.list.lit[0].row === 3)
   ok('pause, go on, and the song Android went to by itself is the one marked')
 
+  // The disc itself, which the finger that holds it turns. Each place is given the time to be drawn: the page hears of one for each picture.
+  await until(() => phone.reached, 'the app knows that the disc can be reached')
+  // Whatever the system this runs on asks for: with less motion there is no tick.
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }])
+  await page.evaluate(() => {
+    const w = /** @type {any} */ (window)
+    w.ticks = []
+    navigator.vibrate = (/** @type {any} */ ms) => Boolean(w.ticks.push(ms))
+  })
+  const { round, beside } = await aroundDisc(page)
+  const before = await discNow(page)
+  const sum = () => phone.turns.reduce((a, b) => a + b, 0)
+  const dj = await page.touchscreen.touchStart(round[0].x, round[0].y)
+  await until(() => phone.held, 'the finger holds the disc')
+  for (const { x, y } of round.slice(1)) {
+    await dj.move(x, y)
+    await drawn()
+  }
+  await until(() => Math.abs(sum() - 1.8) < 0.04, 'one turn is 1.8 seconds')
+  for (const { x, y } of round.slice(12, -1).toReversed()) {
+    await dj.move(x, y)
+    await drawn()
+  }
+  await until(() => Math.abs(sum() - 0.9) < 0.04, 'and half a turn back is half of it')
+  assert.deepEqual(await page.evaluate(() => /** @type {any} */ (window).ticks), [8], 'the finger feels once that it turned back')
+  const turned = await discNow(page)
+  assert.ok(turned.scratching && turned.yaw === before.yaw, JSON.stringify(turned))
+  assert.ok(Math.cos(turned.spin - before.spin) < -0.9 || Math.abs(turned.at - before.at) > 0.5, 'the picture does not follow')
+  // Another finger comes: nobody holds the disc any more, and the two bring it all closer.
+  const other = await page.touchscreen.touchStart(beside.x, beside.y)
+  await until(() => !phone.held, 'two fingers let the disc go')
+  const grabs = phone.heard.filter((o) => o === 'grab').length
+  for (let i = 1; i <= 8; i++) {
+    await other.move(beside.x, beside.y + (beside.y < round[12].y ? -6 : 6) * i)
+    await drawn()
+  }
+  await other.end()
+  await dj.end()
+  await until((s) => s.zoom !== 1, 'two fingers zoom over the disc')
+  assert.ok(phone.playing)
+  await pressBack()
+  await until((s) => s.zoom === 1 && s.opening, 'Back leaves the zoom')
+  await wait(900)
+  const rests = await discNow(page)
+  const aside2 = await page.touchscreen.touchStart(beside.x, beside.y)
+  for (let i = 1; i <= 8; i++) {
+    await aside2.move(beside.x + i * 8, beside.y)
+    await drawn()
+  }
+  assert.ok(Math.abs((await discNow(page)).yaw - rests.yaw) > 0.05, 'beside the disc the case does not turn')
+  await aside2.end()
+  assert.equal(phone.heard.filter((o) => o === 'grab').length, grabs, 'the case took the disc with it')
+  // It is close to the start of the song, and is turned back over it: the one before, under the same finger.
+  await wait(900)
+  const place = await aroundDisc(page)
+  const song = phone.index
+  const over = await page.touchscreen.touchStart(place.round[12].x, place.round[12].y)
+  await until(() => phone.held, 'the finger holds it again')
+  phone.at = 0.3
+  const start = await discNow(page)
+  for (const { x, y } of place.round.slice(4, 12).toReversed()) {
+    await over.move(x, y)
+    await drawn()
+  }
+  await until(() => phone.index === song - 1, 'the song before')
+  await page.waitForFunction((id) => /** @type {any} */ (window).cds.now.trackId === id, {}, phone.songs[song - 1].id)
+  await wait(300)
+  const there = await discNow(page)
+  assert.ok(phone.held && there.scratching && Math.abs(there.at - phone.at) < 0.05, `the page has it at ${there.at}, and it is at ${phone.at}`)
+  assert.ok(Math.cos(there.spin - start.spin + (8 / 24) * 2 * Math.PI) > 0.98, `the picture jumped between songs, from ${start.spin} to ${there.spin}`)
+  await over.end()
+  await until(() => !phone.held, 'it is let go in the song before')
+  phone.move({ index: song, at: 0 })
+  await wait(900)
+  await shot('turned')
+  ok('a finger turns the disc that plays, 1.8 seconds each turn, over to the song before it, and feels it turn back; beside it the case turns, and two fingers zoom')
+
+  // A tap as a thumb gives it: it rolls a little, and takes its time.
+  const cdp = await page.createCDPSession()
+  for (const plays of [false, true]) {
+    const { round: on } = await aroundDisc(page)
+    // With its own times: here a picture may take longer than all of it.
+    const began = Date.now() / 1000
+    const says = (/** @type {'touchStart' | 'touchMove' | 'touchEnd'} */ type, /** @type {number} */ after, by = 0) =>
+      cdp.send('Input.dispatchTouchEvent', { type, timestamp: began + after, touchPoints: type === 'touchEnd' ? [] : [{ x: on[6].x + by, y: on[6].y + by }] })
+    await Promise.all([says('touchStart', 0), says('touchMove', 0.09, 3), says('touchEnd', 0.18)])
+    await until(() => phone.playing === plays, `a tap on the disc ${plays ? 'plays it again' : 'pauses it'}`)
+    await page.waitForFunction((p) => /** @type {any} */ (window).cds.now.playing === p, {}, plays)
+  }
+  ok('a tap on the disc pauses it, and another one plays it')
+
   // The ring round the disc: found as a finger would, by trying.
   await page.touchscreen.tap(8, 700)
   const ring = await page.evaluate(() => {
@@ -183,8 +304,9 @@ try {
     let to
     for (let y = 60; y < innerHeight - 60; y += 4) for (let x = 4; x < innerWidth; x += 4) {
       const r = cds.stage.roundDisc(cds.placed()[0], x, y, 0)
-      if (r?.near && r.turn > 0.38 && r.turn < 0.42) from ??= { x, y }
-      if (r?.near && r.turn > 0.52 && r.turn < 0.56) to ??= { x, y }
+      if (!r?.near || Math.abs(r.radius - 0.96) > 0.02) continue // from its inner side, over the rim of the disc
+      if (r.turn > 0.38 && r.turn < 0.42) from ??= { x, y }
+      if (r.turn > 0.52 && r.turn < 0.56) to ??= { x, y }
     }
     return from && to ? { from, to } : null
   })
@@ -283,6 +405,11 @@ try {
   await until((s) => s.open > 0.98, 'open, on its side')
   await wait(600)
   await shot('landscape-open')
+  // On its side the controls can overlap the lid even at rest. Turn it while
+  // they are visible, keeping the finger to the left of the playing disc.
+  await page.evaluate(() => /** @type {any} */ (window).cds.hud.come(10000))
+  await wait(600)
+  await turnLid(203, 196)
   await pressWords()
   await wait(1600)
   await shot('landscape-words')
