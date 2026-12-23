@@ -158,7 +158,11 @@ try {
   await shot('out')
   await page.touchscreen.tap(196, 400)
   await until((s) => s.open === 1, 'another opens it')
-  await wait(500)
+  // The buttons themselves animate while they fade. Count only the case.
+  await page.waitForFunction(() => {
+    const { cds } = /** @type {any} */ (window)
+    return !cds.hud.shown() && !cds.glass.changing()
+  })
   // Across the lid, below the hinge. On a tall phone the lower edge used to reach
   // the hidden controls after a few degrees, rejecting every move after that.
   const drawn = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
