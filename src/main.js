@@ -5,7 +5,7 @@ import { seeded } from './art.js'
 import { keyGroups } from './keys.js'
 import { createLyrics } from './lyrics.js'
 import { createVerses, ROOM, seenAt } from './verses.js'
-import { albumAt, CLOSE_UP, lensAt, only, poseAmong, poseBetween, READ, REST, reachOf, restIn, share, viewOf } from './layouts.js'
+import { albumAt, CLOSE_UP, lensAt, only, poseAmong, poseBetween, readIn, REST, reachOf, restIn, share, viewOf } from './layouts.js'
 import { groups, orderFor, ORDERS, placeOncePerGroup } from './order.js'
 import { askOnlineConsent, fill, forVersion, libraryNow, openMusic } from './library.js'
 import { headset } from './players/headset.js'
@@ -27,7 +27,8 @@ import { stand, touch } from './standing.js'
 import { createTouches } from './touches.js'
 import { keepUnderBar } from './strip.js'
 import { mayStay } from './clear.js'
-import { listLayout, rowAt } from './tracklist.js'
+import { createTouchGestures } from './touch-gestures.js'
+import { listLayout, rowAt, rowAtTouch } from './tracklist.js'
 import { VIEWS } from './views/index.js'
 import { easeOut, ENTER, GUIDE } from './views/pose.js'
 import { decadeIn, KEYS, languageFor, LANGUAGES, WORDS } from './words.js'
@@ -79,7 +80,9 @@ function remember(key, value) {
 }
 /** The music's folders that are not connected now. */
 const folders = { away: /** @type {Set<string>} */ (new Set()) }
-const KEEP = 72 // skins kept on the graphics card; the ones not seen for longest go first
+/** Whether it is held in the hand and touched: a small screen, and less memory. */
+const handheld = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) <= 600
+const KEEP = handheld ? 36 : 72 // skins kept on the graphics card; the ones not seen for longest go first
 
 /** The video settings: what was said, and for this card what they come to. */
 let video = readVideo(remember('video'))
@@ -286,7 +289,7 @@ function paintAgain() {
 onSkinChange(paintAgain)
 
 // Zoomed in, the few cases looked at get finer textures, and lose them when the picture goes back.
-const NEAR = { most: 4, print: away ? CLOSE_PRINT : 2048, spine: 384, list: 2816 }
+const NEAR = { most: 4, print: away || handheld ? CLOSE_PRINT : 2048, spine: 384, list: 2816 }
 /** @type {Map<string, { skin: Skin | null }>} */
 const near = new Map()
 
@@ -585,14 +588,19 @@ function stepLyrics(c, dt) {
 function withWords(p, c) {
   if (!c.reading) return p
   const k = c.reading * c.reading * (3 - 2 * c.reading)
-  const turned = new Quaternion().setFromEuler(new Euler(0, (READ.yaw - REST.yaw) * k, 0))
-  return { ...p, position: p.position.clone().lerp(new Vector3(READ.x, 0, READ.z), k), quaternion: turned.multiply(p.quaternion), pivot: mixed(p.pivot ?? 0, READ.pivot, k), words: k > 0.5 }
+  const at = readIn(aspect())
+  const turned = new Quaternion().setFromEuler(new Euler(0, (at.yaw - REST.yaw) * k, 0))
+  return { ...p, position: p.position.clone().lerp(new Vector3(at.x, at.y, at.z), k), quaternion: turned.multiply(p.quaternion), pivot: mixed(p.pivot ?? 0, at.pivot, k), words: k > 0.5 }
 }
 /** Puts them in the plane of their case, wherever it is. */
 function placeVerses() {
   const c = state.chosen
   const shut = placed[0]
   const much = c && shut ? c.words * state.fade * Math.min(1, state.since / 0.6) : 0
+  if (much && readIn(aspect()).stacked) {
+    verses.placeStacked()
+    return verses.show(much)
+  }
   const plane = much && shut ? stage.planeOf(shut, { at: [ROOM.left, ROOM.top, 0], right: [1, 0, 0], up: [0, 1, 0], left: 0 }) : null
   if (!plane || !shut) return verses.show(0)
   const middle = new Vector3(ROOM.left + ROOM.width / 2 + (shut.pivot ?? 0), 0, 0).applyQuaternion(shut.quaternion).add(shut.position)
@@ -914,7 +922,7 @@ function arrange() {
     if (!skin) return
     const come = easeOut(state.since / 0.85)
     const o = c.open
-    const { tall, roll, y } = restIn(canvas.clientWidth / canvas.clientHeight)
+    const { tall, roll, y } = restIn(aspect())
     placed.push(withWords({
       position: new Vector3(REST.shut.x, y * o, REST.shut.z + (REST.open.z - REST.shut.z) * o - 9 * (1 - come)),
       quaternion: new Quaternion().setFromEuler(new Euler(c.pitch + REST.pitch, c.yaw + REST.yaw * (1 - o * 0.55) - 0.16 * (1 - come), 0)).multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), roll * o)),
@@ -978,7 +986,7 @@ function render(onlyDiscs = false) {
   } else {
     const { light: lit, moved } = serpent.view()
     const c = state.chosen
-    stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), wide: c ? mixed(0.55 + (restIn(canvas.clientWidth / canvas.clientHeight).wide - 0.55) * c.open, READ.wide, c.reading) : 0.7, fade: state.fade * lit, close: state.chosen ? 1 : 0, bend: state.chosen ? state.chosen.open : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom: { ...zoom, x: zoom.x + moved }, live: running }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
+    stage.draw(placed, { fov: state.chosen ? CLOSE_UP : lensAt(mix), wide: c ? mixed(0.55 + (restIn(aspect()).wide - 0.55) * c.open, readIn(aspect()).wide, c.reading) : 0.7, fade: state.fade * lit, close: state.chosen ? 1 : 0, bend: state.chosen ? state.chosen.open : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom: { ...zoom, x: zoom.x + moved }, live: running }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
   }
   glass.draw(state.scroll - state.goal)
   if (onlyDiscs) return
@@ -1001,6 +1009,9 @@ const guideText = () => $('guides').appendChild(document.createElement('span'))
 /** A view's own place for a text, or its first when it has not that many. @param {import('./views/pose.js').View} v @param {number} n */
 const spotIn = (v, n) => (v.guide ?? GUIDE)[n] ?? (v.guide ?? GUIDE)[0]
 
+/** @param {DOMRect} box */
+const cornersOf = ({ left, top, right, bottom }) => [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }]
+
 /** The letter or the year of each group, standing on its first disc's case: only where it is read, and covers no disc nor another text. */
 function placeGuides() {
   /** @type {Set<string>} */
@@ -1015,7 +1026,7 @@ function placeGuides() {
     const arrived = settled && guides.view !== state.view
     guides.view = settled ? state.view : ''
     /** @type {{ x: number, y: number }[][]} */
-    const taken = []
+    const taken = handheld ? ['more', 'views'].map((id) => cornersOf($(id).getBoundingClientRect())) : []
     const nearest = placed.map((p, i) => ({ p, i, slot: slots[i] })).filter(({ p }) => p.seen).sort((a, b) => Math.abs(a.slot - state.scroll) - Math.abs(b.slot - state.scroll))
     placeOncePerGroup(nearest, groupAt, ({ p, i, slot }, index) => {
       const says = /** @type {NonNullable<ReturnType<typeof groups>[number]>} */ (groupAt[index])
@@ -1527,7 +1538,9 @@ function showRing() {
   wake()
 }
 /** Whether a point of the page is on that ring, while it shows. @param {number} x @param {number} y */
-const onRing = (x, y) => Boolean(gauge.trackShows > 0.3 && state.chosen?.opening && state.chosen.open > 0.9 && now.albumId === state.chosen.album.id && output !== 'aimp' && player.position() && stage.roundDisc(placed[0], x, y, placed[0].playing ?? 0)?.near)
+const onRing = (x, y) => gauge.trackShows > 0.3 && byRing(x, y)
+/** The same whether it shows or not. @param {number} x @param {number} y @param {number} [slack] how far from it, in centimetres */
+const byRing = (x, y, slack) => Boolean(state.chosen?.opening && state.chosen.open > 0.9 && now.albumId === state.chosen.album.id && output !== 'aimp' && player.position() && stage.roundDisc(placed[0], x, y, placed[0].playing ?? 0, slack)?.near)
 /** Takes the track to where the hand is round the disc. It stops at its ends, and does not jump from one to the other. @param {number} x @param {number} y */
 function ringTo(x, y, first = false) {
   const place = player.position()
@@ -1582,11 +1595,14 @@ remember('seen', '1')
 // --- The hand ------------------------------------------------------------------------------------------
 
 let settle = 0
+/** How many rows were gone down in all. */
+let gone = 0
 
 /** Where they lie in rows: the focus goes some rows down, and nothing moves in the picture. @param {number} by */
 function changeRow(by) {
   const { rows = 0 } = viewOf(state.view)
   state.side -= by
+  gone += by
   for (const [key, row] of held) held.set(key, row - by)
   state.scroll += rows * by
   state.goal += rows * by
@@ -1595,8 +1611,6 @@ function changeRow(by) {
 function settleSoon() {
   clearTimeout(settle)
   settle = window.setTimeout(() => {
-    // On a telephone the shelf stays under a finger that rests on it.
-    if (output === 'android' && hand.down) return settleSoon()
     state.goal = Math.round(state.goal)
     wake()
   }, 180)
@@ -1619,10 +1633,99 @@ function reachFor(/** @type {number} */ row) {
   wake()
 }
 
-/** How far a click may stray, in pixels: a finger is less steady than a mouse. */
-const slack = (/** @type {PointerEvent} */ e) => (e.pointerType === 'touch' ? 12 : 5)
+/** What a finger touches of the open case's list, or null: anywhere on it, however short the names are. @param {number} x @param {number} y */
+function listUnder(x, y) {
+  const c = state.chosen
+  return c?.list && c.opening && c.open > 0.9 && !state.then ? stage.onList(placed[0], x, y) : null
+}
+function endRing(/** @type {boolean} */ seeks) {
+  if (seeks && seeking !== null) void player.seek(seeking)
+  seeking = null
+  wake()
+}
+/** What fingers do. A mouse and a pen have their own way, below. */
+const fingers = createTouchGestures({
+  view: () => ({
+    chosen: state.chosen !== null, opening: Boolean(state.chosen?.opening), open: state.chosen?.open ?? 0, zoom: zoom.toZ, busy: Boolean(state.then),
+    width: canvas.clientWidth, height: canvas.clientHeight, pull: viewOf(state.view).pull, rows: viewOf(state.view).rows ?? 0
+  }),
+  pick: (x, y) => stage.pick(placed, x, y),
+  onList: (x, y) => listUnder(x, y) !== null,
+  trackAt: (x, y) => (state.chosen?.list ? rowAtTouch(state.chosen.list.layout, listUnder(x, y)) : -1),
+  onDisc: (x, y) => (stage.onDisc(placed[0], x, y) ? stage.discUnder(placed[0], x, y) : -1),
+  onRing: (x, y) => byRing(x, y, 1.2),
+  snapshot: () => ({ goal: state.goal, side: state.side, gone, yaw: state.chosen?.yaw ?? 0, pitch: state.chosen?.pitch ?? 0 }),
+  restore(was) {
+    const { goal, side, gone: rowsGone, yaw, pitch } = /** @type {{ goal: number, side: number, gone: number, yaw: number, pitch: number }} */ (was)
+    if (state.chosen) return void Object.assign(state.chosen, { yaw, pitch })
+    if (gone !== rowsGone) changeRow(rowsGone - gone)
+    Object.assign(state, { goal, side })
+  },
+  choose: (i) => choose(slots[i]),
+  playTrack(row) {
+    const c = state.chosen
+    const track = c?.list?.tracks[row]
+    if (c && track) playTrack(c.album.id, track.id)
+    showRing()
+  },
+  playDisc(disc) {
+    if (state.chosen) playDisc(state.chosen, disc)
+    showRing()
+  },
+  toggleLid,
+  hudTap: () => hud.tapped(),
+  goToSounding,
+  zoomBy,
+  zoomOut: () => zoomOut(),
+  moveZoom: (x, y) => moveZoom(x, y),
+  orbit: (dx, dy, dt) => turnCase(dx, dy, dt, Math.min(canvas.clientWidth, canvas.clientHeight)),
+  stopInertia() {
+    if (state.chosen) state.chosen.dyaw = state.chosen.dpitch = 0
+  },
+  scroll: goAlong,
+  ringStart(x, y) {
+    clearTimeout(landing)
+    ringTo(x, y, true)
+  },
+  ringMove: (x, y) => ringTo(x, y),
+  ringEnd: endRing,
+  dragging: (on) => void canvas.classList.toggle('dragging', on),
+  wake
+})
+for (const [what, does] of /** @type {const} */ ([['pointerdown', 'down'], ['pointermove', 'move'], ['pointerup', 'up'], ['pointercancel', 'cancel']])) {
+  canvas.addEventListener(what, (e) => {
+    if (e.pointerType !== 'touch') return
+    if (does === 'down') canvas.setPointerCapture(e.pointerId)
+    fingers[does]({ id: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp })
+    hand.down = fingers.active()
+    if (!hand.down && !state.chosen) settleSoon() // also when Android took the finger away
+  })
+}
+
+/** Turns the case close up with the hand. @param {number} dx @param {number} dy @param {number} dt @param {number} across how many pixels are a whole hand's way */
+function turnCase(dx, dy, dt, across) {
+  const c = state.chosen
+  if (!c) return
+  const k = 3.4 / across
+  pinHere()
+  c.yaw += dx * k
+  c.pitch += dy * k
+  c.dyaw = c.dyaw * 0.6 + ((dx * k) / dt) * 0.4
+  c.dpitch = c.dpitch * 0.6 + ((dy * k) / dt) * 0.4
+}
+/** Takes the shelf with the hand. @param {number} along in discs @param {number} down in rows @param {boolean} [settles] whether it comes to rest at a disc: not under a finger that stays on it */
+function goAlong(along, down, settles = true) {
+  scrollBy(along)
+  if (!settles) clearTimeout(settle)
+  if (!down) return
+  state.side += down
+  if (Math.abs(state.side) > 0.5) changeRow(Math.sign(state.side))
+}
+
+/** How far a click may stray, in pixels. */
+const SLACK = 5
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.button > 1 || !e.isPrimary) return
+  if (e.button > 1 || !e.isPrimary || e.pointerType === 'touch') return
   canvas.setPointerCapture(e.pointerId)
   const moves = e.ctrlKey || e.button === 1
   Object.assign(hand, { down: true, moves, rings: !moves && onRing(e.clientX, e.clientY), x: e.clientX, y: e.clientY, far: 0, at: performance.now() })
@@ -1633,7 +1736,7 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 })
 canvas.addEventListener('pointermove', (e) => {
-  if (!e.isPrimary) return
+  if (!e.isPrimary || e.pointerType === 'touch') return
   if (hand.rings) return ringTo(e.clientX, e.clientY)
   showRing()
   if (!hand.down) {
@@ -1650,36 +1753,24 @@ canvas.addEventListener('pointermove', (e) => {
     canvas.classList.toggle('dragging', zoom.toZ > 1)
     return moveZoom((2 * dx) / canvas.clientWidth, (-2 * dy) / canvas.clientHeight)
   }
-  if (hand.far < slack(e)) return
+  if (hand.far < SLACK) return
   canvas.classList.add('dragging')
   reachFor(-1)
-  if (c) {
-    const k = 3.4 / canvas.clientHeight
-    pinHere()
-    c.yaw += dx * k
-    c.pitch += dy * k
-    c.dyaw = c.dyaw * 0.6 + ((dx * k) / dt) * 0.4
-    c.dpitch = c.dpitch * 0.6 + ((dy * k) / dt) * 0.4
-  } else {
+  if (c) turnCase(dx, dy, dt, canvas.clientHeight)
+  else {
     const { pull, rows } = viewOf(state.view)
-    scrollBy(dx * pull[0] + (rows ? 0 : dy * pull[1]))
-    if (rows) {
-      state.side += dy * pull[1]
-      if (Math.abs(state.side) > 0.5) changeRow(Math.sign(state.side))
-    }
+    goAlong(dx * pull[0] + (rows ? 0 : dy * pull[1]), rows ? dy * pull[1] : 0)
   }
   wake()
 })
 canvas.addEventListener('pointerup', (e) => {
-  if (!e.isPrimary) return
-  const clicked = hand.down && !hand.moves && hand.far < slack(e)
+  if (!e.isPrimary || e.pointerType === 'touch') return
+  const clicked = hand.down && !hand.moves && hand.far < SLACK
   hand.down = false
   canvas.classList.remove('dragging')
   if (hand.rings) {
     hand.rings = false
-    if (seeking !== null) void player.seek(seeking)
-    seeking = null
-    return wake()
+    return endRing(true)
   }
   // A hand that stopped before letting go does not throw the case.
   if (state.chosen && performance.now() - hand.at > 90) state.chosen.dyaw = state.chosen.dpitch = 0
@@ -1687,9 +1778,8 @@ canvas.addEventListener('pointerup', (e) => {
   if (!clicked || state.then) return
   const i = stage.pick(placed, e.clientX, e.clientY)
   if (i < 0) {
-    // Twice on nothing: to the disc that sounds. A finger once on nothing shows the controls or hides them.
+    // Twice on nothing: to the disc that sounds.
     if (e.timeStamp - hand.missed < 450) goToSounding()
-    else if (e.pointerType === 'touch') hud.tapped()
     else hud.come(LONGER)
     hand.missed = e.timeStamp
     return
@@ -1700,9 +1790,9 @@ canvas.addEventListener('pointerup', (e) => {
   else if (c?.opening && stage.onDisc(placed[0], e.clientX, e.clientY)) playDisc(c, stage.discUnder(placed[0], e.clientX, e.clientY))
   else if (c) toggleLid()
   else choose(slots[i])
-  showRing() // a finger does not move before it comes down
 })
-canvas.addEventListener('pointercancel', () => {
+canvas.addEventListener('pointercancel', (e) => {
+  if (e.pointerType === 'touch') return
   if (hand.rings) seeking = null
   hand.down = hand.rings = false
 })

@@ -952,7 +952,7 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
   /** Whether a point of the page is on one of a case's discs. @param {Placed} c @param {number} x @param {number} y */
   const onDisc = (c, x, y) => discUnder(c, x, y) >= 0
   /** Where a point of the page is round a case's disc: `turn`, from the top and to the right, 0 to 1; `near`: whether it is by the ring that tells how far the track is. Null from behind. @param {Placed} c @param {number} x @param {number} y @param {number} [which] of two discs, 0 or 1 */
-  function roundDisc(c, x, y, which = 0) {
+  function roundDisc(c, x, y, which = 0, slack = 0.6) {
     const at = fromDisc(c, x, y, which)
     if (ray.direction.z >= 0) return null
     if (c.double && models.double) {
@@ -961,7 +961,7 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     }
     const far = Math.hypot(at.x, at.y)
     const up = c.tall ? (Math.PI / 2) * c.open : 0
-    return { turn: (((Math.atan2(at.x, at.y) - up) / (2 * Math.PI)) % 1 + 1) % 1, near: far > RING - 0.6 && far < RING + 0.6 }
+    return { turn: (((Math.atan2(at.x, at.y) - up) / (2 * Math.PI)) % 1 + 1) % 1, near: Math.abs(far - RING) < slack }
   }
 
   /** The point of the track list under a point of the page, or null: off it, behind the tray or seen from outside. @param {Placed} c @param {number} x @param {number} y */

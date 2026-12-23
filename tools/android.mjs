@@ -251,22 +251,26 @@ try {
   await page.touchscreen.tap(8, 700)
   const ring = await page.evaluate(() => {
     const { cds } = /** @type {any} */ (window)
+    /** @type {{ x: number, y: number } | undefined} */
+    let from
+    /** @type {{ x: number, y: number } | undefined} */
+    let to
     for (let y = 60; y < innerHeight - 60; y += 4) for (let x = 4; x < innerWidth; x += 4) {
       const r = cds.stage.roundDisc(cds.placed()[0], x, y, 0)
-      if (r?.near && r.turn > 0.45 && r.turn < 0.55) return { x, y }
+      if (r?.near && r.turn > 0.38 && r.turn < 0.42) from ??= { x, y }
+      if (r?.near && r.turn > 0.52 && r.turn < 0.56) to ??= { x, y }
     }
-    return null
+    return from && to ? { from, to } : null
   })
   assert.ok(ring, 'there is no ring to take')
-  for (let i = 0; i < 6 && !phone.heard.includes('seek'); i++) {
-    await page.touchscreen.tap(ring.x, ring.y)
-    await wait(400)
-  }
-  assert.ok(phone.heard.includes('seek'), 'the ring did not move the song')
+  // At the first touch: nothing has to be woken up before.
+  const thumb = await page.touchscreen.touchStart(ring.from.x, ring.from.y)
+  for (let i = 1; i <= 8; i++) await thumb.move(ring.from.x + ((ring.to.x - ring.from.x) * i) / 8, ring.from.y + ((ring.to.y - ring.from.y) * i) / 8)
+  await thumb.end()
+  await until(() => phone.heard.includes('seek'), 'the ring takes the song')
   assert.ok(phone.place() > 60 && phone.place() < 125, `it went to ${phone.place()}`)
   ok(`the ring takes the song to ${Math.round(phone.place())} of 180 seconds`)
 
-  if (!phone.playing) phone.move({ playing: true }) // the first tap was the disc's, before the ring came
   const album = phone.albumId
   await page.reload()
   await shown()
