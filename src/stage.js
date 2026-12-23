@@ -961,7 +961,7 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     }
     const far = Math.hypot(at.x, at.y)
     const up = c.tall ? (Math.PI / 2) * c.open : 0
-    return { turn: (((Math.atan2(at.x, at.y) - up) / (2 * Math.PI)) % 1 + 1) % 1, near: Math.abs(far - RING) < slack }
+    return { turn: (((Math.atan2(at.x, at.y) - up) / (2 * Math.PI)) % 1 + 1) % 1, radius: far / DISC_RADIUS, near: Math.abs(far - RING) < slack }
   }
 
   /** The point of the track list under a point of the page, or null: off it, behind the tray or seen from outside. @param {Placed} c @param {number} x @param {number} y */
