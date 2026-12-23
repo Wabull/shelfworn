@@ -11,6 +11,7 @@ import { askOnlineConsent, fill, forVersion, libraryNow, openMusic } from './lib
 import { headset } from './players/headset.js'
 import { createPlayer } from './players/player.js'
 import { createQuality, finest, isModest, LIGHT, needs, PHONE } from './quality.js'
+import { bindScratch } from './scratch.js'
 import { cadence, change, choose as chooseVideo, every, ladder, pick, PRESETS, qualityMode, read as readVideo, valuesOf, write as writeVideo } from './video.js'
 import { reportAddress } from './report.js'
 import { createRows } from './rows.js'
@@ -782,6 +783,10 @@ function turnDiscs(dt) {
     disc.out = seen ? toward(out, plays ? 1 : 0, plays ? 1.5 : 1.1, dt) : plays ? 1 : 0
     if (mine) {
       disc.left = null
+      if (scratch.follow(disc, dt)) {
+        if (how !== 'changing') how = disc.out === out && Boolean(whirl) === Boolean(disc.whirl) ? 'steady' : 'changing'
+        continue
+      }
       disc.whirl = seen ? toward(whirl, plays ? WHIRL : 0, plays ? 1.5 : 1.1, dt) : plays ? WHIRL : 0
       if (seen) disc.spin = (disc.spin + disc.whirl * dt) % TURN
     } else {
@@ -1787,6 +1792,10 @@ const fingers = createTouchGestures({
   ringEnd: endRing,
   dragging: (on) => void canvas.classList.toggle('dragging', on),
   wake
+})
+const scratch = bindScratch(canvas, player, now, {
+  wake, fingers, project: stage.roundDisc, stop: () => { if (state.chosen) state.chosen.dyaw = state.chosen.dpitch = 0 },
+  open: () => !state.then && state.chosen?.opening && state.chosen.open > 0.9 ? placed[0] : null
 })
 for (const [what, does] of /** @type {const} */ ([['pointerdown', 'down'], ['pointermove', 'move'], ['pointerup', 'up'], ['pointercancel', 'cancel']])) {
   canvas.addEventListener(what, (e) => {

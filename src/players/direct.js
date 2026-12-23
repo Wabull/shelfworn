@@ -8,7 +8,7 @@ import { createEar } from './ear.js'
  * What the reel has been given: `starts` is where each track begins on it, and from which of its
  * samples; `played` counts samples; `at` is the second of the first track that was asked for.
  * `lost`: its disk went and nothing more will come, so to go on it has to be read again.
- * @typedef {{ albumId: string, tracks: Track[], first: number, at: number, starts: { at: number, index: number, from: number, seconds?: number }[], played: number, sounding: boolean, paused: boolean, lost?: boolean }} Tape
+ * @typedef {{ albumId: string, tracks: Track[], first: number, at: number, starts: { at: number, index: number, from: number, seconds?: number }[], played: number, rate: number, scratching: boolean, sounding: boolean, paused: boolean, lost?: boolean }} Tape
  */
 
 const FADE = 0.012 // so stopping and starting never click
@@ -33,7 +33,7 @@ export function directPlayer({ changed, trouble }, { far = false }) {
   /** An output that runs at the music's own rate, so nothing is resampled here. @param {number} rate */
   async function outputAt(rate) {
     await out?.context.close()
-    const context = new AudioContext({ sampleRate: rate, latencyHint: 'playback' })
+    const context = new AudioContext({ sampleRate: rate, latencyHint: 'interactive' })
     await context.audioWorklet.addModule('/src/players/reel.js')
     const node = new AudioWorkletNode(context, 'reel', { numberOfInputs: 0, outputChannelCount: [2] })
     const gain = new GainNode(context, { gain: 0 })
@@ -46,7 +46,9 @@ export function directPlayer({ changed, trouble }, { far = false }) {
       if (data.session !== session || !tape) return
       const before = current(tape).index
       tape.played = data.played
-      const sounding = data.played > 0 && !data.done && !data.starved
+      tape.rate = data.rate
+      tape.scratching = data.scratching
+      const sounding = (data.played > 0 || data.scratching) && !data.done && !data.starved
       if (data.done) tape = null
       if (!tape || sounding !== tape.sounding || current(tape).index !== before) {
         if (tape) tape.sounding = sounding
@@ -71,7 +73,8 @@ export function directPlayer({ changed, trouble }, { far = false }) {
     if (data.rate) await outputAt(data.rate)
     if (data.start) tape.starts.push(data.start)
     if (data.begin) {
-      Object.assign(tape, { starts: [], played: 0 })
+      Object.assign(tape, { starts: [], played: 0, scratching: false, rate: 1 })
+      held = false
       if (tape.paused) return
       await out?.context.resume()
       void fade(1)
@@ -79,6 +82,7 @@ export function directPlayer({ changed, trouble }, { far = false }) {
     if (data.broken) trouble(data.broken, tape.tracks[data.index ?? 0].title, tape.tracks[data.index ?? 0].codec)
     if (data.waits) trouble('away_wait', tape.tracks[current(tape).index].title)
     if (data.lost) {
+      release()
       Object.assign(tape, { lost: true, paused: true })
       tell()
     }
@@ -93,7 +97,8 @@ export function directPlayer({ changed, trouble }, { far = false }) {
     const mine = ++session
     ask({ quit: true })
     // Within one album the disc keeps turning over the jump.
-    tape = { albumId, tracks, first, at, starts: [], played: 0, sounding: tape?.albumId === albumId && tape.sounding && !tape.paused, paused }
+    held = false
+    tape = { albumId, tracks, first, at, starts: [], played: 0, rate: 1, scratching: false, sounding: tape?.albumId === albumId && tape.sounding && !tape.paused, paused }
     tell()
     await fade(0)
     if (mine === session) ask({ run: mine, tracks: tracks.map(({ id, from, to }) => ({ id, from, to })), first, at, ahead: far ? 30 : 12 })
@@ -103,10 +108,26 @@ export function directPlayer({ changed, trouble }, { far = false }) {
     if (!tape) return null
     const now = current(tape)
     const began = tape.starts.length > 0 && out
-    return { at: began ? (now.from + tape.played - now.at) / began.context.sampleRate : tape.at, of: now.seconds ?? tape.tracks[now.index].seconds }
+    return { at: began ? (now.from + tape.played - now.at) / began.context.sampleRate : tape.at, of: now.seconds ?? tape.tracks[now.index].seconds, rate: tape.paused ? 0 : tape.rate, scratching: tape.scratching }
+  }
+
+  let held = false
+  function release() {
+    if (held) out?.node.port.postMessage({ session, release: true })
+    held = false
   }
 
   return {
+    grab() {
+      if (!out || !tape?.sounding || tape.paused || !tape.starts.length || held) return false
+      out.node.port.postMessage({ session, grab: true })
+      held = true
+      return true
+    },
+    turn(deltaSeconds, atMilliseconds) {
+      if (held && Number.isFinite(deltaSeconds) && Number.isFinite(atMilliseconds)) out?.node.port.postMessage({ session, deltaSeconds, atMilliseconds })
+    },
+    release,
     async play(albumId, trackId) {
       const res = await fetch(`/api/tracks/${albumId}`)
       if (!res.ok) return trouble('no_tracks')
@@ -121,6 +142,7 @@ export function directPlayer({ changed, trouble }, { far = false }) {
     },
     async pause() {
       if (!tape || tape.paused) return
+      release()
       tape.paused = true
       tell()
       await fade(0)
