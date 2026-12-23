@@ -152,6 +152,12 @@ const front = () => page.evaluate(() => {
   const { x, y } = cds.stage.discAt(cds.placed()[Math.max(0, cds.slots().indexOf(Math.round(cds.state.goal)))])
   return { x: ((x + 1) / 2) * innerWidth, y: ((1 - y) / 2) * innerHeight }
 })
+/** The buttons hide by themselves: a finger brings them first. */
+async function pressPlay() {
+  await page.evaluate(() => /** @type {any} */ (window).cds.hud.come())
+  await page.waitForFunction(() => !document.body.matches('.quiet, .coming'))
+  await page.tap('#play')
+}
 const pressBack = () => tellPage({ event: 'back' })
 
 try {
@@ -182,13 +188,24 @@ try {
   ok(`${values.discs} discs of a chosen folder are on the shelf, and the controls keep clear of the bars`)
 
   const from = await until((s) => Number.isInteger(s.goal), 'the shelf rests')
-  const finger = await page.touchscreen.touchStart(300, 420)
-  for (let x = 300; x > 120; x -= 12) {
+  const finger = await page.touchscreen.touchStart(360, 420)
+  for (let x = 360; x > 40; x -= 20) {
     await finger.move(x, 420)
-    await wait(16)
+    await wait(8)
   }
+  await wait(400) // it rests there, and the shelf with it
+  const held = await state()
+  assert.ok(held.goal > from.goal + 0.8, `under the finger it went from ${from.goal} to ${held.goal}`)
   await finger.end()
-  await until((s) => Number.isInteger(s.goal) && s.goal !== from.goal, 'a finger goes along the shelf')
+  const slow = await until((s) => Number.isInteger(s.goal), 'the shelf comes to rest')
+  assert.ok(Math.abs(slow.goal - held.goal) <= 0.5, 'let go slowly, it does not fly')
+  const flick = await page.touchscreen.touchStart(360, 420)
+  for (let x = 360; x > 100; x -= 60) await flick.move(x, 420)
+  await flick.end()
+  await wait(500)
+  const flown = await until((s) => Number.isInteger(s.goal), 'the thrown shelf comes to rest')
+  // Drawn by the processor there are six pictures a second, too few to tell a throw from a push.
+  assert.ok(flown.goal >= slow.goal + (values.gpu ? 3 : 1), `thrown from ${slow.goal}, it stopped at ${flown.goal}`)
   await wait(900)
   const [a, b] = [await page.touchscreen.touchStart(170, 420), await page.touchscreen.touchStart(220, 420)]
   for (let i = 1; i <= 10; i++) {
@@ -203,7 +220,7 @@ try {
   await pressBack()
   await until((s) => s.zoom === 1, 'Back leaves the zoom')
   await wait(900)
-  ok('one finger goes along the shelf, two bring it closer, and Back undoes it')
+  ok('one finger goes along the shelf and throws it, two bring it closer, and Back undoes it')
 
   const at = await front()
   await page.touchscreen.tap(at.x, at.y)
@@ -213,7 +230,7 @@ try {
   await page.touchscreen.tap(196, 400)
   await until((s) => s.open > 0.98, 'another opens it')
   await wait(500)
-  await page.tap('#play')
+  await pressPlay()
   await until(() => phone.playing && phone.artwork?.length > 100, 'it plays')
   assert.equal(phone.songs.length, 9)
   assert.equal(phone.songs[0].path.startsWith(FOLDER), true)
@@ -222,9 +239,9 @@ try {
   assert.ok(await page.evaluate(() => document.querySelector('#play span')?.textContent === 'Pause'))
   ok('a tap takes a disc out, another opens it, and it plays its nine songs with its cover')
 
-  await page.tap('#play')
+  await pressPlay()
   await until(() => !phone.playing, 'it pauses')
-  await page.tap('#play')
+  await pressPlay()
   await until(() => phone.playing, 'it goes on')
   phone.move({ index: 3, at: 0 })
   await page.waitForFunction(() => /** @type {any} */ (window).cds.state.chosen.list.lit[0].row === 3)
@@ -249,6 +266,7 @@ try {
   assert.ok(phone.place() > 60 && phone.place() < 125, `it went to ${phone.place()}`)
   ok(`the ring takes the song to ${Math.round(phone.place())} of 180 seconds`)
 
+  if (!phone.playing) phone.move({ playing: true }) // the first tap was the disc's, before the ring came
   const album = phone.albumId
   await page.reload()
   await shown()

@@ -1592,13 +1592,18 @@ function changeRow(by) {
   state.goal += rows * by
 }
 
-function scrollBy(/** @type {number} */ amount) {
-  state.goal += amount
+function settleSoon() {
   clearTimeout(settle)
   settle = window.setTimeout(() => {
+    // On a telephone the shelf stays under a finger that rests on it.
+    if (output === 'android' && hand.down) return settleSoon()
     state.goal = Math.round(state.goal)
     wake()
   }, 180)
+}
+function scrollBy(/** @type {number} */ amount) {
+  state.goal += amount
+  settleSoon()
   wake()
 }
 

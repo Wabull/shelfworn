@@ -21,7 +21,7 @@ const node = {
   }
 }
 /** @type {import('esbuild').BuildOptions} */
-const shared = { bundle: true, format: 'esm', target: 'chrome111', minify: true, legalComments: 'none', absWorkingDir: ROOT, logLevel: 'warning', define: { SHELFWORN_VERSION: JSON.stringify(version) } }
+const shared = { bundle: true, format: 'esm', target: 'chrome111', minify: true, legalComments: 'none', metafile: true, absWorkingDir: ROOT, logLevel: 'warning', define: { SHELFWORN_VERSION: JSON.stringify(version) } }
 
 /** server/library/ and whatever asks for it, as one file for a worker. @param {string} entry @param {string} outfile */
 export const bundleLibrary = (entry, outfile) => build({ ...shared, entryPoints: [entry], outfile, plugins: [node], inject: [join(HERE, 'node/globals.js')] })
@@ -44,28 +44,49 @@ const POLICY = [
   "default-src 'none'", "script-src 'self'", "worker-src 'self'", "style-src 'self'", "style-src-attr 'unsafe-inline'", "img-src 'self' blob:", "font-src 'self'", "connect-src 'self' blob:", "media-src blob:", "base-uri 'none'", "form-action 'none'"
 ].join('; ')
 
+/** What goes in the APK that others made, and where its licence is. Their own words have to go with it. @type {[string, string][]} */
+const OTHERS = [
+  ['three.js', 'node_modules/three/LICENSE'],
+  ['buffer', 'node_modules/buffer/LICENSE'],
+  ['base64-js', 'node_modules/base64-js/LICENSE'],
+  ['ieee754', 'node_modules/ieee754/LICENSE'],
+  ['B-Side, its tag reader and its rules to work out the discs', 'server/library/LICENSE'],
+  ['FidelityFX Super Resolution 1, its idea to stretch', 'licenses/fsr1.txt'],
+  ['Schibsted Grotesk', 'public/font/OFL.txt'],
+  ['AndroidX, Media3, Kotlin and what they bring (Copyright The Android Open Source Project, JetBrains s.r.o. and contributors)', 'licenses/apache-2.0.txt']
+]
+async function licences() {
+  const text = async (/** @type {string} */ file) => (await readFile(join(ROOT, file), 'utf8')).replace(/\r/g, '').trim()
+  const rule = '-'.repeat(60)
+  const others = await Promise.all(OTHERS.map(async ([name, file]) => `${rule}\n${name}\n${rule}\n\n${await text(file)}`))
+  return [`Shelfworn ${version}\nCopyright (C) the Shelfworn contributors\n\nThis program is free software, under the GNU General Public License, version 3 or later, and comes with no warranty. Its source is at https://github.com/icacerescai/shelfworn`, ...others, `${rule}\nShelfworn\n${rule}\n\n${await text('LICENSE')}`].join('\n\n')
+}
+
 /** Changes one thing that has to be there. @param {string} text @param {RegExp} what @param {string} to */
 function swap(text, what, to) {
   if (!what.test(text)) throw new Error(`public/index.html has no ${what}`)
   return text.replace(what, () => to)
 }
 
-/** Makes the whole page in a folder, which is emptied first. @param {string} to */
+/** Makes the whole page in a folder, which is emptied first. @param {string} to @returns {Promise<string[]>} the packages that went in it */
 export async function buildPage(to) {
   await rm(to, { recursive: true, force: true })
   await mkdir(join(to, 'src'), { recursive: true })
   await cp(join(ROOT, 'public'), to, { recursive: true, filter: (path) => !path.endsWith('.d.ts') })
   // The server tells the language to its own page by a cookie: here there is no server.
   const page = { ...shared, inject: [join(HERE, 'fetch.js')], plugins: [seams], define: { ...shared.define, 'document.cookie': 'globalThis.untold' } }
-  await Promise.all([
+  const made = await Promise.all([
     build({ ...page, entryPoints: [join(HERE, 'main.js')], outfile: join(to, 'src/main.js') }),
     build({ ...page, entryPoints: [join(ROOT, 'src/painter.js')], outfile: join(to, 'src/painter.js') }),
     bundleLibrary(join(HERE, 'library.js'), join(to, 'library.js'))
   ])
+  await writeFile(join(to, 'licences.txt'), await licences())
   const html = await readFile(join(to, 'index.html'), 'utf8')
   const bare = swap(html, /<script type="importmap">.*?<\/script>\r?\n/, '')
   await writeFile(join(to, 'index.html'), swap(bare, /<meta charset="utf-8" \/>\r?\n/, `<meta charset="utf-8" />\n<meta http-equiv="content-security-policy" content="${POLICY}" />\n`))
   await writeFile(join(to, 'style.css'), `${await readFile(join(to, 'style.css'), 'utf8')}\n${await readFile(join(HERE, 'android.css'), 'utf8')}`)
+  const inputs = made.flatMap(({ metafile }) => Object.keys(metafile?.inputs ?? {}))
+  return [...new Set(inputs.flatMap((path) => /node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(path)?.[1] ?? []))].sort()
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await buildPage(resolve(process.argv[2] ?? join(ROOT, 'dist/android')))

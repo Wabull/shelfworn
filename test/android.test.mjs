@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import { mkdir, mkdtemp, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { after, before, test } from 'node:test'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { buildPage, bundleLibrary, version } from '../android/web/build.mjs'
+import { createHash } from '../android/web/node/crypto.js'
+import * as own from '../android/web/node/path.js'
+import { OWN } from '../android/web/words.js'
+import { openLibrary } from '../server/library/library.mjs'
+import { reportAddress } from '../src/report.js'
+import { WORDS } from '../src/words.js'
+import { flacFile, JPEG } from '../tools/made.mjs'
+
+const { join } = path
+const HERE = fileURLToPath(new URL('.', import.meta.url))
+/** @type {string} */
+let root
+/** @type {typeof import('./fixtures/android-library.js')} */
+let phone
+before(async () => {
+  root = await mkdtemp(join(tmpdir(), 'shelfworn-phone-'))
+  await bundleLibrary(join(HERE, 'fixtures/android-library.js'), join(root, 'library.mjs'))
+  phone = await import(pathToFileURL(join(root, 'library.mjs')).href)
+})
+after(() => rm(root, { recursive: true, force: true }))
+
+const settled = async (/** @type {{ status: () => { phase: string } }} */ library) => {
+  while (library.status().phase !== 'ready') await new Promise((resolve) => setTimeout(resolve, 5))
+}
+
+/** The Android half's files, out of a folder of this PC. `gone`: its card was taken out. */
+function files(/** @type {string} */ folder) {
+  const says = async (/** @type {string} */ at) => {
+    const s = await stat(at)
+    return { dir: s.isDirectory(), size: s.isDirectory() ? 0 : s.size, mtime: Math.round(s.mtimeMs) }
+  }
+  const files = {
+    gone: false, reads: 0,
+    real(/** @type {string} */ at) {
+      if (files.gone) throw phone.trouble('ENODEV', at)
+      return join(folder, at)
+    },
+    async list(/** @type {string} */ at) {
+      const dir = files.real(at)
+      return Promise.all((await readdir(dir)).map(async (name) => ({ name, ...await says(join(dir, name)) })))
+    },
+    stat: async (/** @type {string} */ at) => says(files.real(at)),
+    async read(/** @type {string} */ at, /** @type {number} */ from, /** @type {number} */ length) {
+      files.reads++
+      const file = await open(files.real(at))
+      try {
+        const bytes = new Uint8Array(length)
+        const { bytesRead } = await file.read(bytes, 0, length, from)
+        return { bytes: bytes.subarray(0, bytesRead), size: (await file.stat()).size }
+      } finally {
+        await file.close()
+      }
+    }
+  }
+  return files
+}
+function memory() {
+  /** @type {Map<string, Uint8Array | string>} */
+  const kept = new Map()
+  return {
+    kept,
+    get: async (/** @type {string} */ at) => kept.get(at),
+    put: async (/** @type {string} */ at, /** @type {Uint8Array | string} */ what) => void kept.set(at, what),
+    async move(/** @type {string} */ from, /** @type {string} */ to) {
+      kept.set(to, /** @type {string} */ (kept.get(from)))
+      kept.delete(from)
+    },
+    remove: async (/** @type {string} */ at) => void kept.delete(at)
+  }
+}
+
+test('the library gives on a telephone the discs it gives on the PC, and remembers them', async () => {
+  const music = join(root, 'pc', 'Music')
+  const put = async (/** @type {string} */ at, /** @type {Buffer | string} */ what) => {
+    await mkdir(path.dirname(join(music, at)), { recursive: true })
+    await writeFile(join(music, at), what)
+  }
+  await put('東京 & Café/1999 - Qué/CD1/01.flac', flacFile({ artist: '東京 & Café', album: '¿Qué?', title: 'Uno', number: 1, picture: JPEG, more: { LYRICS: '[00:01.00]hola' } }))
+  await put('東京 & Café/1999 - Qué/CD2/01 - Dos.flac', flacFile({}))
+  await put('AC-DC/Live/song.flac', flacFile({ artist: 'AC/DC', album: 'Live', title: 'Song', number: 1 }))
+  await put('AC-DC/Live/song.lrc', 'beside')
+  await put('AC-DC/Live/cover.jpg', JPEG)
+  await put('Whole/whole.flac', flacFile({}, { seconds: 600 }))
+  await put('Whole/whole.cue', 'PERFORMER "W"\nTITLE "Whole"\nFILE "D:\\rip\\whole.wav" WAVE\n  TRACK 01 AUDIO\n    TITLE "A"\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    TITLE "B"\n    INDEX 01 05:00:00\n')
+  await put('.hidden/no.flac', flacFile({ title: 'no' }))
+
+  const pc = await openLibrary({ data: join(root, 'data') })
+  await pc.setFolders([music])
+  const [from, store] = [files(join(root, 'pc')), memory()]
+  phone.use({ music: from, store })
+  const here = await phone.openLibrary({ data: '/data' })
+  await here.setFolders(['/Music'])
+  await Promise.all([settled(pc), settled(here)])
+
+  /** @param {typeof pc} library */
+  const all = async (library) => Promise.all(library.albums.map(async ({ id, ...album }) => ({
+    ...album, cover: (await library.cover(id))?.type ?? null,
+    tracks: await Promise.all(library.tracks(id).map(async ({ id, ...track }) => ({ ...track, lyrics: await library.lyrics(id) })))
+  })))
+  const said = await all(/** @type {any} */ (here))
+  assert.equal(said.length, 3)
+  assert.deepEqual(said, await all(pc))
+  assert.equal(here.status().online, false, 'lookups are off until somebody turns them on')
+
+  // Another day: at once, and without opening again what did not change.
+  const { reads } = from
+  const again = await phone.openLibrary({ data: '/data' })
+  assert.deepEqual(again.albums, here.albums)
+  await again.refresh()
+  assert.equal(from.reads, reads)
+  // The card is taken out: its discs stay, and say why they do not play.
+  from.gone = true
+  await again.look()
+  assert.equal(again.status().folders[0].trouble, 'away')
+  assert.equal(again.albums.length, 3)
+  assert.equal(again.tracks(again.albums[0].id)[0].trouble, 'away')
+})
+
+test('a path is what it is in Node, for all that the library asks of one', () => {
+  const paths = ['/', '/Music', '/Music/', '/Internal storage/Music/AC\\DC/01. a.b.flac', '/a//b/./c/../d.FLAC', '/a/.hidden', '/a/b.', '/SD card/Música/東京.mp3', '/a\\b/c\\', '/a/b c /d']
+  for (const p of paths) {
+    for (const what of /** @type {const} */ (['normalize', 'basename', 'dirname', 'extname', 'isAbsolute'])) assert.equal(own[what](p), path.posix[what](p), `${what} ${p}`)
+    for (const what of /** @type {const} */ (['normalize', 'basename', 'dirname'])) assert.equal(own.win32[what](p), path.win32[what](p), `win32 ${what} ${p}`)
+    assert.equal(own.join(p, '..', 'x'), path.posix.join(p, '..', 'x'))
+    assert.equal(own.resolve(p, '../y'), path.posix.resolve(p, '../y'))
+    assert.equal(own.win32.join(p, 'x'), path.win32.join(p, 'x'))
+    for (const other of paths) assert.equal(own.win32.relative(p, other), path.win32.relative(p, other), `${p} to ${other}`)
+  }
+  assert.equal(own.win32.basename('D:\\rip\\whole.wav'), 'whole.wav')
+  assert.equal(own.win32.basename('D:whole.wav'), 'whole.wav')
+})
+
+test('a disc has the same name for the same thing: the hash is Node’s', () => {
+  for (const text of ['', 'abc', '東京|¿qué?', 'x'.repeat(55), 'x'.repeat(56), 'x'.repeat(64), 'y'.repeat(1000)]) {
+    for (const how of /** @type {const} */ (['hex', 'base64url'])) assert.equal(createHash('sha1').update(text).digest(how), crypto.createHash('sha1').update(text).digest(how))
+  }
+})
+
+test('both languages say the telephone’s own things, and nothing the page says speaks of a PC', () => {
+  assert.deepEqual(Object.keys(OWN.es).sort(), Object.keys(OWN.en).sort())
+  for (const language of /** @type {const} */ (['en', 'es'])) {
+    const words = { ...WORDS[language], ...OWN[language] }
+    /** Texts of what a telephone does not show: AIMP, the box to write a place, the page away from the PC, a gamepad's lines. */
+    const unseen = /^(bside_closed|no_seek|or_write|whole_path|from_pc|browse_|consent_|help_(?!how|view)|menu_test_build)/
+    const wrong = Object.entries(words).filter(([key, text]) => !unseen.test(key) && /\bPCs?\b|Windows|OneDrive|\bkeys?\b|\bteclas?\b/i.test(text))
+    assert.deepEqual(wrong, [], language)
+  }
+})
+
+test('the page made for Android asks for nothing outside, and carries the licences of what is in it', async () => {
+  const web = join(root, 'web')
+  const inside = await buildPage(web)
+  const html = await readFile(join(web, 'index.html'), 'utf8')
+  assert.match(html, /content-security-policy" content="default-src 'none'/)
+  assert.doesNotMatch(html, /importmap|https?:\/\//)
+  for (const file of ['src/main.js', 'src/painter.js', 'library.js', 'models/case.glb', 'models/double.glb', 'font/schibsted-grotesk.woff2']) assert.ok((await stat(join(web, file))).size > 1000, file)
+  const licences = await readFile(join(web, 'licences.txt'), 'utf8')
+  assert.ok(licences.startsWith(`Shelfworn ${version}\n`))
+  for (const what of [/GNU GENERAL PUBLIC LICENSE/, /three\.js authors/i, /Feross/, /SIL OPEN FONT LICENSE/i, /Apache License/, /B-Side contributors/]) assert.match(licences, what)
+  // Whatever else esbuild puts in one day has to be named there too.
+  assert.deepEqual(inside, ['base64-js', 'buffer', 'ieee754', 'three'])
+})
+
+test('a report from a telephone says Android, and one from the PC says Windows', () => {
+  const now = { version: '1', card: 'x', light: true, discs: 1, track: null }
+  const say = (/** @type {object} */ more) => new URL(reportAddress({ ...now, ...more }, WORDS.en)).searchParams.get('body') ?? ''
+  assert.match(say({ android: '15 (API 35)' }), /- Android: 15 \(API 35\)\n/)
+  assert.doesNotMatch(say({ android: '15 (API 35)' }), /Windows/)
+  assert.match(say({ windows: 'Windows 11' }), /- Windows: Windows 11\n/)
+})
