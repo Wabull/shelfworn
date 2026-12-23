@@ -22,7 +22,7 @@ def pageDir = layout.buildDirectory.dir('generated/shelfworn/web')
 tasks.register('buildWeb', Exec) {
     workingDir rootProject.projectDir.parentFile
     commandLine 'node', 'android/web/build.mjs', pageDir.get().asFile.absolutePath
-    inputs.files fileTree('../../android/web'), fileTree('../../src'), fileTree('../../public'), fileTree('../../server'), file('../../package.json')
+    inputs.files fileTree('../../android/web'), fileTree('../../src'), fileTree('../../public'), fileTree('../../server'), file('../../package.json'), file('../../LICENSE'), fileTree('../../licenses')
     outputs.dir pageDir
 }
 tasks.named('preBuild').configure { dependsOn 'buildWeb' }
