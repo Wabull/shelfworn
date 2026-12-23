@@ -367,6 +367,8 @@ body.controller-connected #choose { display: none; }
   }
 }
 @media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
+  /* The case comes down to just above. */
+  #hint { bottom: calc(var(--safe-bottom) + 2px); font-size: 13px; }
   #menu {
     inset: var(--from-top) var(--pad-right) calc(var(--pad-bottom) + 4px) auto;
     width: min(420px, calc(100vw - var(--pad-left) - var(--pad-right) - 24px));
