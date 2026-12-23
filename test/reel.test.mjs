@@ -211,3 +211,48 @@ test('worklet CPU benchmark at 48 kHz stereo', (t) => {
   render(hz / block)
   t.diagnostic(`1 s ordinary playback took ${(performance.now() - normal).toFixed(2)} ms wall time`)
 })
+
+test('a pause under a hand leaves nothing of it: afterwards the music goes on forwards, as it is', () => {
+  for (const rate of [0, -4]) {
+    const { reel, send, move, render } = tone()
+    send({ grab: true })
+    for (let i = 0; i < 12; i++) move(rate)
+    send({ settle: true })
+    const first = Math.round(reel.played)
+    const [left] = render()
+    assert.equal(reel.rate, 1)
+    assert.equal(reel.held, false)
+    for (let i = 0; i < block; i++) assert.equal(left[i], Math.fround(Math.sin((first + i) * 2 * Math.PI / period)), `${rate}: sample ${i}`)
+  }
+})
+
+test('a disc that is let go still is not thrown, however fast it went', () => {
+  for (const rate of [-4, 5]) {
+    const { reel, send, move, render } = tone()
+    send({ grab: true })
+    let previous = 0
+    let peak = 0
+    const listen = (/** @type {Float32Array[]} */ [left]) => { for (const v of left) { peak = Math.max(peak, Math.abs(v - previous)); previous = v } }
+    for (let i = 0; i < 12; i++) listen(move(rate))
+    peak = 0
+    send({ release: true, still: true })
+    const at = reel.played
+    for (let i = 0; i < hz / block; i++) listen(render())
+    assert.equal(reel.rate, 1)
+    // From standstill to normal speed it falls 75 ms behind.
+    assert.ok(Math.abs((reel.played - at) / hz - 1 + 0.075) < 0.05, `it went ${(reel.played - at) / hz} s in a second`)
+    assert.ok(peak < 0.15, `it clicks: ${peak}`)
+  }
+})
+
+test('a disc thrown to where there is no more music yet does not go on flying when there is', () => {
+  const { reel, send, move, render } = tone()
+  send({ grab: true })
+  while (reel.written - reel.played > hz * 0.3) move(6)
+  send({ release: true })
+  render(200)
+  assert.ok(reel.rate <= 1, `it still goes at ${reel.rate}`)
+  send({ sound: [new Float32Array(hz)] })
+  render(80)
+  assert.ok(reel.rate <= 1)
+})

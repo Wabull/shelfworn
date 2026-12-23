@@ -3,6 +3,7 @@ package dev.shelfworn.android
 import android.content.Context
 import android.media.AudioFormat
 import android.media.MediaCodec
+import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import androidx.annotation.OptIn
@@ -26,6 +27,7 @@ import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.TrackOutput
 import java.io.Closeable
 import java.io.EOFException
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -57,14 +59,43 @@ interface Source : Closeable {
     fun read(): Int
 }
 
-/** What a file has inside, taken out as the player does it: the places are the player's, and so is what an encoder says it added. */
-@OptIn(UnstableApi::class)
-private class Packets(context: Context, private val uri: Uri) : ExtractorOutput, TrackOutput, Closeable {
+/** What a file has inside, before it is decoded. */
+private interface Packets : Closeable {
     class Packet(val time: Long, val data: ByteArray)
+    fun next(): Packet?
+    /** In microseconds, as everything here. */
+    fun seek(time: Long)
+}
+/** As Android itself takes it out. */
+private class AndroidPackets(context: Context, uri: Uri) : Packets {
+    private val extractor = MediaExtractor()
+    val format: MediaFormat
+    /** More than any block of the sound that is read this way has. */
+    private val room = ByteBuffer.allocate(1 shl 18)
+    init {
+        try {
+            (context.contentResolver.openAssetFileDescriptor(uri, "r") ?: throw FileNotFoundException()).use(extractor::setDataSource)
+            val track = (0 until extractor.trackCount).firstOrNull { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true } ?: throw IOException("no sound in it")
+            extractor.selectTrack(track)
+            format = extractor.getTrackFormat(track)
+        } catch (e: Exception) { extractor.release(); throw e }
+    }
+    override fun next(): Packets.Packet? {
+        room.clear()
+        val n = extractor.readSampleData(room, 0)
+        if (n < 0) return null
+        return Packets.Packet(extractor.sampleTime, room.array().copyOf(n)).also { extractor.advance() }
+    }
+    override fun seek(time: Long) = extractor.seekTo(time, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+    override fun close() = extractor.release()
+}
+/** As the player takes it out: the places are the player's, and so is what an encoder says it added. */
+@OptIn(UnstableApi::class)
+private class PlayersPackets(context: Context, private val uri: Uri) : Packets, ExtractorOutput, TrackOutput {
     private val source = DefaultDataSource(context, false)
     private val extractor: Extractor
     private lateinit var input: ExtractorInput
-    private val ready = ArrayDeque<Packet>()
+    private val ready = ArrayDeque<Packets.Packet>()
     private val place = PositionHolder()
     private var mine = -1
     private var tracks = false
@@ -97,11 +128,12 @@ private class Packets(context: Context, private val uri: Uri) : ExtractorOutput,
         Extractor.RESULT_SEEK -> { open(place.position); true }
         else -> true
     }
-    fun next(): Packet? {
-        while (ready.isEmpty()) if (!step()) return null
+    override fun next(): Packets.Packet? {
+        // The last one may come with the news that there are no more.
+        while (ready.isEmpty()) if (!step() && ready.isEmpty()) return null
         return ready.removeFirst()
     }
-    fun seek(time: Long) {
+    override fun seek(time: Long) {
         val to = map!!.getSeekPoints(time).first
         extractor.seek(to.position, to.timeUs)
         ready.clear()
@@ -128,7 +160,7 @@ private class Packets(context: Context, private val uri: Uri) : ExtractorOutput,
     override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) { room(length); data.readBytes(bytes, count, length); count += length }
     override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
         val end = count - offset
-        ready.addLast(Packet(timeUs, bytes.copyOfRange(end - size, end)))
+        ready.addLast(Packets.Packet(timeUs, bytes.copyOfRange(end - size, end)))
         System.arraycopy(bytes, end, bytes, 0, offset)
         count = offset
     }
@@ -137,7 +169,7 @@ private class Packets(context: Context, private val uri: Uri) : ExtractorOutput,
 /** A file, decoded by Android. `want`: how many frames each second it has to give, if not its own. */
 @OptIn(UnstableApi::class)
 class Decoder(context: Context, uri: Uri, private val want: Int?) : Source {
-    private val packets = Packets(context, uri)
+    private val packets: Packets
     /** None for a file that has its sound as it is. */
     private val codec: MediaCodec?
     private val how: MediaFormat
@@ -163,7 +195,7 @@ class Decoder(context: Context, uri: Uri, private val want: Int?) : Source {
     /** An Opus file counts from before its music, and its decoder takes that off only when it is new. */
     private val early: Int
     private var skew = 0
-    /** Where the music of an Ogg file ends, whatever its last block has. */
+    /** Where the music ends, whatever the last block has. */
     private val stop: Long
     private var raw = ShortArray(0)
     private var kept = ShortArray(0)
@@ -171,26 +203,45 @@ class Decoder(context: Context, uri: Uri, private val want: Int?) : Source {
     private var other: Resampler? = null
 
     init {
+        val theirs = PlayersPackets(context, uri)
+        var taken: Packets = theirs
         try {
-            val format = packets.format
+            val format = theirs.format
             val mime = format.sampleMimeType!!
-            seconds = packets.seconds
+            seconds = theirs.seconds
             // The table of an mp3 has a hundred places, each to one part in 256 of the file.
             doubt = if (mime == MimeTypes.AUDIO_MPEG) min(3.0, 0.3 + seconds / 256) else 0.08
             own = format.sampleRate
             channels = format.channelCount
             encoding = if (format.pcmEncoding == Format.NO_VALUE) AudioFormat.ENCODING_PCM_16BIT else format.pcmEncoding
-            before = max(0, format.encoderDelay)
-            after = max(0, format.encoderPadding)
+            var delay = max(0, format.encoderDelay)
+            var padding = max(0, format.encoderPadding)
+            // Android's decoder of mp3 has a delay of its own, which it takes off itself. The player counts it with the encoder's.
+            if (mime == MimeTypes.AUDIO_MPEG && delay > 0) AndroidPackets(context, uri).use {
+                fun number(key: String) = if (it.format.containsKey(key)) it.format.getInteger(key) else 0
+                delay = number("encoder-delay")
+                padding = number("encoder-padding")
+            }
+            before = delay
+            after = padding
             early = if (mime == MimeTypes.AUDIO_OPUS) format.initializationData.firstOrNull()?.takeIf { it.size > 11 }?.let { (it[10].toInt() and 0xff) or ((it[11].toInt() and 0xff) shl 8) } ?: 0 else 0
-            stop = if (format.containerMimeType == MimeTypes.AUDIO_OGG && seconds > 0) (seconds * own).roundToLong() - early else Long.MAX_VALUE
-            how = MediaFormatUtil.createMediaFormatFromFormat(format)
+            stop = when {
+                seconds == 0.0 -> Long.MAX_VALUE
+                mime == MimeTypes.AUDIO_OPUS && format.containerMimeType == MimeTypes.AUDIO_OGG -> (seconds * own).roundToLong() - early
+                // Some only say what comes after the music by how long they last, to the millisecond.
+                mime == MimeTypes.AUDIO_AAC && before > 0 && after == 0 -> ceil((seconds + 0.0005) * own).toLong()
+                else -> Long.MAX_VALUE
+            }
+            // The player does not know how much its first block after a seek of Vorbis is, and all that follows is off by that.
+            if (mime == MimeTypes.AUDIO_VORBIS) { theirs.close(); taken = AndroidPackets(context, uri) }
+            packets = taken
+            how = (taken as? AndroidPackets)?.format ?: MediaFormatUtil.createMediaFormatFromFormat(format)
             // Some decoders take it off themselves and some do not: here it is always done below.
             how.setInteger("encoder-delay", 0)
             how.setInteger("encoder-padding", 0)
             codec = if (mime == MimeTypes.AUDIO_RAW) null else MediaCodec.createDecoderByType(mime)
             try { codec?.configure(how, null, null, 0); codec?.start() } catch (e: Exception) { codec?.release(); throw e }
-        } catch (e: Exception) { packets.close(); throw e }
+        } catch (e: Exception) { taken.close(); throw e }
     }
 
     override fun seek(frame: Long) {

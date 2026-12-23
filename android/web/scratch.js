@@ -35,8 +35,9 @@ export function createScratch(playing, at) {
     turn(deltaSeconds, atMilliseconds) {
       if (held && Number.isFinite(deltaSeconds) && Number.isFinite(atMilliseconds)) tell('turn', { by: deltaSeconds, at: atMilliseconds }).catch(() => {})
     },
-    release() {
-      if (held) tell('release').catch(over)
+    /** @param {boolean} [still] it is not thrown */
+    release(still = false) {
+      if (held) tell('release', { still }).catch(over)
       held = false
     },
     /** Where the disc is, as it is heard, while it is not simply playing. */

@@ -74,7 +74,7 @@ JSON text, through `WebViewCompat.addWebMessageListener` with the name `android`
 | `ready` | the disc can be reached by a hand, or no longer: the music around it is kept decoded meanwhile. A grab works without it, but the disc takes longer to stop |
 | `grab` | a hand is on the disc, which stops under it. `failed` if nothing plays |
 | `turn` | the hand moved it: `by` seconds of music, signed, at the moment `at` of the page. A whole turn is 1.8 |
-| `release` | the disc goes back to normal speed from where it is, and the music goes on |
+| `release` | the disc goes back to normal speed from where it is, and the music goes on. With `still` it stops first: it was not thrown |
 | `volume` | the telephone's own music volume, from 0 to 1 |
 | `open` | an `https` address, in the person's browser |
 | `leave` | to the home screen, with the music as it was |

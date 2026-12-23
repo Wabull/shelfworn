@@ -1795,7 +1795,12 @@ const fingers = createTouchGestures({
   wake
 })
 const scratch = bindScratch(canvas, player, now, {
-  wake, fingers, project: stage.roundDisc, restful: () => restful.matches, stop: () => { if (state.chosen) state.chosen.dyaw = state.chosen.dpitch = 0 },
+  wake, fingers, project: stage.roundDisc, restful: () => restful.matches,
+  tap() {
+    playOrPause()
+    showRing()
+  },
+  stop: () => { if (state.chosen) state.chosen.dyaw = state.chosen.dpitch = 0 },
   open: () => !state.then && state.chosen?.opening && state.chosen.open > 0.9 ? placed[0] : null
 })
 for (const [what, does] of /** @type {const} */ ([['pointerdown', 'down'], ['pointermove', 'move'], ['pointerup', 'up'], ['pointercancel', 'cancel']])) {

@@ -252,6 +252,20 @@ try {
   await shot('turned')
   ok('a finger turns the disc that plays, 1.8 seconds each turn, over to the song before it, and feels it turn back; beside it the case turns, and two fingers zoom')
 
+  // A tap as a thumb gives it: it rolls a little, and takes its time.
+  const cdp = await page.createCDPSession()
+  for (const plays of [false, true]) {
+    const { round: on } = await aroundDisc(page)
+    // With its own times: here a picture may take longer than all of it.
+    const began = Date.now() / 1000
+    const says = (/** @type {'touchStart' | 'touchMove' | 'touchEnd'} */ type, /** @type {number} */ after, by = 0) =>
+      cdp.send('Input.dispatchTouchEvent', { type, timestamp: began + after, touchPoints: type === 'touchEnd' ? [] : [{ x: on[6].x + by, y: on[6].y + by }] })
+    await Promise.all([says('touchStart', 0), says('touchMove', 0.09, 3), says('touchEnd', 0.18)])
+    await until(() => phone.playing === plays, `a tap on the disc ${plays ? 'plays it again' : 'pauses it'}`)
+    await page.waitForFunction((p) => /** @type {any} */ (window).cds.now.playing === p, {}, plays)
+  }
+  ok('a tap on the disc pauses it, and another one plays it')
+
   // The ring round the disc: found as a finger would, by trying.
   await page.touchscreen.tap(8, 700)
   const ring = await page.evaluate(() => {
@@ -262,7 +276,7 @@ try {
     let to
     for (let y = 60; y < innerHeight - 60; y += 4) for (let x = 4; x < innerWidth; x += 4) {
       const r = cds.stage.roundDisc(cds.placed()[0], x, y, 0)
-      if (!r?.near || r.radius < 1.01) continue // on the disc itself the finger turns it
+      if (!r?.near || Math.abs(r.radius - 0.96) > 0.02) continue // from its inner side, over the rim of the disc
       if (r.turn > 0.38 && r.turn < 0.42) from ??= { x, y }
       if (r.turn > 0.52 && r.turn < 0.56) to ??= { x, y }
     }

@@ -90,10 +90,10 @@ class Voice(private val outRate: Int) {
     private class Start(val window: PcmWindow, val at: Double) : Order
     private object Grab : Order
     private class Turn(val by: Double, val at: Double) : Order
-    private object Release : Order
+    private class Release(val still: Boolean) : Order
     private class Nudge(val by: Double) : Order
     private class Fade(val to: Float, val seconds: Double) : Order
-    private class Leave(val at: Double, val seconds: Double) : Order
+    private class Leave(val at: Double, val seconds: Double, val within: Double) : Order
 
     private val orders = ConcurrentLinkedQueue<Order>()
     /** At this frame, with the hand on the disc: still, and so in silence. */
@@ -101,12 +101,13 @@ class Voice(private val outRate: Int) {
     fun grab() { orders.add(Grab) }
     /** Seconds of music, signed, and when the hand did it, in milliseconds of any clock. */
     fun turn(by: Double, at: Double) { orders.add(Turn(by, at)) }
-    fun release() { orders.add(Release) }
+    /** `still`: it is not thrown, however fast it went. */
+    fun release(still: Boolean = false) { orders.add(Release(still)) }
     /** Moves by these seconds without anybody noticing: a little faster or slower for a while. */
     fun nudge(by: Double) { orders.add(Nudge(by)) }
     fun fade(to: Float, seconds: Double) { orders.add(Fade(to, seconds)) }
-    /** Goes silent when it comes to this frame, and not before. */
-    fun leave(frame: Double, seconds: Double) { orders.add(Leave(frame, seconds)) }
+    /** Goes silent when it comes to this frame, or after `within` seconds if it does not: something else sounds by then. */
+    fun leave(frame: Double, seconds: Double, within: Double) { orders.add(Leave(frame, seconds, within)) }
 
     /** The frame of the window under the needle. */
     @Volatile var position = 0.0; private set
@@ -133,6 +134,7 @@ class Voice(private val outRate: Int) {
     private var levelTo = 0f
     private var levelStep = 0f
     private var leaving = Double.POSITIVE_INFINITY
+    private var latest = Long.MAX_VALUE
     private var owed = 0.0
     private val follow = 1 - exp(-1 / (0.003 * outRate))
     private val shutting = 1 / (0.003 * outRate)
@@ -189,15 +191,20 @@ class Voice(private val outRate: Int) {
                     if (low <= high) target = target.coerceIn(low, high)
                     pace = min(MOST * step, abs(target - cursor) * 1000 / (ms * outRate))
                 }
-                Release -> if (held) {
+                is Release -> if (held) {
                     held = false
                     free = false
                     // The last move and the lift can come together: it is finished before the motor takes over.
                     tail = if (cursor == target) 0 else (0.024 * outRate).toInt()
+                    if (order.still) {
+                        // It stays under the hand, where it is, until it has stopped.
+                        target = cursor
+                        tail = -(0.018 * outRate).toInt()
+                    }
                 }
                 is Nudge -> owed = order.by * outRate * step
                 is Fade -> { levelTo = order.to; levelStep = (1 / (order.seconds * outRate)).toFloat(); leaving = Double.POSITIVE_INFINITY }
-                is Leave -> { leaving = order.at; levelStep = (1 / (order.seconds * outRate)).toFloat() }
+                is Leave -> { leaving = order.at; levelStep = (1 / (order.seconds * outRate)).toFloat(); latest = frame + (order.within * outRate).toLong() }
             }
         }
     }
@@ -232,9 +239,9 @@ class Voice(private val outRate: Int) {
             if (late.isNotEmpty()) obey(clock + i, low, high)
             read(music, place, speed * step, open * level / 32768, out, i * 2)
             var extra = 0.0
-            if (held || tail > 0) {
+            if (held || tail != 0) {
                 cursor += (target - cursor).coerceIn(-pace, pace)
-                if (tail > 0) tail = if (cursor == target) 0 else tail - 1
+                if (tail < 0) tail++ else if (tail > 0) tail = if (cursor == target) 0 else tail - 1
                 speed = follow * (cursor - place) / step
                 if (abs(speed) < 1e-6 && cursor == target) speed = 0.0
             } else if (!free) {
@@ -248,7 +255,7 @@ class Voice(private val outRate: Int) {
             val stopping = abs(speed) < 0.02 || (if (speed < 0) place - low else high - place) <= abs(speed) * step / shutting
             open = (open + if (stopping) -shutting else shutting).coerceIn(0.0, 1.0)
             place = (place + speed * step + extra).coerceIn(low, high)
-            if (place >= leaving) { levelTo = 0f; leaving = Double.POSITIVE_INFINITY }
+            if (place >= leaving || (clock + i >= latest && leaving < Double.POSITIVE_INFINITY)) { levelTo = 0f; leaving = Double.POSITIVE_INFINITY }
             if (level != levelTo) level = if (level < levelTo) min(levelTo, level + levelStep) else max(levelTo, level - levelStep)
         }
         clock += frames

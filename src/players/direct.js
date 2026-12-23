@@ -131,8 +131,8 @@ export function directPlayer({ changed, trouble }, { far = false }) {
   }
 
   let held = false
-  function release() {
-    if (held) out?.node.port.postMessage({ session, release: true })
+  function release(still = false) {
+    if (held) out?.node.port.postMessage({ session, release: true, still })
     held = false
   }
 
@@ -161,11 +161,19 @@ export function directPlayer({ changed, trouble }, { far = false }) {
     },
     async pause() {
       if (!tape || tape.paused) return
-      release()
+      const mine = session
+      const touched = held || tape.scratching
+      // The hand stays where it is until nothing is heard: a disc that was let go would speed up meanwhile.
+      held = false
       tape.paused = true
       tell()
       await fade(0)
-      if (tape?.paused) await out?.context.suspend()
+      const stays = Boolean(tape?.paused)
+      if (touched && tape && mine === session) {
+        out?.node.port.postMessage({ session, ...(stays ? { settle: true } : { release: true, still: true }) })
+        if (stays) Object.assign(tape, { scratching: false, rate: 1 })
+      }
+      if (stays) await out?.context.suspend()
     },
     async resume() {
       if (!tape?.paused) return

@@ -6,9 +6,9 @@ Open the case of the disc that plays, hold the disc and turn it: the music goes 
 
 | | |
 | --- | --- |
-| On the disc | It is held and turned. A quick tap that does not move it pauses |
-| In the hole in the middle | Nothing: there half a turn would be a hair's breadth |
-| Just outside it, on the ring | Another moment of the song |
+| On the disc | It is held and turned. A tap pauses: up to 5 pixels and 160 ms with a mouse, 12 and 300 with a finger |
+| In the hole in the middle | The case turns, as beside the disc: there half a turn would be a hair's breadth |
+| Just outside it, on the ring | Another moment of the song. A finger takes the ring from the rim of the disc too, its outermost tenth |
 | On the case | The case turns |
 | A second finger | The disc is let go, and the two zoom |
 
@@ -21,6 +21,8 @@ They are in [`src/dj-feel.js`](../src/dj-feel.js), and both players use them.
 - The disc is where the hand is, with no spring in between. What the sound follows is smoothed over 3 ms, and so is the silence under a still hand.
 - A movement is spread over the time since the one before, from 4 to 24 ms, and the disc never goes faster than eight times its speed.
 - Let go, a disc that was thrown slides first, with a time constant of 0.32 s, and between −0.25 and 1.6 times its speed the platter catches it, with one of 0.075 s.
+- A pause leaves nothing of a throw: what comes after it is plain music.
+- When the case opens, the disc takes a quarter of a second to turn as fast as a record.
 - Less than 0.006 radians does not move a disc that was just touched, nor less than 0.0035 one that is held.
 - Between the middle and a third of the way out, the hand turns it less than it moves itself.
 
@@ -28,7 +30,7 @@ They are in [`src/dj-feel.js`](../src/dj-feel.js), and both players use them.
 
 `src/players/player.js` has the types.
 
-- `grab()`: whether it could be taken. Then `turn(deltaSeconds, atMilliseconds)`, in seconds of music, signed, with the time of the event, and `release()`.
+- `grab()`: whether it could be taken. Then `turn(deltaSeconds, atMilliseconds)`, in seconds of music, signed, with the time of the event, and `release(still)`. `still` is for a hand that was taken away and did not lift, as when a second finger comes: the disc is not thrown.
 - `position()` has `rate`, signed, and `scratching`, which lasts until the music is as before. Also `tapeAt`, seconds that go on over the end of a song, for the picture of the disc, and `session`, which changes when something else takes the disc to another place: then the hand has lost it.
 - `ready(on)`, if it has it, says that the disc can be reached, so that a grab is heard at once.
 

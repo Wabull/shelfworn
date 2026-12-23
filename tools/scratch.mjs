@@ -77,6 +77,38 @@ try {
   assert.equal(free.yaw, yaw, 'the hand on the disc turned the case')
   ok(`a turn of the disc is ${(on.at - held.at).toFixed(3)} s of music, it comes back to ${Math.abs((back.at - held.at) * 1000).toFixed(0)} ms from where it was, and goes on by itself`)
 
+  // Thrown backwards, and paused before it has turned round: afterwards it goes on forwards at once.
+  const paused = await page.evaluate(async () => {
+    const { player, freeze } = /** @type {any} */ (window).cds
+    const pause = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
+    // Without pictures: here one takes longer than the hand waits between two moves.
+    freeze(true)
+    player.grab()
+    for (let i = 0, by = performance.now(); i < 25; i++) {
+      await pause(8)
+      const now = performance.now()
+      player.turn((-4 * (now - by)) / 1000, now)
+      by = now
+    }
+    player.release()
+    await pause(20)
+    const thrown = player.position().rate
+    await player.pause()
+    await pause(300)
+    const { at } = player.position()
+    await player.resume()
+    const rates = []
+    for (let i = 0; i < 40; i++) {
+      await pause(10)
+      rates.push(player.position().rate)
+    }
+    freeze(false)
+    return { thrown, went: player.position().at - at, least: Math.min(...rates) }
+  })
+  assert.ok(paused.thrown < 0, `it was not thrown: ${paused.thrown}`)
+  assert.ok(paused.least === 1 && paused.went > 0.25, `after the pause it goes on as it was thrown: ${JSON.stringify(paused)}`)
+  ok('a disc that was thrown and paused goes on as music')
+
   await go([beside])
   await page.mouse.down()
   await go(Array.from({ length: 8 }, (_, i) => ({ x: beside.x + (i + 1) * 8, y: beside.y })))

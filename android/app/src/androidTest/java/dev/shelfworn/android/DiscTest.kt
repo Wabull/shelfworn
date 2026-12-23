@@ -147,6 +147,7 @@ class DiscTest {
                     if (click > 0.1) wrong.add("$format clicks at $speed: $click")
                     if (least < 0.5) wrong.add("$format has a hole at $speed: $least")
                     if (abs(lost) > 0.05 + 0.02 * abs(speed)) wrong.add("$format is $lost s off at $speed")
+                    if (click > 0.1 || least < 0.5) keep("border-$format-$speed.wav", wav(FloatArray(left.size * 2) { if (it % 2 == 0) left[it / 2] else right[it / 2] }))
                 }
             } finally { reader.close() }
         }
@@ -192,6 +193,29 @@ class DiscTest {
         Thread.sleep(500)
         assertEquals(9 + here + far, place(), 0.1)
         main { deck.listener = null; deck.release() }
+    }
+
+    @Test fun aSongThatIsAskedForTakesTheDiscFromTheHand() {
+        val songs = (0..2).map { song("flac", "part$it") }
+        val wrong = ArrayList<String>()
+        for (moment in listOf(Deck.State.HELD, Deck.State.LOOSE, Deck.State.SEEKING, Deck.State.NUDGING)) {
+            play(songs, 0, 3000)
+            warm()
+            assertTrue(main { deck.grab() })
+            waitUntil("the disc is held") { deck.state == Deck.State.HELD }
+            hand(0.3) { 1.0 }
+            if (moment != Deck.State.HELD) { main { deck.release() }; waitUntil("$moment") { deck.state >= moment } }
+            // As the page does when another song of the same disc is touched: the same songs, from that one.
+            main { controller.setMediaItems(songs.mapIndexed { i, uri -> MediaItem.Builder().setUri(uri).setMediaId("song $i").build() }, 2, 0); controller.prepare(); controller.play() }
+            Thread.sleep(3000)
+            val now = main { controller.currentMediaItem?.mediaId }
+            val sounds = deck.state
+            say("another song while the disc is $moment: $now, $sounds, at ${"%.2f".format(place())} s")
+            if (now != "song 2" || sounds != Deck.State.WARM || place() !in 1.0..4.0) wrong.add("$moment: $now, $sounds, at ${place()}")
+            main { deck.release(); controller.pause() }
+            waitUntil("nobody has it") { deck.state <= Deck.State.WARM }
+        }
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
     }
 
     /** What the whole phone sounds like, with the player and the disc in it: only the shell may listen to that. */
@@ -276,7 +300,7 @@ class DiscTest {
             Thread.sleep(150)
             dropped = ear.heard()
             main { deck.release() }
-            waitUntil("the player has it back") { deck.state == Deck.State.WARM }
+            waitUntil("the player has it back", 40) { deck.state == Deck.State.WARM }
             back = ear.heard()
             Thread.sleep(900)
         } finally { sound = ear.end(); main { controller.pause(); deck.ready(false) } }

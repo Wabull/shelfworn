@@ -127,7 +127,7 @@ class VoiceTest {
         it.voice.release()
         it.wait(1.0)
         val moment = it.voice.position + 0.5 * 44100
-        it.voice.leave(moment, 0.04)
+        it.voice.leave(moment, 0.04, 1.0)
         val from = it.frames()
         val began = it.voice.position
         it.wait(0.7)
@@ -137,6 +137,35 @@ class VoiceTest {
         assertEquals("half of it half way", Tones.LOUD * 0.7071 / 2, Tones.loudness(left, at + 912, at + 1008), 0.005)
         assertEquals("and then nothing", 0.0, Tones.loudness(left, at + 1930, left.size), 1e-6)
         assertTrue(Tones.click(left) < 0.01)
+    }
+    @Test fun leavesInTheEndAlsoWhenItDoesNotGetThere() {
+        // It is caught at the end of what there is, and the player sounds already: when more comes it must not be heard with it.
+        val music = Tones.window(44100, 30)
+        val it = Bench(Voice(48000))
+        it.voice.start(music, 29.5 * 44100)
+        it.voice.release()
+        it.wait(0.3)
+        it.voice.leave(30.5 * 44100, 0.04, 0.4)
+        it.wait(0.5)
+        assertTrue(it.voice.silent)
+        music.append(ShortArray(44100 * 2) { 9000 }, 0, 44100)
+        val from = it.frames()
+        it.wait(0.3)
+        assertEquals(0.0, Tones.loudness(it.side(0, from)), 1e-6)
+    }
+    @Test fun oneThatIsLetGoStillIsNotThrown() {
+        for (speed in listOf(-4.0, 5.0)) {
+            val it = bench()
+            it.hand(0.4) { speed }
+            val from = it.voice.position
+            val began = it.frames()
+            it.voice.release(still = true)
+            it.wait(1.0)
+            assertTrue(it.voice.steady)
+            // From standstill to normal speed it falls 75 ms behind.
+            assertEquals(1 - Voice.CATCH, (it.voice.position - from) / 44100, 0.05)
+            assertTrue(Tones.click(it.side(0, began)) < 0.1)
+        }
     }
     @Test fun oneThatIsThrownGoesOnByItselfForAWhile() {
         val it = bench()

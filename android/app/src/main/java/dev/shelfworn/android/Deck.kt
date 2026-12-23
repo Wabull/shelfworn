@@ -57,6 +57,8 @@ class PlayerEar(sink: AudioSink) : ForwardingAudioSink(sink) {
     /** The sound the player is at, and what is given instead of it. */
     private var theirs: ByteBuffer? = null
     private var ours: ByteBuffer? = null
+    /** Where that is made, each time the same: outside the reach of who tidies up the memory, a new one each time adds up. */
+    private var spare = ByteBuffer.allocateDirect(0)
 
     fun shut() { opening = Double.POSITIVE_INFINITY }
     fun open() { opening = Double.NEGATIVE_INFINITY }
@@ -94,7 +96,7 @@ class PlayerEar(sink: AudioSink) : ForwardingAudioSink(sink) {
     override fun reset() { super.reset(); synchronized(this) { theirs = null; ours = null; given = 0.0 } }
     /** What is to be heard of it: itself, or a copy with silence until its moment. */
     private fun heardOf(buffer: ByteBuffer, time: Long): ByteBuffer {
-        val bytes = when (encoding) { C.ENCODING_PCM_16BIT -> 2; C.ENCODING_PCM_24BIT -> 3; C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 4; else -> return buffer }
+        val bytes = bytes()
         val size = bytes * channels
         if (size == 0 || rate == 0) return buffer
         val frames = buffer.remaining() / size
@@ -102,20 +104,25 @@ class PlayerEar(sink: AudioSink) : ForwardingAudioSink(sink) {
         given = time + frames * step
         val from = opening
         if (time >= from + Deck.MIX * 1e6) return buffer
-        val copy = ByteBuffer.allocateDirect(buffer.remaining()).order(ByteOrder.nativeOrder())
+        if (spare.capacity() < buffer.remaining()) spare = ByteBuffer.allocateDirect(buffer.remaining()).order(ByteOrder.nativeOrder())
+        val copy = spare
+        copy.clear().limit(buffer.remaining())
         val silent = ((from - time) / step).coerceIn(0.0, frames.toDouble()).toInt()
         val source = buffer.duplicate().order(ByteOrder.nativeOrder())
+        val none = if (encoding == C.ENCODING_PCM_8BIT) 128.toByte() else 0.toByte()
+        for (i in 0 until silent * size) copy.put(i, none)
         for (i in silent until frames) {
             val gain = ((time + i * step - from) / (Deck.MIX * 1e6)).coerceIn(0.0, 1.0)
             for (c in 0 until channels) {
                 val at = i * size + c * bytes
                 val was = source.position() + at
                 when (encoding) {
+                    C.ENCODING_PCM_8BIT -> copy.put(at, (((source.get(was).toInt() and 0xff) - 128) * gain + 128).toInt().toByte())
                     C.ENCODING_PCM_16BIT -> copy.putShort(at, (source.getShort(was) * gain).toInt().toShort())
                     C.ENCODING_PCM_FLOAT -> copy.putFloat(at, (source.getFloat(was) * gain).toFloat())
                     C.ENCODING_PCM_32BIT -> copy.putInt(at, (source.getInt(was) * gain).toInt())
                     else -> {
-                        val x = (((source.get(was).toInt() and 0xff) or ((source.get(was + 1).toInt() and 0xff) shl 8) or (source.get(was + 2).toInt() shl 16)) * gain).toInt()
+                        val x = (three(source, was) * gain).toInt()
                         copy.put(at, x.toByte()); copy.put(at + 1, (x shr 8).toByte()); copy.put(at + 2, (x shr 16).toByte())
                     }
                 }
@@ -128,15 +135,25 @@ class PlayerEar(sink: AudioSink) : ForwardingAudioSink(sink) {
         synchronized(this) { if (listening && flushed && time != AudioSink.CURRENT_POSITION_NOT_SET) { heardTime = time; heardAt = System.nanoTime() } }
         return time
     }
+    /** How many a sample takes, or 0 when it is not one of those a song may come in. */
+    private fun bytes() = when (encoding) { C.ENCODING_PCM_8BIT -> 1; C.ENCODING_PCM_16BIT -> 2; C.ENCODING_PCM_24BIT -> 3; C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 4; else -> 0 }
+    private fun three(from: ByteBuffer, at: Int) = (from.get(at).toInt() and 0xff) or ((from.get(at + 1).toInt() and 0xff) shl 8) or (from.get(at + 2).toInt() shl 16)
+    private fun sample(from: ByteBuffer, at: Int): Float = when (encoding) {
+        C.ENCODING_PCM_8BIT -> ((from.get(at).toInt() and 0xff) - 128) / 128f
+        C.ENCODING_PCM_16BIT -> from.getShort(at) / 32768f
+        C.ENCODING_PCM_24BIT -> three(from, at) / 8388608f
+        C.ENCODING_PCM_32BIT -> from.getInt(at) / 2147483648f
+        else -> from.getFloat(at)
+    }
     private fun keep(buffer: ByteBuffer, time: Long) {
-        val bytes = when (encoding) { C.ENCODING_PCM_16BIT -> 2; C.ENCODING_PCM_FLOAT -> 4; else -> return }
-        if (channels < 1) return
+        val bytes = bytes()
+        if (bytes == 0 || channels < 1) return
         if (count == 0) began = time
         val sides = min(2, channels)
         var at = buffer.position()
         while (count < kept.size && at + bytes * channels <= buffer.limit()) {
             var sum = 0f
-            for (c in 0 until sides) sum += if (bytes == 2) buffer.getShort(at + c * 2) / 32768f else buffer.getFloat(at + c * 4)
+            for (c in 0 until sides) sum += sample(buffer, at + c * bytes)
             kept[count++] = sum / sides
             at += bytes * channels
         }
@@ -164,46 +181,17 @@ class DeckOutput(context: Context) : Thread("disc") {
     val voice = Voice(rate)
     @Volatile private var over = false
     @Volatile var failed = false; private set
-    /** What was given to Android, block by block, to know what of it is being heard. */
-    private val ends = LongArray(BLOCKS)
-    private val places = DoubleArray(BLOCKS)
-    private val rates = DoubleArray(BLOCKS)
-    @Volatile private var blocks = 0L
-    @Volatile private var stamp: AudioTimestamp? = null
-    @Volatile private var buffered = 0
+    private val written = Written(rate)
     /** For whoever measures it. */
     @Volatile var about = ""; private set
     @Volatile var underruns = 0; private set
 
     fun close() { over = true }
 
-    /** The frame that sounds at this moment, of those that were written. */
-    private fun sounding(nanos: Long): Double {
-        val s = stamp ?: return (written() - buffered - rate / 50).toDouble()
-        return s.framePosition + (nanos - s.nanoTime) * rate / 1e9
-    }
-    private fun written(): Long = blocks.let { if (it == 0L) 0 else ends[((it - 1) % BLOCKS).toInt()] }
-    /** Seconds from being written to being heard. */
-    fun delay(nanos: Long): Double = ((written() - sounding(nanos)) / rate).coerceIn(0.0, 0.6)
-    /** When what is written now will be heard. */
-    fun heardAt(frame: Long): Long? = stamp?.let { it.nanoTime + ((frame - it.framePosition) * 1e9 / rate).toLong() }
-    fun frames() = written()
-
-    class Place(val frame: Double, val rate: Double)
-    /** Where in the music is what is heard at this moment, if it was written after `since`. */
-    fun heard(nanos: Long, since: Long): Place? {
-        val now = sounding(nanos)
-        val last = blocks - 1
-        if (last < 0 || now < since) return null
-        var i = last
-        while (i > 0 && i > last - BLOCKS + 8 && ends[((i - 1) % BLOCKS).toInt()] > now) i--
-        val k = (i % BLOCKS).toInt()
-        val before = ((i - 1 + BLOCKS) % BLOCKS).toInt()
-        if (places[k].isNaN()) return null
-        if (i == 0L || i <= last - BLOCKS + 8 || places[before].isNaN()) return Place(places[k], rates[k])
-        val part = ((now - ends[before]) / max(1L, ends[k] - ends[before])).coerceIn(0.0, 1.0)
-        return Place(places[before] + (places[k] - places[before]) * part, rates[k])
-    }
+    fun delay(nanos: Long) = written.delay(nanos)
+    fun heardAt(frame: Long) = written.heardAt(frame)
+    fun frames() = written.frames()
+    fun heard(nanos: Long, since: Long) = written.heard(nanos, since)
 
     private fun open(): AudioTrack {
         val format = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build()
@@ -220,32 +208,28 @@ class DeckOutput(context: Context) : Thread("disc") {
         var track: AudioTrack? = null
         try {
             val block = FloatArray(burst * 2)
-            val stamps = arrayOf(AudioTimestamp(), AudioTimestamp())
+            val stamp = AudioTimestamp()
             while (!over) {
                 // Another way out, such as a headset that was just joined, may need a new one.
                 val out = open()
                 track = out
                 out.play()
-                blocks = 0
-                stamp = null
-                var total = 0L
+                written.opened()
+                var blocks = 0L
                 var late = 0
-                buffered = out.bufferSizeInFrames
-                about = "$rate Hz, bursts of $burst, buffer of $buffered of ${out.bufferCapacityInFrames}, ${if (out.performanceMode == AudioTrack.PERFORMANCE_MODE_LOW_LATENCY) "low latency" else "normal"}"
+                written.buffered = out.bufferSizeInFrames
+                about = "$rate Hz, bursts of $burst, buffer of ${written.buffered} of ${out.bufferCapacityInFrames}, ${if (out.performanceMode == AudioTrack.PERFORMANCE_MODE_LOW_LATENCY) "low latency" else "normal"}"
                 while (!over) {
                     voice.render(block, burst)
-                    val k = (blocks % BLOCKS).toInt()
-                    total += burst
-                    ends[k] = total; places[k] = if (voice.silent) Double.NaN else voice.position; rates[k] = voice.rate
+                    written.wrote(burst, if (voice.silent) Double.NaN else voice.position, voice.rate)
                     blocks++
                     var done = 0
                     while (done < block.size) { val n = out.write(block, done, block.size - done, AudioTrack.WRITE_BLOCKING); if (n <= 0) break; done += n }
                     if (done < block.size) break
                     if (blocks < 40 || blocks % 16 == 0L) {
-                        val next = if (stamp === stamps[0]) stamps[1] else stamps[0]
-                        if (out.getTimestamp(next) && next.framePosition > 0) stamp = next
+                        if (out.getTimestamp(stamp) && stamp.framePosition > 0) written.stamped(stamp.framePosition, stamp.nanoTime)
                         val count = out.underrunCount
-                        if (count > late) { late = count; underruns++; buffered = out.setBufferSizeInFrames(min(out.bufferSizeInFrames + burst, burst * 8)) }
+                        if (count > late) { late = count; underruns++; written.buffered = out.setBufferSizeInFrames(min(out.bufferSizeInFrames + burst, burst * 8)) }
                     }
                 }
                 out.pause(); out.flush(); out.release()
@@ -254,7 +238,6 @@ class DeckOutput(context: Context) : Thread("disc") {
             }
         } catch (_: Exception) { failed = true; try { track?.release() } catch (_: Exception) { } }
     }
-    private companion object { const val BLOCKS = 1024 }
 }
 
 /**
@@ -286,7 +269,7 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
     private var late = 0.0
     /** From this one on, what the output writes is this time's. */
     private var opened = 0L
-    private var last = DeckOutput.Place(0.0, 1.0)
+    private var last = Written.Place(0.0, 1.0)
     private val gaps = ArrayList<Double>()
     /** A moment of the player's clock, and the frame it is in the window. */
     @Volatile private var likeness = 0.0
@@ -303,8 +286,9 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
             override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) look() }
             override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) { if (!mine && reason == Player.DISCONTINUITY_REASON_SEEK) end(false) }
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
-                // Going from song to song is what the disc does too: only another place that was asked for takes it from the hand.
-                if (!mine && (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK || (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && songs() != reader?.songs))) end(false)
+                // Going from song to song is what the disc does too: only another place that was asked for takes it from the hand,
+                // also when it is in the same disc. A new cover for the same songs is no transition.
+                if (!mine && (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK || reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)) end(false)
                 look()
             }
             override fun onPlayerError(error: PlaybackException) { end(false) }
@@ -315,7 +299,7 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
     /** The disc can be reached: with the music around it at hand and a way out open, a grab is heard at once. */
     fun ready(on: Boolean) { wanted = on; look() }
     /** Nobody looks: the screen is off, or another app is in front. */
-    fun away(gone: Boolean) { awake = !gone; if (gone) release(); look() }
+    fun away(gone: Boolean) { awake = !gone; if (gone) release(true); look() }
 
     fun grab(): Boolean {
         if (state == State.HELD || state == State.WAITING) return true
@@ -324,6 +308,7 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
             player.volume = 0f
             output!!.voice.grab()
             ear.stop()
+            ear.open()
             become(State.HELD)
             return true
         }
@@ -332,10 +317,11 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
         return true
     }
     fun turn(by: Double, at: Double) { if (state == State.HELD) output!!.voice.turn(by, at) }
-    fun release() {
+    /** `still`: the hand did not throw it, it was taken away. */
+    fun release(still: Boolean = false) {
         if (state == State.WAITING) { become(State.WARM); report(true); look() }
         if (state != State.HELD) return
-        output!!.voice.release()
+        output!!.voice.release(still)
         tries = 0
         become(State.LOOSE)
     }
@@ -350,7 +336,7 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
         val clip = item.clippingConfiguration
         item.localConfiguration?.let { Song(it.uri.toString(), clip.startPositionMs / 1000.0, clip.endPositionMs.takeIf { end -> end != C.TIME_END_OF_SOURCE }?.let { end -> end / 1000.0 }) }
     }
-    private fun place(): DeckOutput.Place { output!!.heard(System.nanoTime(), opened)?.let { last = it }; return last }
+    private fun place(): Written.Place { output!!.heard(System.nanoTime(), opened)?.let { last = it }; return last }
 
     private fun playing() = player.playWhenReady && player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE && player.playbackState in listOf(Player.STATE_READY, Player.STATE_BUFFERING)
     private fun look() {
@@ -390,8 +376,8 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
         ear.stop()
         ear.open()
         become(State.WARM)
+        player.volume = 1f
         if (at != null) {
-            player.volume = 1f
             if (back) bring(at)
             else if (shut && player.playbackState in listOf(Player.STATE_READY, Player.STATE_BUFFERING)) bring(AlbumReader.Place(player.currentMediaItemIndex, player.currentPosition / 1000.0))
         }
@@ -427,11 +413,12 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
                 val gap = gap(waited)
                 if (waited > 2.5 || ending(music!!)) hurry()
                 else if (gap != null) {
-                    if (abs(gap) > 0.03 && tries < 4) { lead = (lead - gap).coerceIn(0.02, 1.5); seek() }
+                    // It does not take the same each time. What is left is made up for by the disc, which takes a while.
+                    if (abs(gap) > (if (tries < 4) 0.03 else 0.1) && tries < 8) { lead = (lead - (if (tries < 2) gap else gap / 2)).coerceIn(0.02, 1.5); seek() }
                     else { out.voice.nudge(gap); become(State.NUDGING) }
                 }
             }
-            State.NUDGING -> if (ending(music!!) || waited > 6) mix() else if (waited > 0.05 && out.voice.steady) {
+            State.NUDGING -> if (ending(music!!) || waited > 40) mix() else if (waited > 0.05 && out.voice.steady) {
                 val gap = gap(waited)
                 if (gap != null) { if (abs(gap) > 0.002 && tries++ < 6) { out.voice.nudge(gap); become(State.NUDGING) } else mix() }
             }
@@ -451,7 +438,7 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
         if (reader!!.failed || waited > 3) { become(State.WARM); report(true); return look() }
         if (music == null || at == null || out.frames() == 0L || !reader!!.ready(at.toLong())) return
         // It stops where it was heard: the player goes quiet, and the disc is still until it is turned.
-        last = DeckOutput.Place(at, 0.0)
+        last = Written.Place(at, 0.0)
         opened = out.frames() + 2 * out.burst
         out.voice.start(music, last.frame)
         player.volume = 0f
@@ -496,8 +483,8 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
         if (heard == null) return hurry()
         val rate = reader!!.window!!.rate
         val moment = ear.openAfter(time + (output!!.voice.position + 0.06 * rate - frame) / rate * 1e6)
-        output!!.voice.leave(frame + (moment - time) / 1e6 * rate, MIX)
         late = (moment - heard) / 1e6
+        output!!.voice.leave(frame + (moment - time) / 1e6 * rate, MIX, late + 0.05)
         ear.stop()
         become(State.MIXING)
     }

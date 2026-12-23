@@ -53,7 +53,7 @@ export type Orders = {
   /** `by`: seconds of music, signed; a whole turn is 1.8. `at`: when the hand did it, the `timeStamp` of the event */
   turn: [{ by: number, at: number }, {}]
   /** The disc speeds up again from where it is, and the music goes on */
-  release: [{}, {}]
+  release: [{ still: boolean }, {}]
   volume: [{ level: number }, {}]
   open: [{ url: string }, {}]
   leave: [{}, {}]

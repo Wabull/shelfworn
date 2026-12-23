@@ -55,12 +55,23 @@ export class Reel extends AudioWorkletProcessor {
         this.last = NaN
         this.target = this.cursor = this.played
       } else if (this.held && data.deltaSeconds !== undefined) this.turn(data.deltaSeconds, data.atMilliseconds)
-      else if (this.held && data.release) {
+      else if (data.settle) {
+        // Nobody hears it by now: whatever the hand was doing is over, and what comes next is plain music.
+        this.held = false
+        this.glide = this.tail = 0
+        this.rate = this.gain = 1
+        this.played = Math.round(this.played)
+      } else if (this.held && data.release) {
         this.held = false
         // The final pointer move and lift can arrive in the same render quantum.
         // Finish at most one event before letting the motor take over.
         this.tail = this.cursor === this.target ? 0 : Math.round(0.024 * sampleRate)
         this.glide = -1
+        if (data.still) {
+          // It stays under the hand, where it is, until it has stopped.
+          this.target = this.cursor
+          this.tail = -Math.round(0.018 * sampleRate)
+        }
       }
     }
     this.port.onmessage = hear
@@ -116,7 +127,8 @@ export class Reel extends AudioWorkletProcessor {
     if (this.held || this.tail) {
       const step = Math.max(-this.speed, Math.min(this.speed, this.target - this.cursor))
       this.cursor += step
-      if (this.tail) this.tail = this.cursor === this.target ? 0 : this.tail - 1
+      if (this.tail < 0) this.tail++
+      else if (this.tail) this.tail = this.cursor === this.target ? 0 : this.tail - 1
       // A 3 ms one-pole on position smooths speed too, without accumulating drift.
       this.rate = FOLLOW * (this.cursor - this.played)
       if (Math.abs(this.rate) < 1e-6 && !step) {
@@ -161,6 +173,8 @@ export class Reel extends AudioWorkletProcessor {
         filled += n
       }
     }
+    // Thrown to where there is nothing more yet: it does not go on flying when there is.
+    if (this.glide < 0 && filled < length) this.rate = Math.min(1, this.rate)
     const done = this.ending && this.played >= this.written && !this.held
     const scratching = this.held || this.glide !== 0
     const regular = ++this.blocks % 16 === 0
