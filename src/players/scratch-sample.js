@@ -32,7 +32,7 @@ export function scratchFrame(ring, low, high, position, rate, gain, out, frame) 
   let right = 0
   let weights = 0
   const size = ring[0].length
-  let at = (center - RADIUS + 1 + size) % size
+  let at = ((center - RADIUS + 1) % size + size) % size
   for (let i = center - RADIUS + 1; i <= center + RADIUS; i++) {
     const distance = position - i
     const weight = sinc(distance * cutoff) * sinc(distance / RADIUS)

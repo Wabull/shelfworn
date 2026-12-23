@@ -17,7 +17,7 @@ export function bindScratch(canvas, player, now, hooks) {
   const table = createTurntable({ deck: { turn: player.turn, release: player.release } })
   /** @type {PointerEvent | null} */
   let held = null
-  let track = now.trackId
+  let session = /** @type {number | undefined} */ (undefined)
   let start = 0
   let moved = false
   let previous = NaN
@@ -57,7 +57,7 @@ export function bindScratch(canvas, player, now, hooks) {
       canvas.setPointerCapture(e.pointerId)
       canvas.classList.add('dragging')
       hooks.stop()
-      track = now.trackId
+      session = player.position()?.session
       held = e
       start = e.timeStamp
       moved = false
@@ -91,7 +91,7 @@ export function bindScratch(canvas, player, now, hooks) {
         if (e.pointerId !== held?.pointerId) return
         e.stopImmediatePropagation()
         drop()
-        if (event === 'pointerup' && !moved && e.timeStamp - start < 160 && now.trackId === track) void player.pause()
+        if (event === 'pointerup' && !moved && e.timeStamp - start < 160 && player.position()?.session === session) void player.pause()
       }, true)
     }
     window.addEventListener('blur', drop)
@@ -104,22 +104,19 @@ export function bindScratch(canvas, player, now, hooks) {
       if (reach !== reached) player.ready?.(reached = reach)
     },
     // During contact and the glide, use the reel's travelled distance. A frame dropped
-    // by the renderer cannot change the angle, nor can the hand push past a track edge.
+    // by the renderer or a change of song cannot change the angle.
     /** @param {{ spin: number, whirl: number }} disc @param {number} dt */
     follow(disc, dt) {
-      const place = player.position()
-      // Where the disc goes from song to song, it is only taken from the hand by what makes the sound.
-      const through = place?.travel !== undefined
-      if (!sounding() || (held && (through ? !place?.scratching : track !== now.trackId))) {
+      const place = sounding() && player.position()
+      if (!place || (held && session !== place.session)) {
         drop()
         previous = NaN
         return false
       }
-      if (!place) return false
-      const live = place.scratching && (through || track === now.trackId)
-      const where = place.travel ?? place.at
-      const distance = live ? where - previous || 0 : held ? 0 : dt // nothing yet the first time
-      previous = live ? where : NaN
+      const live = place.scratching && session === place.session
+      const at = place.tapeAt ?? place.at
+      const distance = live ? at - previous || 0 : held ? 0 : dt // nothing yet the first time
+      previous = live ? at : NaN
       disc.spin = (disc.spin + secondsToRadians(distance) % TURN + TURN) % TURN
       disc.whirl = NOMINAL_SPEED * (live ? place.rate ?? 1 : held ? 0 : 1)
       return true

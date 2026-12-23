@@ -1,6 +1,6 @@
 # The disc under a hand
 
-Open the case of the disc that plays, hold the disc and turn it: the music goes where the hand takes it. Hold it still and it is silent. Let go and it goes on from there. On the PC with the mouse, on a telephone with a finger. Not with AIMP, which only takes orders.
+Open the case of the disc that plays, hold the disc and turn it: the music goes where the hand takes it. Hold it still and it is silent. Let go and it goes on from there. It goes through the whole disc, from song to song both ways, and stops softly only at its two ends. On the PC with the mouse, on a telephone with a finger. Not with AIMP, which only takes orders.
 
 ## What the hand does
 
@@ -29,17 +29,19 @@ They are in [`src/dj-feel.js`](../src/dj-feel.js), and both players use them.
 `src/players/player.js` has the types.
 
 - `grab()`: whether it could be taken. Then `turn(deltaSeconds, atMilliseconds)`, in seconds of music, signed, with the time of the event, and `release()`.
-- `position()` has `rate`, signed, and `scratching`, which lasts until the music is as before. A player that goes from song to song under the hand also gives `travel`: seconds that go on over the end of a song, for the picture of the disc.
+- `position()` has `rate`, signed, and `scratching`, which lasts until the music is as before. Also `tapeAt`, seconds that go on over the end of a song, for the picture of the disc, and `session`, which changes when something else takes the disc to another place: then the hand has lost it.
 - `ready(on)`, if it has it, says that the disc can be reached, so that a grab is heard at once.
 
 The picture follows what is heard, and not the hand: a picture that was not drawn in time cannot leave them apart.
 
-On the PC, [`src/players/reel.js`](../src/players/reel.js) does it on the audio thread, over the music the page has decoded. On Android the app does it: see [android.md](android.md#the-disc-under-a-hand).
+On the PC, [`src/players/reel.js`](../src/players/reel.js) does it on the audio thread. [`src/players/feeder.js`](../src/players/feeder.js) keeps music decoded on both sides of the needle, about 20 seconds behind and 12 ahead, through pauses and over the ends of the songs. To go back it decodes a block at a time from a little before it, and drops what is too much to the sample. If the hand is faster than that, the disc brakes, and goes on when there is more. On Android the app does it: see [android.md](android.md#the-disc-under-a-hand).
 
 ## To check it
 
 - `node --test test/reel.test.mjs test/scratch-sample.test.mjs test/dj-feel.test.mjs`: pitch, order, silence, jumps and the numbers above, with no browser.
 - `node tools/scratch.mjs`: the page of the PC in a hidden browser, with the mouse. A turn is 1.8 seconds, it comes back to where it was, it goes on by itself, and beside it the case turns.
+- `node tools/listen.mjs`: made-up songs against what is heard of them, also backwards past a pause and to another song. It needs ffmpeg.
+- `node tools/rewind.mjs`: a whole disc pulled back through four songs, in mp3 and flac, up to eight times as fast; `--quick` does only the fastest. It needs ffmpeg.
 - `node tools/android.mjs`: the page of the telephone, with fingers.
 - The tests of the app, in `android/`, are in [android.md](android.md#the-disc-under-a-hand).
 

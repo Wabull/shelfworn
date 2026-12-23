@@ -12,7 +12,7 @@ import { directPlayer } from './direct.js'
  *   resume: () => Promise<void>,
  *   skip: (by: 1 | -1) => Promise<void>,
  *   volume: (level: number) => void,
- *   position: () => { at: number, of: number, rate?: number, scratching?: boolean, travel?: number } | null,
+ *   position: () => { at: number, of: number, rate?: number, scratching?: boolean, tapeAt?: number, session?: number } | null,
  *   ready?: (on: boolean) => void,
  *   grab?: () => boolean,
  *   turn?: (deltaSeconds: number, atMilliseconds: number) => void,
@@ -24,7 +24,7 @@ import { directPlayer } from './direct.js'
  * }} Player `play` goes through the album in order, from the track named to the end.
  *   `level` goes from 0 to 1 as the ear hears it; `position` and `seek` are seconds of the track that sounds;
  *   `ready`: the disc that plays can be reached by a hand, or no longer; `grab`, `turn` and `release` are that hand, see docs/scratch.md;
- *   `travel` in a position: seconds the disc has gone since some moment, from song to song, where a hand can take it past the end of one;
+ *   in a position, `tapeAt` is seconds that go on from song to song, for the disc's picture, and `session` is another after a jump: then the hand has lost the disc;
  *   `loudness` is the decibels of what comes out now, above 2 kHz; `ear` listens to it, in `n` bands, where the sound passes through the page;
  *   `ownsVolume`: it has a volume before the page says one, and tells it with `heard`
  */
