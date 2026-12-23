@@ -133,6 +133,7 @@ class DiscTest {
             }
             read(500_000)
             val rate = file.rate
+            val length = frames
             val start = late(pcm, 1600, rate, 9.0 * n)
             val end = late(pcm, frames - 6000, rate, 9.0 * n)
             // The end is read again, as going on past it must do no harm, and then a place in the middle.
@@ -140,8 +141,10 @@ class DiscTest {
             file.seek(4L * rate)
             read(20_000)
             val middle = late(pcm, 8000, rate, 9.0 * n + first.toDouble() / rate)
-            say("$format, song ${n + 1} alone: $frames, rate $rate, late at the start by $start, at the end by $end, after a seek by $middle, then $more")
+            say("$format, song ${n + 1} alone: $length frames, rate $rate, late at the start by $start, at the end by $end, after a seek by $middle, then $more")
             if (abs(start) > 1 || abs(end) > 1) wrong.add("$format, song ${n + 1}: $start frames late at the start, $end at the end")
+            // Some files only say how long they last to the millisecond.
+            if (abs(length - 9 * rate) > rate / 1000) wrong.add("$format, song ${n + 1} has $length frames")
             if (more >= 0) wrong.add("$format, song ${n + 1} goes on after its end")
         }
         assertTrue(wrong.joinToString("\n"), wrong.isEmpty())

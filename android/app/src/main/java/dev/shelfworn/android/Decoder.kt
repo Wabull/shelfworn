@@ -273,7 +273,8 @@ class Decoder(context: Context, uri: Uri, private val want: Int?) : Source {
             // The last ones are only given when more came after them.
             val all = if (after == 0) raw else kept.copyOf(kept.size + frames * 2).also { System.arraycopy(raw, 0, it, kept.size, frames * 2) }
             val begin = count - (if (after == 0) 0 else kept.size / 2)
-            val here = min(if (after == 0) frames else max(0, all.size / 2 - after), (stop - begin).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
+            val ready = if (after == 0) frames else max(0, all.size / 2 - after)
+            val here = max(0L, min(stop, begin + ready) - begin).toInt()
             if (after > 0) kept = all.copyOfRange(max(0, all.size / 2 - after) * 2, all.size)
             count += frames
             val skipped = min(here.toLong(), max(0L, -begin)).toInt()
