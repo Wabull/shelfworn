@@ -17,7 +17,7 @@ The three before the last open the installed Chrome, hidden and muted, and refus
 
 ## What to edit
 
-- `data/support.json`: the goals and the links. `goals` has what works `today`, what comes `next` and what is `further` on: when one moves, its name moves from a list to another. `sponsors` is the GitHub Sponsors address and `links` the downloads; `windows` is the big button. While one is `null` its button says "Coming soon". The page reads the file each time, so it can be changed in `dist/support.json`, on the server, without building. A new goal also needs its words in `app/words.js`, its drawing in `app/drawings.js` and its line in `data/pages.json`, the track list of its disc, which is in the same order.
+- `data/support.json`: the goals and the links. `goals` has what works `today`, what comes `next` and what is `further` on: when one moves, its name moves from a list to another. `sponsors` is the GitHub Sponsors address and `links` the downloads. `windows` and `android` are the two buttons, the visitor's own system first. While one is `null` its button says "Coming soon". An address under `releases/latest/` is always of the latest version and never has to be changed; one with a version in it says that version on the page. Android's has one because it is a preview apart from the releases for Windows: once both come out in the same release, change that line to `https://github.com/icacerescai/shelfworn/releases/latest/download/Shelfworn-Android.apk`. The page reads the file each time, so it can be changed in `dist/support.json`, on the server, without building; the links without JavaScript and the structured data change with the next build. A new goal also needs its words in `app/words.js`, its drawing in `app/drawings.js` and its line in `data/pages.json`, the track list of its disc, which is in the same order.
 - `data/discs.json`: the samples. One with music needs its `licence` and its `page`, and a line in `CREDITS.md`; a test looks at that.
 - `app/words.js`: every text, in English and Spanish.
 
@@ -126,4 +126,4 @@ rm -f shelfworn-site.tar
 
 ## How it wraps the app
 
-`build.mjs` gives the engine the files of `app/engine/` in place of some of its own. Each wraps or replaces one: the sound (compressed files, nothing before a disc is played), the lens (a telephone held upright), the quality (light on a telephone, full on a computer), the views (the pile the signature becomes) and the words.
+`build.mjs` gives the engine the files of `app/engine/` in place of some of its own. Each wraps or replaces one: the sound (compressed files, nothing before a disc is played), the lens (a telephone held upright), the framing of the app for Android (left out: the page has its own), the quality (light on a telephone, full on a computer), the views (the pile the signature becomes) and the words.

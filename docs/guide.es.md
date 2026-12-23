@@ -2,7 +2,7 @@
 
 ## Cómo conseguirlo
 
-Necesitás Windows 10 u 11, de 64 bits. Nada más: ni cuenta ni administrador.
+Para Android, mirá [más abajo](#en-android). En una PC necesitás Windows 10 u 11, de 64 bits. Nada más: ni cuenta ni administrador.
 
 1. [Descargá el instalador](https://github.com/icacerescai/shelfworn/releases/latest/download/Shelfworn-Setup.exe) y abrilo.
 2. **El instalador no tiene firma**, así que Windows puede decir *«Windows protegió su PC»*. Elegí **Más información** y después **Ejecutar de todas formas** si confiás en la descarga.
@@ -12,6 +12,16 @@ Necesitás Windows 10 u 11, de 64 bits. Nada más: ni cuenta ni administrador.
 **El código está escrito con IA.** Está todo acá, por si preferís leerlo antes.
 
 Para quitarlo: Configuración de Windows, Aplicaciones, Shelfworn, Desinstalar. Pregunta si también querés borrar lo que sabe de tus discos. Tu música queda como está en los dos casos.
+
+### En Android
+
+Es una versión preliminar, para Android 8 o posterior, y por ahora se probó en pocos teléfonos reales.
+
+1. En el teléfono, [descargá Shelfworn-Android.apk](https://github.com/icacerescai/shelfworn/releases/download/v0.2.1-android/Shelfworn-Android.apk) y abrilo.
+2. Si Android pregunta, permití que tu navegador instale apps, y volvé.
+3. Abrí Shelfworn y elegí la carpeta donde está tu música. Lee esa carpeta y nada más. Buscar cosas en internet viene apagado salvo que lo actives.
+
+Tocá una caja para sacarla, y otra vez para abrirla. Tocá el borde de abajo de la pantalla para traer los botones. Todos los gestos están en el menú. Para actualizar, abrí el archivo nuevo: tu carpeta y tus ajustes quedan. Lo que todavía no puede hacer está en [su propia página](android.md#what-it-does-not-do-yet), en inglés. El resto de esta guía es sobre la PC.
 
 ## El menú
 

@@ -242,6 +242,7 @@ const VISITS = {
     await v.page.click('#views [data-view=crate]')
     await v.page.focus('#stage')
     assert.equal(await v.page.$eval('[data-tab=support]', (e) => e.textContent), 'Apoyar')
+    assert.deepEqual(await v.page.$$eval('#get a.main', (all) => all.map((a) => /** @type {HTMLAnchorElement} */ (a).href)), [support.links.windows, support.links.android], 'on a PC the one for Windows is first, and the other is there')
     await v.page.keyboard.press('Enter')
     await cds(v, 'state.chosen')
     await v.wait(900)
@@ -266,27 +267,35 @@ const VISITS = {
   'an address with #download, and the way back': [{ screen: 'phone', hash: '#download', reduced: true }, async (v) => {
     await enter(v)
     await v.page.waitForSelector('#download-words:not([inert])', { timeout: 8000 })
-    assert.deepEqual(await v.page.$$eval('#get a.main', (all) => all.map((a) => /** @type {HTMLAnchorElement} */ (a).href)), [support.links.windows])
+    assert.deepEqual(await v.page.$$eval('#get a.main', (all) => all.map((a) => /** @type {HTMLAnchorElement} */ (a).href)), [support.links.android, support.links.windows], 'on a telephone with Android its own is first, and the other is there')
+    assert.ok(await v.page.$eval('#get a.main', (e) => e.getBoundingClientRect().bottom < innerHeight), 'the first button has to be looked for')
+    // Once still, the quality goes up and empties the canvas. Of the whole page: a piece of it makes Chrome change its size, and the app draw again.
+    await v.wait(SOFT ? 12000 : 2500)
+    const { data, info } = await sharp(await v.page.screenshot()).resize(39, 78, { fit: 'fill' }).greyscale().raw().toBuffer({ resolveWithObject: true })
+    const above = data.subarray(info.width * 6, info.width * 40)
+    assert.ok(above.reduce((sum, one) => sum + one, 0) / above.length > 20, 'the case is not drawn once all is still')
     assert.deepEqual(await v.page.$$eval('#get a.act', (all) => all.map((a) => /** @type {HTMLAnchorElement} */ (a).href)), ['https://github.com/icacerescai/shelfworn/blob/main/docs/code-signing-policy.md'])
-    assert.deepEqual(await v.page.$$eval('#ways a', (all) => all.map((a) => /** @type {HTMLAnchorElement} */ (a).href)), [support.links.releases, support.links.source])
+    assert.deepEqual(await v.page.$$eval('#ways a', (all) => all.map((a) => /** @type {HTMLAnchorElement} */ (a).href)), [support.links.source, support.links.releases])
     const en = await v.page.$eval('#download-words', (e) => /** @type {HTMLElement} */ (e).innerText)
     assert.doesNotMatch(en, /empty|Coming soon/i)
-    assert.match(en, /Windows 10 or 11, 64-bit/i)
+    assert.match(en, /Windows\s+10 or 11, 64-bit/i)
     assert.match(en, /not signed[\s\S]*More info[\s\S]*Run anyway/i)
     assert.match(en, /apply for code signing again later[\s\S]*Code signing policy/i)
-    assert.match(en, /Android[\s\S]*Further on, with no date/i)
+    assert.match(en, /Android is a preview[\s\S]*few real phones[\s\S]*allow your browser/i)
+    assert.match(en, /Android\s+8 or newer/i)
     await v.page.click('#other')
     const es = await v.page.$eval('#download-words', (e) => /** @type {HTMLElement} */ (e).innerText)
     assert.doesNotMatch(es, /vacía|Pronto/i)
-    assert.match(es, /Windows 10 u 11, de 64 bits/i)
+    assert.match(es, /Windows\s+10 u 11, de 64 bits/i)
     assert.match(es, /no tiene firma[\s\S]*Más información[\s\S]*Ejecutar de todas formas/i)
     assert.match(es, /volver a solicitar la firma[\s\S]*Code signing policy/i)
-    assert.match(es, /Android[\s\S]*Más adelante, sin fecha/i)
-    await cds(v, 'state.chosen?.open > 0.9')
+    assert.match(es, /versión preliminar[\s\S]*pocos teléfonos reales[\s\S]*permití que tu navegador/i)
+    assert.match(es, /Android\s+8 o posterior/i)
+    await cds(v, 'state.chosen?.open > 0.9 && window.cds.placed().length === 1')
     await v.page.goBack()
     await cds(v, '!state.chosen')
     assert.equal(await v.page.$eval('[aria-current]', (e) => /** @type {HTMLElement} */ (e).dataset.tab), 'collection')
-    return 'opens on its case with Windows installer and source links in both languages, and the telephone’s back button puts it away'
+    return 'opens on its case with Android and Windows, each with its notes, and the source in both languages, and the telephone’s back button puts it away'
   }],
   'a desk, with a disc playing': [{ screen: 'desk' }, async (v) => {
     await v.page.evaluate(() => {
@@ -401,12 +410,14 @@ const VISITS = {
   }],
   'a browser without 3D': [{ screen: 'phone', webgl: false }, async (v) => {
     await v.page.waitForSelector('#plain li button', { timeout: SLOW })
+    const first = await v.page.evaluate(() => /** @type {HTMLAnchorElement[]} */ ([...document.querySelectorAll('a.main')]).filter((a) => a.getBoundingClientRect().bottom < innerHeight).map((a) => a.href))
+    assert.deepEqual(first, [support.links.android, support.links.windows], 'the downloads have to be looked for')
     await v.page.click('#plain li button')
     await v.page.waitForSelector('#plain [aria-pressed=true]')
     for (let i = 0; i < 50 && !heard(v).length; i++) await v.wait(100)
     assert.ok(heard(v).length > 0, 'no music was asked for')
     v.errors.splice(0, v.errors.length, ...v.errors.filter((e) => !/WebGL/.test(e))) // it is what this visit is about
-    return 'the discs are a list, and they play'
+    return 'both downloads are the first thing, the discs are a list, and they play'
   }]
 }
 const wanted = process.argv.slice(2).filter((a) => !a.startsWith('--')).join(' ')

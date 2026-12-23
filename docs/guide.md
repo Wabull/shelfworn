@@ -2,7 +2,7 @@
 
 ## Get it
 
-You need Windows 10 or 11, 64 bits. Nothing else: no account, no administrator.
+For Android, see [below](#on-android). On a PC you need Windows 10 or 11, 64 bits. Nothing else: no account, no administrator.
 
 1. [Download the installer](https://github.com/icacerescai/shelfworn/releases/latest/download/Shelfworn-Setup.exe) and open it.
 2. **The installer is not signed**, so Windows may say *“Windows protected your PC”*. Choose **More info**, and then **Run anyway** if you trust the download.
@@ -12,6 +12,16 @@ You need Windows 10 or 11, 64 bits. Nothing else: no account, no administrator.
 **The code is written with AI.** All of it is here, if you prefer to read it first.
 
 To take it away: Windows Settings, Apps, Shelfworn, Uninstall. It asks whether to delete what it knows of your discs as well. Your music stays as it is either way.
+
+### On Android
+
+It is a preview, for Android 8 or newer, and so far it has been tried on few real phones.
+
+1. On the phone, [download Shelfworn-Android.apk](https://github.com/icacerescai/shelfworn/releases/download/v0.2.1-android/Shelfworn-Android.apk) and open it.
+2. If Android asks, allow your browser to install apps, and go back.
+3. Open Shelfworn and choose the folder your music is in. It reads that folder and nothing else. Looking things up on the internet is off unless you turn it on.
+
+Tap a case to take it out, and again to open it. Tap the bottom edge of the screen to bring the buttons. All the gestures are in the menu. To update, open the new file: your folder and your settings stay. What it cannot do yet is in [its own page](android.md#what-it-does-not-do-yet). The rest of this guide is about the PC.
 
 ## The menu
 

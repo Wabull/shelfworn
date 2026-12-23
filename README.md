@@ -2,9 +2,9 @@
 
 <h1 align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/0-shelfworn-dark.svg"><img src="docs/readme/0-shelfworn-light.svg" width="100%" alt="Shelfworn. Five music files turn, one after another, into five CDs in their cases."></picture></h1>
 
-<p align="center"><b>Your music files, back in their cases.</b><br>Shelfworn shows the music on your PC as CDs in 3D.</p>
+<p align="center"><b>Your music files, back in their cases.</b><br>Shelfworn shows the music on your PC or your phone as CDs in 3D.</p>
 
-<p align="center">Free, for Windows. <a href="https://github.com/icacerescai/shelfworn/releases/latest/download/Shelfworn-Setup.exe"><b>Download it.</b></a></p>
+<p align="center">Free. <a href="https://github.com/icacerescai/shelfworn/releases/latest/download/Shelfworn-Setup.exe"><b>Download for Windows</b></a> &nbsp;·&nbsp; <a href="https://github.com/icacerescai/shelfworn/releases/download/v0.2.1-android/Shelfworn-Android.apk"><b>Download for Android</b></a> (preview)</p>
 
 ## 1. Take one out
 
@@ -58,7 +58,9 @@ Plug in a gamepad and it works: no setting to change. Options opens the menu, an
 
 ## Get it
 
-[Download Shelfworn](https://github.com/icacerescai/shelfworn/releases/latest/download/Shelfworn-Setup.exe) for 64-bit Windows 10 or 11. The installer is unsigned, so Windows may show a warning. We may apply for code signing again later: [Code signing policy](docs/code-signing-policy.md). [Installation details](docs/guide.md#get-it).
+**Windows.** [Download Shelfworn](https://github.com/icacerescai/shelfworn/releases/latest/download/Shelfworn-Setup.exe) for 64-bit Windows 10 or 11. The installer is unsigned, so Windows may show a warning. We may apply for code signing again later: [Code signing policy](docs/code-signing-policy.md). [Installation details](docs/guide.md#get-it).
+
+**Android, a preview.** [Download Shelfworn-Android.apk](https://github.com/icacerescai/shelfworn/releases/download/v0.2.1-android/Shelfworn-Android.apk) on your phone, with Android 8 or newer, and open it. If Android asks, allow your browser to install apps. So far it has been tried on few real phones. [Installation details](docs/guide.md#on-android).
 
 ## Your files stay yours
 
@@ -76,14 +78,15 @@ FLAC, WAV, AIFF, MP3, M4A, Ogg Vorbis and Opus are among the formats it plays. [
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/5-going-en-dark.svg"><img src="docs/readme/5-going-en-light.svg" width="100%" alt="Today, CDs. Next: looks in the style of PS1 and PS2, cassettes and vinyl. Later: video, books, comics and manga, video games and Android."></picture>
 
-Today it is only music, only as CDs and only on Windows. If you like where it is going, [your support](https://github.com/sponsors/icacerescai) helps it keep moving.
+Today it is only music and only as CDs, on Windows and, in preview, on Android. If you like where it is going, [your support](https://github.com/sponsors/icacerescai) helps it keep moving.
 
 ## Look inside
 
 - [Run it and build it](docs/building.md), and how it is made
 - [Listen from a telephone](docs/telephone.md), for who runs it from the code
 - [Licences](docs/licences.md) of the libraries, the sounds and the rest
-- [Release notes](docs/releases/0.2.0.md), in English and Spanish
+- [How the app for Android is made](docs/android.md)
+- Release notes, in English and Spanish: [Windows](docs/releases/0.2.0.md) and [Android](docs/releases/0.2.1.md)
 
 <sub>Shelfworn is free software under the [GPL, version 3 or later](LICENSE). The discs, the names and the verses in the drawings are invented. The idea and the composition follow a video by [yi.xiang](https://x.com/yixiang6688/status/2127591909258584370). PS1 and PS2 belong to their owner, who has nothing to do with Shelfworn.</sub>
 

@@ -9,6 +9,8 @@ export async function showPlain(language) {
   const root = /** @type {HTMLElement} */ (document.getElementById('plain'))
   root.hidden = false
   for (const page of document.querySelectorAll('.page')) page.removeAttribute('inert')
+  // One under the other and with no tabs to go by, what can be taken away comes first.
+  document.getElementById('support-words')?.before(/** @type {HTMLElement} */ (document.getElementById('download-words')))
   /** @type {import('../../src/art.js').Album[]} */
   const albums = await (await fetch('/api/albums')).json()
   const audio = new Audio()

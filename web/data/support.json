@@ -1,14 +1,14 @@
 {
   "sponsors": "https://github.com/sponsors/icacerescai",
   "goals": {
-    "today": ["cds"],
+    "today": ["cds", "android"],
     "next": ["looks", "cassettes", "vinyl"],
-    "further": ["video", "books", "comics", "games", "android"]
+    "further": ["video", "books", "comics", "games"]
   },
   "links": {
     "windows": "https://github.com/icacerescai/shelfworn/releases/latest/download/Shelfworn-Setup.exe",
     "releases": "https://github.com/icacerescai/shelfworn/releases",
-    "android": null,
+    "android": "https://github.com/icacerescai/shelfworn/releases/download/v0.2.1-android/Shelfworn-Android.apk",
     "source": "https://github.com/icacerescai/shelfworn"
   }
 }

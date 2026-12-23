@@ -1,6 +1,7 @@
 // The tabs, and the words beside the two cases that are pages. What is open is always what the app has open:
 // this only follows it, so a page found by browsing and one opened from its tab are the same thing.
 import { drawing } from './drawings.js'
+import { phone } from './engine/phone.js'
 import { isPage } from './frame.js'
 import { SAYS } from './words.js'
 
@@ -19,6 +20,11 @@ const make = (tag, more = {}, ...inside) => {
 /** What the page is for, as a button: a link once there is where to go, and until then the same one saying so. @param {string | null} to @param {string} text @param {string} soon */
 const main = (to, text, soon) => (to ? make('a', { href: to, class: 'main' }, text) : make('p', { class: 'main soon' }, make('span', {}, text), ' ', make('b', {}, soon)))
 const link = (/** @type {string} */ to, /** @type {string} */ text) => make('a', { href: to, class: 'act', target: '_blank', rel: 'noopener' }, text)
+
+/** The version an address is of, or nothing when it is always that of the latest one. @param {string} address */
+export const versionIn = (address) => /\/releases\/download\/v(\d+(?:\.\d+)+)/.exec(address)?.[1] ?? ''
+/** Whether this is a telephone or a tablet with Android. One that asks for the pages of a computer says it is a Linux, but is touched. */
+const onAndroid = () => /Android/i.test(navigator.userAgent) || (/Linux/i.test(navigator.userAgent) && phone)
 
 /** A goal's drawing moves when it comes into sight, and then rests. */
 const inSight = 'IntersectionObserver' in globalThis ? new IntersectionObserver((all) => all.forEach((e) => e.target.classList.toggle('seen', e.isIntersecting)), { threshold: 0.6 }) : null
@@ -49,15 +55,34 @@ export function write(language, support, artists) {
     make('p', {}, support.sponsors ? says.hands : says.not_open),
     ...(repo ? [make('p', {}, says.github_note)] : [])
   )
-  const got = main(support.links.windows, says.get_windows, says.soon)
-  if (support.links.windows) for (const [k, v] of [['target', '_blank'], ['rel', 'noopener']]) got.setAttribute(k, v) // what plays goes on
+  const { windows, android, releases, source } = support.links
   const policy = make('p', {}, says.signing, ' ', link('https://github.com/icacerescai/shelfworn/blob/main/docs/code-signing-policy.md', 'Code signing policy'))
-  $('get').replaceChildren(...(support.links.windows ? [got, make('p', {}, says.unsigned_note), policy] : [got]))
-  const ways = /** @type {const} */ ([['releases', says.on_the_way, says.see_releases], ['source', says.closed, says.read], ['android', says.on_the_way, says.get]])
-  $('ways').replaceChildren(...ways.map(([id, not, act]) => {
-    const to = support.links[id]
-    return make('li', {}, make('span', {}, says[id]), to ? link(to, act) : make('span', { class: 'how' }, not))
-  }))
+  /** Both, whoever comes: their own first. */
+  const systems = [
+    { to: windows, text: says.get_windows, tag: '', notes: [make('p', {}, says.unsigned_note), policy] },
+    { to: android, text: says.get_android, tag: says.preview, notes: [make('p', {}, says.android_note)] }
+  ]
+  if (onAndroid()) systems.reverse()
+  $('get').replaceChildren(
+    make('div', { class: 'actions' }, ...systems.map(({ to, text, tag }, i) => {
+      const button = main(to, text, says.soon)
+      if (!to) return button
+      for (const [k, v] of [['target', '_blank'], ['rel', 'noopener']]) button.setAttribute(k, v) // what plays goes on
+      button.classList.toggle('side', i > 0)
+      if (tag) button.append(make('b', {}, tag))
+      return button
+    })),
+    ...systems.flatMap(({ to, notes }) => (to ? notes : []))
+  )
+  const pinned = versionIn(android ?? '')
+  /** In the order of the lines on the disc. @type {[string, Node | string][]} */
+  const ways = [
+    [says.windows, says.windows_needs],
+    [says.android, pinned ? `${says.android_needs} · ${pinned}` : says.android_needs],
+    [says.source, source ? link(source, says.read) : says.closed],
+    ...(releases ? [/** @type {[string, Node]} */ ([says.releases, link(releases, says.see_releases)])] : [])
+  ]
+  $('ways').replaceChildren(...ways.map(([name, what]) => make('li', {}, make('span', {}, name), typeof what === 'string' ? make('span', { class: 'how' }, what) : what)))
 }
 
 /** @param {any} cds */
