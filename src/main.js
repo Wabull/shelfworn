@@ -1160,12 +1160,14 @@ function frame(/** @type {number} */ t) {
   worked = performance.now() - from
   if (handheld) makeReady()
   // So slow that it stands still by itself: at once.
+  let emptied = false
   if (owed && (!moving || t - owed > 1000 || (owed < Infinity && lastWhole && t - lastWhole > 100))) {
     owed = 0
     fit()
+    emptied = true // new buffers have no picture: one more, though all is still
   }
   lastWhole = calm <= 2 ? t : 0
-  if ((moving || stage.light() || discs !== 'still' || glass.changing()) && !document.hidden && !frozen) next = requestAnimationFrame(frame)
+  if ((emptied || moving || stage.light() || discs !== 'still' || glass.changing()) && !document.hidden && !frozen) next = requestAnimationFrame(frame)
   else rest()
 }
 /** No more pictures until somebody asks. */
