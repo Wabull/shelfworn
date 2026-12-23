@@ -6,6 +6,7 @@ import { ACTIONS, createFeedback, createSteps } from '../src/feedback.js'
 import { standing } from '../web/app/frame.js'
 import { NEEDS } from '../web/app/engine/framing.js'
 import { VIEWS } from '../web/app/engine/views.js'
+import { WORDS } from '../web/app/engine/words.js'
 import { AIM, gainOf, USUAL, volumeFor } from '../web/app/loudness.js'
 import { versionIn } from '../web/app/pages.js'
 import { SAYS } from '../web/app/words.js'
@@ -95,6 +96,12 @@ test('coming to another disc counts once it is there, and not for each that goes
 
 test('no link but to an address', () => {
   for (const to of [support.sponsors, ...Object.values(support.links)]) assert.ok(to === null || to.startsWith('https://'), to)
+})
+
+test('the help does not offer what this page cannot do: turning the disc by hand', () => {
+  assert.match(WORDS.en.help_how, /pick a track/)
+  assert.match(WORDS.es.help_how, /elegí un tema/)
+  assert.doesNotMatch(`${WORDS.en.help_how} ${WORDS.es.help_how}`, /by hand|con la mano/i)
 })
 
 test('download offers Windows and Android, each with what it needs and how it is installed, and the source', async () => {

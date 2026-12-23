@@ -86,7 +86,7 @@ Today it is only music and only as CDs, on Windows and on Android. If you like w
 - [Listen from a telephone](docs/telephone.md), for who runs it from the code
 - [Licences](docs/licences.md) of the libraries, the sounds and the rest
 - [How the app for Android is made](docs/android.md)
-- Release notes, in English and Spanish: [Windows](docs/releases/0.2.0.md) and [Android](docs/releases/0.2.1.md)
+- [Release notes](docs/releases/0.3.0.md)
 
 <sub>Shelfworn is free software under the [GPL, version 3 or later](LICENSE). The discs, the names and the verses in the drawings are invented. The idea and the composition follow a video by [yi.xiang](https://x.com/yixiang6688/status/2127591909258584370). PS1 and PS2 belong to their owner, who has nothing to do with Shelfworn.</sub>
 
