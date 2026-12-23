@@ -9,7 +9,7 @@ name: installer
 # SIGNPATH_ORGANIZATION_ID. Only what is ours is signed: never the DLLs of Electron and Chromium.
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', '!v*-android'] # Android's releases have their own
   workflow_dispatch:
 permissions:
   contents: read
