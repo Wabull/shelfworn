@@ -907,8 +907,7 @@ let clearing = false
  * @param {Chosen} c
  */
 function keepClear(c) {
-  // On a phone a tap brings the controls back. Their hidden boxes must not stop a turn.
-  if (zoom.toZ > 1 || (handheld && !hud.shown())) return void (c.kept = null)
+  if (zoom.toZ > 1) return void (c.kept = null)
   const rect = canvas.getBoundingClientRect()
   const lowest = () => rect.top + ((1 - stage.extent(placed.slice(0, 1))[1]) / 2) * rect.height
   const top = controlsTop()
@@ -955,7 +954,9 @@ function arrange() {
     }, c))
     slots.push(0)
     followPin()
-    if (!clearing) keepClear(c)
+    // Phone controls are temporary overlays. In landscape even the resting lid
+    // reaches behind them, so using them as a stop can block the entire turn.
+    if (!handheld && !clearing) keepClear(c)
     return
   }
   if (serpent.here()) return arrangeSnake()

@@ -166,18 +166,22 @@ try {
   // Across the lid, below the hinge. On a tall phone the lower edge used to reach
   // the hidden controls after a few degrees, rejecting every move after that.
   const drawn = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-  await page.evaluate(startTurn)
-  const swipe = await page.touchscreen.touchStart(118, 511)
-  for (let x = 138; x <= 278; x += 20) {
-    await swipe.move(x, 511)
+  const turnLid = async (/** @type {number} */ left, /** @type {number} */ y) => {
+    await page.evaluate(startTurn)
+    const swipe = await page.touchscreen.touchStart(left, y)
+    for (let x = left + 20; x <= left + 160; x += 20) {
+      await swipe.move(x, y)
+      await drawn()
+    }
+    await swipe.end()
+    const turn = await page.evaluate(() => /** @type {any} */ (window).finishTurn())
+    assert.ok(turn.rotation > 1 && turn.poses >= 7, `the open case stopped following the finger: ${JSON.stringify(turn)}`)
     await drawn()
+    return turn
   }
-  await swipe.end()
-  const turn = await page.evaluate(() => /** @type {any} */ (window).finishTurn())
-  assert.ok(turn.rotation > 1 && turn.poses >= 7, `the open case stopped following the finger: ${JSON.stringify(turn)}`)
+  const turn = await turnLid(118, 511)
   assert.ok(turn.frames <= turn.poses + 2, `the held case kept drawing: ${JSON.stringify(turn)}`)
   assert.equal(turn.lists, 1, 'the tracks remain printed during the turn')
-  await drawn()
   await pressPlay()
   await until(() => phone.playing && phone.artwork?.length > 100, 'it plays')
   assert.equal(phone.songs.length, 9)
@@ -381,6 +385,11 @@ try {
   await until((s) => s.open > 0.98, 'open, on its side')
   await wait(600)
   await shot('landscape-open')
+  // On its side the controls can overlap the lid even at rest. Turn it while
+  // they are visible, keeping the finger to the left of the playing disc.
+  await page.evaluate(() => /** @type {any} */ (window).cds.hud.come(10000))
+  await wait(600)
+  await turnLid(203, 196)
   await pressWords()
   await wait(1600)
   await shot('landscape-words')
