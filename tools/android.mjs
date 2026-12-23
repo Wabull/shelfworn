@@ -3,131 +3,14 @@
 //
 //   node tools/android.mjs [--gpu] [--shots] [--discs 40]
 import assert from 'node:assert/strict'
-import { cp, mkdir, mkdtemp, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
-import { tmpdir } from 'node:os'
-import { extname, join, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { mkdir } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
-import puppeteer from 'puppeteer-core'
-import { buildPage, version } from '../android/web/build.mjs'
-import { CHROME, FAST_CARD, onlyHere, waitFromOutside } from './browser.mjs'
-import { flacFile, wordsFile } from './made.mjs'
+import { FOLDER, INSETS, openPhone } from './made-phone.mjs'
 
 const { values } = parseArgs({ options: { gpu: { type: 'boolean' }, shots: { type: 'boolean' }, discs: { type: 'string', default: '40' } } })
 const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const ok = (/** @type {string} */ text) => console.log(`ok  ${text}`)
-const root = await mkdtemp(join(tmpdir(), 'shelfworn-android-'))
-const [web, music, profile] = ['web', 'Music', 'profile'].map((name) => join(root, name))
-const FOLDER = '/Internal storage/Music'
-const INSETS = { top: 32, right: 0, bottom: 24, left: 0 }
-
-// --- A collection ------------------------------------------------------------------------------------------
-const drawn = fileURLToPath(new URL('../web/discs/covers/', import.meta.url))
-const covers = await readdir(drawn)
-await Promise.all([buildPage(web), ...Array.from({ length: Number(values.discs) }, async (_, i) => {
-  const dir = join(music, `Artist ${String(i % 17).padStart(2, '0')}`, `${1970 + (i % 50)} - Album ${i}`)
-  await mkdir(dir, { recursive: true })
-  await cp(join(drawn, covers[i % covers.length]), join(dir, 'cover.webp'))
-  await writeFile(join(dir, '01.lrc'), wordsFile(true))
-  await writeFile(join(dir, '02.lrc'), wordsFile(false))
-  for (let n = 1; n <= 9; n++) await writeFile(join(dir, `0${n}.flac`), flacFile({ artist: `Artist ${i % 17}`, album: `Album ${i}`, title: `Song ${n}`, number: n, year: 1970 + (i % 50) }, { seconds: 180 }))
-})])
-
-// --- The Android half, made up -----------------------------------------------------------------------------
-/** @type {Record<string, string>} */
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.glb': 'model/gltf-binary', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
-/** What the page asked of the internet. @type {string[]} */
-const lookups = []
-const server = createServer(async (req, res) => {
-  const { pathname, searchParams } = new URL(req.url ?? '/', 'http://here')
-  const send = (/** @type {number} */ status, /** @type {string | Uint8Array} */ body, type = 'application/json', more = {}) => void res.writeHead(status, { 'content-type': type, ...more }).end(body)
-  const path = searchParams.get('path') ?? ''
-  const inside = path === FOLDER || path.startsWith(`${FOLDER}/`)
-  const file = join(music, path.slice(FOLDER.length))
-  const says = async (/** @type {string} */ at) => {
-    const s = await stat(at)
-    return s.isDirectory() ? { dir: true, size: 0, mtime: 0 } : { dir: false, size: s.size, mtime: Math.round(s.mtimeMs) }
-  }
-  try {
-    if (pathname === '/native/ask') {
-      lookups.push(searchParams.get('url') ?? '')
-      return send(503, '{"error":"away"}')
-    }
-    if (pathname.startsWith('/native/')) {
-      if (!inside || path.includes('..')) return send(403, '{"error":"closed"}')
-      if (pathname === '/native/list') return send(200, JSON.stringify({ entries: await Promise.all((await readdir(file)).map(async (name) => ({ name, ...await says(join(file, name)) }))) }))
-      if (pathname === '/native/stat') return send(200, JSON.stringify(await says(file)))
-      const handle = await open(file)
-      const { size } = await handle.stat()
-      const bytes = Buffer.alloc(Math.max(0, Math.min(Number(searchParams.get('length')), size - Number(searchParams.get('from')))))
-      if (bytes.length) await handle.read(bytes, 0, bytes.length, Number(searchParams.get('from')))
-      await handle.close()
-      return send(200, bytes, 'application/octet-stream', { 'x-size': size })
-    }
-    const own = join(web, pathname === '/' ? 'index.html' : pathname)
-    if (!own.startsWith(web + sep)) return send(403, '')
-    send(200, await readFile(own), TYPES[extname(own)] ?? 'application/octet-stream')
-  } catch {
-    send(404, '{"error":"gone"}')
-  }
-})
-await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(null)))
-const { port } = /** @type {import('node:net').AddressInfo} */ (server.address())
-
-/** @typedef {import('../android/web/bridge.js').Song} Song */
-const phone = {
-  /** Every order, in turn. @type {string[]} */
-  heard: [], kept: /** @type {string[]} */ ([]), opened: /** @type {string[]} */ ([]), artwork: '', volume: 0.5,
-  albumId: /** @type {string | null} */ (null), songs: /** @type {Song[]} */ ([]), index: 0, playing: false, at: 0, since: 0,
-  place: () => phone.at + (phone.playing ? (performance.now() - phone.since) / 1000 : 0),
-  now: () => ({ playing: phone.playing, albumId: phone.albumId, trackId: phone.songs[phone.index]?.id ?? null, at: phone.place(), of: phone.songs[phone.index]?.seconds ?? 0 }),
-  move(/** @type {Partial<{ index: number, playing: boolean, at: number }>} */ to) {
-    Object.assign(phone, { at: phone.place(), ...to, since: performance.now() })
-    void tellPage({ event: 'now', ...phone.now() })
-  }
-}
-/** @param {any} how @returns {unknown} */
-function obey(how) {
-  phone.heard.push(how.do)
-  if (how.do === 'hello') return { version, android: '15 (API 35)', formats: ['FLAC', 'MP3', 'AAC', 'Vorbis', 'Opus', 'WAV'], now: phone.now(), volume: phone.volume, insets: INSETS }
-  if (how.do === 'choose') return { path: FOLDER }
-  if (how.do === 'keep') phone.kept = how.paths
-  if (how.do === 'play') {
-    Object.assign(phone, { albumId: how.album.id, songs: how.tracks, playing: false })
-    phone.move({ index: how.index, at: how.at, playing: !how.paused })
-  }
-  if (how.do === 'artwork') phone.artwork = how.jpeg
-  if (how.do === 'pause') phone.move({ playing: false })
-  if (how.do === 'resume') phone.move({ playing: true })
-  if (how.do === 'skip') phone.move({ index: Math.max(0, Math.min(phone.songs.length - 1, phone.index + how.by)), at: 0 })
-  if (how.do === 'seek') phone.move({ at: how.at })
-  if (how.do === 'volume') phone.volume = how.level
-  if (how.do === 'open') phone.opened.push(how.url)
-  return {}
-}
-
-const browser = await puppeteer.launch({
-  executablePath: CHROME, headless: true, userDataDir: profile,
-  defaultViewport: { width: 393, height: 851, deviceScaleFactor: values.gpu ? 2.75 : 1, isMobile: true, hasTouch: true },
-  args: [onlyHere(), '--lang=en-US', '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(values.gpu ? FAST_CARD : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'])]
-})
-const page = await browser.newPage()
-waitFromOutside(page)
-/** @type {string[]} */
-const wrong = []
-page.on('pageerror', (e) => wrong.push(String(e)))
-page.on('console', (m) => m.type() === 'error' && wrong.push(m.text()))
-await page.exposeFunction('orderOfThePage', async (/** @type {string} */ text) => {
-  const how = JSON.parse(text)
-  await tellPage({ id: how.id, ok: obey(how) })
-})
-await page.evaluateOnNewDocument(() => {
-  sessionStorage.setItem('signed', '1')
-  const w = /** @type {any} */ (window)
-  w.android = { postMessage: (/** @type {string} */ text) => void w.orderOfThePage(text), onmessage: null }
-})
-const tellPage = (/** @type {unknown} */ what) => page.evaluate((text) => /** @type {any} */ (window).android?.onmessage?.({ data: text }), JSON.stringify(what)).catch(() => {})
+const { page, phone, port, lookups, wrong, tellPage, close } = await openPhone({ gpu: values.gpu, discs: Number(values.discs) })
 
 const state = () => page.evaluate(() => {
   const { cds } = /** @type {any} */ (window)
@@ -201,6 +84,34 @@ try {
   }), INSETS)
   assert.deepEqual(inWay, [], 'under the bars')
   ok(`${values.discs} discs of a chosen folder are on the shelf, and the controls keep clear of the bars`)
+
+  /** What says how to bring the controls, and whether they are there. */
+  const hint = () => page.evaluate(() => {
+    const e = /** @type {HTMLElement} */ (document.getElementById('hint'))
+    const r = e.getBoundingClientRect()
+    return { says: e.hidden || Number(getComputedStyle(e).opacity) < 0.5 ? '' : e.textContent, low: innerHeight - r.bottom, inside: r.left >= 0 && r.right <= innerWidth, bar: !document.body.matches('.quiet') }
+  })
+  await page.waitForFunction(() => document.body.matches('.quiet'), { timeout: 20000 })
+  await wait(700)
+  const told = await hint()
+  assert.match(told.says ?? '', /bottom edge/, 'the first time nothing says how to bring the controls')
+  assert.ok(told.inside && told.low >= INSETS.bottom, 'the line is under the bars')
+  await shot('hint')
+  // A case under the finger, as there may be.
+  const low = await page.evaluate(() => {
+    const { cds } = /** @type {any} */ (window)
+    const y = /** @type {HTMLElement} */ (document.getElementById('views')).getBoundingClientRect().top + 14
+    return { x: Array.from({ length: 40 }, (_, i) => i * 10).find((x) => cds.stage.pick(cds.placed(), x, y) >= 0) ?? -1, y }
+  })
+  assert.ok(low.x >= 0, 'no case comes down to the bottom edge')
+  await page.touchscreen.tap(low.x, low.y)
+  await wait(500)
+  assert.deepEqual(await hint().then(({ says, bar }) => ({ says, bar })), { says: '', bar: true })
+  assert.equal((await state()).out, false, 'a tap on the bottom edge took a disc out')
+  await page.waitForFunction(() => document.body.matches('.quiet'), { timeout: 20000 })
+  await wait(700)
+  assert.equal((await hint()).says, '', 'the line comes back')
+  ok('the first time a line says how to bring the controls, a tap on the bottom edge does, and the line is gone')
 
   const from = await until((s) => Number.isInteger(s.goal), 'the shelf rests')
   const finger = await page.touchscreen.touchStart(360, 420)
@@ -402,10 +313,6 @@ try {
   console.error({ wrong, last: phone.heard.slice(-8) })
   throw error
 } finally {
-  await Promise.race([browser.close(), wait(4000)])
-  browser.process()?.kill()
-  server.close()
-  server.closeAllConnections()
-  await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
+  await close()
 }
 process.exit()

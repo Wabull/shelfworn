@@ -104,9 +104,9 @@ export function maskTexture(image, anisotropy) {
 
 /**
  * @param {HTMLCanvasElement} canvas
- * @param {{ light?: (card: string) => boolean, taken?: () => void, given?: () => void, doubles?: boolean }} [how] `light`: whether to draw for the levels of LIGHT, given what draws; `taken`, `given`: when the graphics card is taken away from the page, and when it is back; `doubles`: whether there are cases of two discs to draw
+ * @param {{ light?: (card: string) => boolean, phone?: boolean, taken?: () => void, given?: () => void, doubles?: boolean }} [how] `phone`: whether its card draws in tiles, and goes through all of them again for each copy made in the middle of a picture; `light`: whether to draw for the levels of LIGHT, given what draws; `taken`, `given`: when the graphics card is taken away from the page, and when it is back; `doubles`: whether there are cases of two discs to draw
  */
-export async function createStage(canvas, { light: modest = () => false, taken, given, doubles = false } = {}) {
+export async function createStage(canvas, { light: modest = () => false, phone = false, taken, given, doubles = false } = {}) {
   const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' })
   renderer.autoClear = false
   renderer.toneMapping = NoToneMapping
@@ -428,7 +428,7 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     return { scene: new Scene().add(mesh), uniforms }
   }
   const blur = pass(BLUR, { uFrom: { value: null }, uStep: { value: new Vector2() } })
-  const finish = pass(FINISH, { uSharp: { value: fine.shown.texture }, uSoft: { value: softA.texture }, uTexel: { value: new Vector2() }, uFade: { value: 1 }, uMist: { value: 1 }, uZoom: { value: new Vector3(1, 0, 0) } })
+  const finish = pass(phone ? { ...FINISH, fragmentShader: `#define PHONE\n${FINISH.fragmentShader}` } : FINISH, { uSharp: { value: fine.shown.texture }, uSoft: { value: softA.texture }, uTexel: { value: new Vector2() }, uFade: { value: 1 }, uMist: { value: 1 }, uZoom: { value: new Vector3(1, 0, 0) } })
   // The finished picture, where the screen has more pixels than are drawn.
   const finished = new WebGLRenderTarget(1, 1, { depthBuffer: false })
   const stretch = pass(STRETCH, { uFrom: { value: finished.texture }, uDrawn: { value: size }, uEdge: { value: 0.5 }, uSimply: { value: false } })
@@ -498,7 +498,7 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     const samples = Math.min(wished, most)
     reshape()
     fewer = clear
-    const ratio = light ? Math.min(2, window.devicePixelRatio || 1) : window.devicePixelRatio || 1
+    const ratio = light ? Math.min(phone ? 3 : 2, window.devicePixelRatio || 1) : window.devicePixelRatio || 1
     const w = canvas.clientWidth || 1
     const h = canvas.clientHeight || 1
     const wanted = [w, h, ratio, sharp, samples, fullSize].join()
@@ -688,14 +688,8 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     }
   }
 
-  /**
-   * @param {Placed[]} cases
-   * @param {{ fov: number, wide: number, fade: number, close: number, bend: number, dim: number, flat: number, zoom: Zoom, live?: boolean }} view `live`: one of many, in movement: it may be light while the card wakes; `wide`: the narrowest window it fits in, by its width over its height; `bend`: how much the plastic bends what is behind, from 0 to 1: only close up, as it moves what is seen through it, and every picture of a movement has to have each thing in its place; `flat`: how much the cases lie at their own depths on one plane, instead of around the viewer
-   * @param {Placed[]} [turned] when nothing but these discs moved since the last picture, only they are drawn again
-   */
-  function draw(cases, view, turned) {
-    if (lost) return
-    renderer.info.reset()
+  /** Points the eye as a view asks. @param {{ fov: number, wide: number, zoom: Zoom, slide?: number }} view as for `draw` */
+  function lookFrom(view) {
     camera.fov = lensFor(view.fov, camera.aspect, view.wide)
     // A longer lens stands further away: its depth range follows.
     const away = standBack(view.fov)
@@ -704,10 +698,27 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     camera.updateProjectionMatrix()
     // The eye stays where it is and the picture grows: nothing turns nor changes its shape.
     const { z, x, y } = view.zoom
-    scale = z
-    camera.projectionMatrix.premultiply(step.set(z, 0, 0, x, 0, z, 0, y, 0, 0, 1, 0, 0, 0, 0, 1))
+    camera.projectionMatrix.premultiply(step.set(z, 0, 0, x + z * (view.slide ?? 0), 0, z, 0, y, 0, 0, 1, 0, 0, 0, 0, 1))
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
-    finish.uniforms.uZoom.value.set(z, x, y)
+  }
+  /** Whether a closed case would be seen, or nearly: `pad` half pictures away. @param {Pick<Placed, 'position' | 'quaternion'>} pose @param {number} pad */
+  function inFrame(pose, pad) {
+    caseMatrix.compose(pose.position, pose.quaternion, one)
+    return coverage(boxOf(/** @type {Placed} */ (pose)), pad) !== null
+  }
+
+  /**
+   * @param {Placed[]} cases
+   * @param {{ fov: number, wide: number, fade: number, close: number, bend: number, dim: number, flat: number, zoom: Zoom, slide?: number, live?: boolean }} view `slide`: how far aside the whole picture goes, in half windows; `live`: one of many, in movement: it may be light while the card wakes; `wide`: the narrowest window it fits in, by its width over its height; `bend`: how much the plastic bends what is behind, from 0 to 1: only close up, as it moves what is seen through it, and every picture of a movement has to have each thing in its place; `flat`: how much the cases lie at their own depths on one plane, instead of around the viewer
+   * @param {Placed[]} [turned] when nothing but these discs moved since the last picture, only they are drawn again
+   */
+  function draw(cases, view, turned) {
+    if (lost) return
+    renderer.info.reset()
+    lookFrom(view)
+    const { z } = view.zoom
+    scale = z
+    finish.uniforms.uZoom.value.set(z, view.zoom.x, view.zoom.y)
     shared.uClose.value = view.close
     shared.uDim.value = view.dim
     shared.uBend.value = 0.0035 * view.bend * z
@@ -740,7 +751,7 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
       c.seen = Boolean(rect)
       const fade = c.fade ?? 1
       if (!rect || fade < 0.004 || (part && !touch(rect, part))) continue
-      seen.push({ c, rect, own: coverage(box) ?? rect, fade, alone: fade < 1, small: clear || (rect[3] < SMALL * size.y && c.open === 0), lean: false, far: false })
+      seen.push({ c, rect, own: coverage(box) ?? rect, fade, alone: fade < 1, small: clear || phone || (rect[3] < SMALL * size.y && c.open === 0), lean: false, far: false })
     }
     drawn = seen.length
     // The cases are in order, the farthest first: the last few are the nearest.
@@ -768,6 +779,7 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     // With time to spare but not yet awake: work for nothing, or the card stays as it is, too slow for a whole picture.
     if (lightness === 2) for (let i = 0; i < CALLS; i++) keepBehind([0, 0, size.x, size.y])
     keepBehind(changed ?? [0, 0, size.x, size.y], on.shown)
+    if (phone) gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]) // nor are the tiles kept: the next picture starts empty
     const haze = !view.close && looked.haze
     if (haze) {
       const { uFrom, uStep } = blur.uniforms
@@ -1050,5 +1062,5 @@ export async function createStage(canvas, { light: modest = () => false, taken, 
     return [Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1)]
   }
 
-  return { get modest() { return light }, setLight, card: name, look, draw, compile, warm, send, feed, reshape, extent, planeOf, lookedAt, inPicture, pick, onDisc, discUnder, roundDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn, videoState: () => ({ ...looked, shine: shared.uShine.value, clear: fewer, light, samples: fine.samples, maxSamples: most }), /** Whether the last picture was light: one more has to come. */ light: () => lightness > 0 }
+  return { get modest() { return light }, setLight, card: name, look, lookFrom, inFrame, draw, compile, warm, send, feed, reshape, extent, planeOf, lookedAt, inPicture, pick, onDisc, discUnder, roundDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn, videoState: () => ({ ...looked, shine: shared.uShine.value, clear: fewer, light, samples: fine.samples, maxSamples: most }), /** Whether the last picture was light: one more has to come. */ light: () => lightness > 0 }
 }

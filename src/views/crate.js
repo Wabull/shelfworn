@@ -35,6 +35,7 @@ const place = (o, { chance, light }) => {
 /** @type {import('./pose.js').View} */
 export const crate = {
   id: 'crate',
+  whole: true,
   fov: 42.7,
   reach: REACH,
   short: SHORT,

@@ -25,6 +25,7 @@ function harness(initial = {}) {
     track: -1,
     disc: -1,
     inRing: false,
+    edge: 720, // from where down the bottom edge begins
     ...initial
   }
   /** @type {string[]} */
@@ -57,6 +58,8 @@ function harness(initial = {}) {
     playDisc: (disc) => void log.push(`playDisc:${disc}`),
     toggleLid: () => void log.push('toggleLid'),
     hudTap: () => void log.push('hudTap'),
+    onEdge: (y) => y >= state.edge,
+    hudBring: () => void log.push('hudBring'),
     goToSounding: () => void log.push('goToSounding'),
     zoomBy: (times) => {
       state.zoom = Math.max(1, Math.min(4.5, state.zoom * times))
@@ -90,6 +93,27 @@ function harness(initial = {}) {
   })
   return { state, log, gestures }
 }
+
+test('a tap on the bottom edge brings the controls, whatever is under it: a case, a track or the disc', () => {
+  for (const under of [{ picked: 3 }, { picked: 0, chosen: true }, { picked: 0, chosen: true, opening: true, open: 1, inList: true, track: 4 }, { picked: 0, chosen: true, opening: true, open: 1, disc: 0 }, {}]) {
+    const { log, gestures } = harness(under)
+    const did = () => log.filter((e) => /choose|toggle|play|hud/.test(e))
+    gestures.down({ id: 1, x: 180, y: 760, time: 1000 })
+    gestures.up({ id: 1, x: 180, y: 760, time: 1040 })
+    assert.deepEqual(did(), ['hudBring'], JSON.stringify(under))
+    // Right above it all is as it was.
+    log.length = 0
+    gestures.down({ id: 2, x: 180, y: 700, time: 3000 })
+    gestures.up({ id: 2, x: 180, y: 700, time: 3040 })
+    assert.equal(did().length, 1)
+    assert.notDeepEqual(did(), ['hudBring'])
+  }
+  const { log, gestures } = harness({ picked: 3 })
+  gestures.down({ id: 1, x: 180, y: 760, time: 0 })
+  for (let x = 180; x > 60; x -= 20) gestures.move({ id: 1, x, y: 760, time: 200 - x })
+  gestures.up({ id: 1, x: 60, y: 760, time: 160 })
+  assert.ok(log.some((e) => e.startsWith('scroll')) && !log.includes('hudBring'), 'a finger that goes along the edge still moves the shelf')
+})
 
 test('tap on shelf case chooses it; tap on empty toggles HUD; double-tap jumps to sounding or resets zoom', () => {
   const { state, log, gestures } = harness({ picked: 3 })

@@ -502,10 +502,16 @@ vec3 toScreen(vec3 c) {
   return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
 void main() {
+#ifdef PHONE
+  // Never more pixels than the canvas has, so one look is enough.
+  vec3 sharp = texture2D(uSharp, vUv).rgb;
+  vec3 soft = uMist > 0.0 ? texture2D(uSoft, vUv).rgb : vec3(0.0);
+#else
   vec2 o = uTexel * 0.5;
   vec3 sharp = 0.25 * (texture2D(uSharp, vUv + o).rgb + texture2D(uSharp, vUv - o).rgb
     + texture2D(uSharp, vUv + vec2(o.x, -o.y)).rgb + texture2D(uSharp, vUv + vec2(-o.x, o.y)).rgb);
   vec3 soft = texture2D(uSoft, vUv).rgb;
+#endif
   vec2 whole = (vUv * 2.0 - 1.0 - uZoom.yz) / uZoom.x; // this point in the picture without the zoom
   float d = length(whole * vec2(0.80, 1.0));
   float mist = uMist * smoothstep(0.86, 1.22, d);

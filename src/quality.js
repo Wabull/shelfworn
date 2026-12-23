@@ -23,6 +23,12 @@ export const LEVELS = [
 export const LIGHT = [...[1, 0.8, 0.62, 0.5].map((sharp) => ({ sharp, samples: 2, clear: true })), { sharp: 0.5, samples: 0, clear: true }]
 
 /**
+ * For a telephone's own screen, which has up to three pixels for each of the page's, and shows a coarse picture as rows of steps.
+ * @type {Level[]}
+ */
+export const PHONE = [...[1, 0.8, 0.66, 0.53, 0.45].map((sharp) => ({ sharp, samples: 2, clear: true })), { sharp: 0.42, samples: 0, clear: true }]
+
+/**
  * Whether what draws is the processor's own graphics, or the processor itself, and not a card: they
  * need the light drawing. @param {string} name as the browser tells it
  */

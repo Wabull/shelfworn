@@ -19,6 +19,7 @@ const place = (/** @type {number} */ o) => ({
 /** @type {import('./pose.js').View} */
 export const arc = {
   id: 'arc',
+  whole: true,
   fov: 42.7,
   reach: [4, 3],
   pull: [-0.0028, 0],

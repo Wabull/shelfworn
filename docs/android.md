@@ -99,7 +99,20 @@ What the native half does by itself, and does not ask the page: audio focus (it 
 
 `src/touch-gestures.js` says what fingers do, for any page that is touched and not only this one; a mouse, a pen, the keys and a gamepad do not go through it. Back goes one step at a time: it closes what is open over the page, then takes the zoom out, shuts the lid, puts the disc back on the shelf, and leaves with the music on. With no folder chosen yet, it leaves.
 
-On a small screen the picture is framed for the hand: upright, the open case stands with the lyrics under it and Cascade climbs instead of going aside; on its side, the case fills the height. `restIn` and `readIn` in `src/layouts.js` say how.
+On a small screen the picture is framed for the hand: upright, the open case stands with the lyrics under it on its side, the case fills the height. `restIn` and `readIn` in `src/layouts.js` say how. The six views are the PC's own, seen through a tall window: nothing in them is bent or brought together, the window is before the case in focus, and what does not fit stays outside. Arc, Crate and Floor stand back a little, so that case is whole. That is `windowOn`; `node tools/views-beside.mjs --gpu` draws both side by side.
+
+The controls hide by themselves. A tap on the bottom edge always brings them, with a case under it or not, and until that has been done once a line says so.
+
+## Moving evenly
+
+A telephone draws in tiles, and each copy made in the middle of a picture sends it through all of them again. So here, unlike on the PC:
+
+- A case close up is drawn in one go: its plastic lets through what is behind instead of bending it by less than a pixel.
+- Only the covers seen through the window, or about to be, are loaded, and twenty are kept.
+- The finer print of the case in focus is made as the shelf comes to rest. The track list waits until the case has come out.
+- A sharper picture waits until nothing moves, and one that is late because of the page, not of the graphics, does not make it coarser: that would be uglier and no faster.
+
+`node tools/phone-smooth.mjs --integrated` measures it with a slowed processor: the time between pictures, what each one asks of the graphics and what is sent to them. `--page` measures another build of the page beside it.
 
 ## What it does not do yet
 

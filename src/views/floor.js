@@ -31,6 +31,7 @@ const place = (o, { chance, slot, side, row = Math.round(o / ROW) }) => {
 /** @type {import('./pose.js').View} */
 export const floor = {
   id: 'floor',
+  whole: true,
   fov: 42.7,
   reach: [17, 17],
   pull: [-0.0027, -0.003],
