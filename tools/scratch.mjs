@@ -1,0 +1,92 @@
+// The disc that plays, turned by the mouse, in a hidden browser and with a made-up song: it goes where the hand takes it,
+// one turn for 1.8 seconds, goes on by itself afterwards, and the case only turns when it is taken outside the disc.
+//
+//   node tools/scratch.mjs [--gpu]
+import assert from 'node:assert/strict'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as wait } from 'node:timers/promises'
+import { SECONDS_PER_TURN, TURN } from '../src/dj-feel.js'
+import { openPage } from './browser.mjs'
+import { aroundDisc, discNow } from './hand.mjs'
+import { wavFile } from './made.mjs'
+import { cover } from './pretend.mjs'
+
+const SECONDS = 90
+const ok = (/** @type {string} */ text) => console.log(`ok  ${text}`)
+const folder = await mkdtemp(join(tmpdir(), 'shelfworn-scratch-'))
+const path = join(folder, 'song.wav')
+const wav = wavFile(SECONDS, 220, 48000)
+await writeFile(path, wav)
+const collection = /** @type {any} */ ({
+  albums: [{ id: 'made', title: 'Made up', artist: 'Nobody', year: 2026, tracks: 1, hasCover: true }],
+  cover: async () => ({ type: 'image/png', bytes: cover(7) }),
+  tracks: () => [{ id: 'a', title: 'Song', seconds: SECONDS }],
+  audio: async () => ({ path, size: wav.length, missing: null })
+})
+const { page, close } = await openPage({ width: 800, height: 500, gpu: process.argv.includes('--gpu'), query: 'light&sharp=1', collection })
+/** The picture that has what the mouse did. */
+const drawn = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+const now = () => discNow(page)
+/** @param {(d: Awaited<ReturnType<typeof now>>) => boolean} good @param {string} what */
+async function until(good, what) {
+  for (const end = performance.now() + 15000; ; await wait(50)) {
+    const d = await now()
+    if (good(d)) return d
+    assert.ok(performance.now() < end, `${what}: still ${JSON.stringify(d)}`)
+  }
+}
+try {
+  await page.waitForFunction(() => /** @type {any} */ (window).cds.ready(), { timeout: 60000 })
+  await page.evaluate(async () => {
+    const { cds } = /** @type {any} */ (window)
+    await cds.bringClose(cds.albums[0], { open: 1, opening: true })
+    cds.freeze(false)
+    cds.wake()
+    await cds.player.play(cds.albums[0].id)
+  })
+  await until((d) => d.at > 4, 'it plays')
+  const { round, beside } = await aroundDisc(page)
+  const go = async (/** @type {import('./hand.mjs').Point[]} */ points) => {
+    for (const { x, y } of points) {
+      await page.mouse.move(x, y)
+      await drawn()
+    }
+  }
+  const { yaw } = await now()
+
+  await go([round[0]])
+  await page.mouse.down()
+  await until((d) => d.scratching && d.rate === 0, 'the disc is held')
+  const held = await now()
+  await wait(400)
+  assert.ok(Math.abs((await now()).at - held.at) < 0.002, 'it goes on under a still hand')
+  await go(round.slice(1))
+  await wait(300)
+  const on = await now()
+  assert.ok(Math.abs(on.at - held.at - SECONDS_PER_TURN) < 0.04, `one turn took it from ${held.at} to ${on.at}`)
+  assert.ok(Math.cos(on.spin - held.spin - ((on.at - held.at) / SECONDS_PER_TURN) * TURN) > 0.995, 'the picture is not where the music is')
+  await go(round.toReversed().slice(1))
+  await wait(300)
+  const back = await now()
+  assert.ok(Math.abs(back.at - held.at) < 0.04, `back from ${held.at} it is at ${back.at}`)
+  await page.mouse.up()
+  const free = await until((d) => !d.scratching && d.rate === 1, 'the disc goes on by itself')
+  assert.ok(free.at > held.at && free.at < held.at + 6, `let go at ${held.at}, it went to ${free.at}`)
+  assert.equal(free.yaw, yaw, 'the hand on the disc turned the case')
+  ok(`a turn of the disc is ${(on.at - held.at).toFixed(3)} s of music, it comes back to ${Math.abs((back.at - held.at) * 1000).toFixed(0)} ms from where it was, and goes on by itself`)
+
+  await go([beside])
+  await page.mouse.down()
+  await go(Array.from({ length: 8 }, (_, i) => ({ x: beside.x + (i + 1) * 8, y: beside.y })))
+  const beyond = await now()
+  await page.mouse.up()
+  assert.ok(Math.abs(beyond.yaw - yaw) > 0.05, 'the case does not turn')
+  assert.equal(beyond.scratching, false, 'the case took the disc with it')
+  ok('and beside the disc the hand turns the case')
+} finally {
+  await close()
+  await rm(folder, { recursive: true, force: true })
+}
+process.exit()

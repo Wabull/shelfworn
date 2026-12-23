@@ -77,7 +77,7 @@ Everything can be done with the keyboard, the mouse or a gamepad. The same list 
 
 ### Mouse
 
-Click a case to take it out, click it again to open it, and click its lid to close it. Click a track, or the disc, to play it. Drag a case to turn it; drag the bead on the ring round the disc to go to another moment. The wheel goes along the shelf, turns a chosen case, and with the lid open changes the volume. `Ctrl` and the wheel (or two fingers on a touchpad) zoom.
+Click a case to take it out, click it again to open it, and click its lid to close it. Click a track, or the disc, to play it. Drag a case to turn it; drag the bead on the ring round the disc to go to another moment. Hold the disc that plays and turn it to scratch it like a DJ; let go and the music goes on from there (not with AIMP). The wheel goes along the shelf, turns a chosen case, and with the lid open changes the volume. `Ctrl` and the wheel (or two fingers on a touchpad) zoom.
 
 ### Gamepad
 

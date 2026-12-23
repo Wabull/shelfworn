@@ -1141,6 +1141,7 @@ function frame(/** @type {number} */ t) {
   const moving = step(dt)
   const discs = turnDiscs(dt)
   before = t
+  scratch.look(Boolean(state.chosen?.opening && now.albumId === state.chosen.album.id))
   touches.look({ id: state.chosen?.album.id ?? null, opened: Boolean(state.chosen?.opening), goal: state.goal, busy: hand.down || keyboard.repeats })
   if (!moving && document.title !== caption) document.title = caption
   calm = moving || discs === 'changing' ? 0 : calm + 1
@@ -1794,7 +1795,7 @@ const fingers = createTouchGestures({
   wake
 })
 const scratch = bindScratch(canvas, player, now, {
-  wake, fingers, project: stage.roundDisc, stop: () => { if (state.chosen) state.chosen.dyaw = state.chosen.dpitch = 0 },
+  wake, fingers, project: stage.roundDisc, restful: () => restful.matches, stop: () => { if (state.chosen) state.chosen.dyaw = state.chosen.dpitch = 0 },
   open: () => !state.then && state.chosen?.opening && state.chosen.open > 0.9 ? placed[0] : null
 })
 for (const [what, does] of /** @type {const} */ ([['pointerdown', 'down'], ['pointermove', 'move'], ['pointerup', 'up'], ['pointercancel', 'cancel']])) {

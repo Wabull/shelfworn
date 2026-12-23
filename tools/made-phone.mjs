@@ -76,7 +76,9 @@ export async function openPhone({ gpu = false, discs = 40, scale = gpu ? 2.75 : 
     /** Every order, in turn. @type {string[]} */
     heard: [], kept: /** @type {string[]} */ ([]), opened: /** @type {string[]} */ ([]), artwork: '', volume: 0.5,
     albumId: /** @type {string | null} */ (null), songs: /** @type {Song[]} */ ([]), index: 0, playing: false, at: 0, since: 0,
-    place: () => phone.at + (phone.playing ? (performance.now() - phone.since) / 1000 : 0),
+    /** The disc: whether it can be reached, whether it is held, and the seconds each movement of the hand was. */
+    reached: false, held: false, turns: /** @type {number[]} */ ([]),
+    place: () => phone.held ? phone.at : phone.at + (phone.playing ? (performance.now() - phone.since) / 1000 : 0),
     now: () => ({ playing: phone.playing, albumId: phone.albumId, trackId: phone.songs[phone.index]?.id ?? null, at: phone.place(), of: phone.songs[phone.index]?.seconds ?? 0 }),
     move(/** @type {Partial<{ index: number, playing: boolean, at: number }>} */ to) {
       Object.assign(phone, { at: phone.place(), ...to, since: performance.now() })
@@ -98,6 +100,15 @@ export async function openPhone({ gpu = false, discs = 40, scale = gpu ? 2.75 : 
     if (how.do === 'resume') phone.move({ playing: true })
     if (how.do === 'skip') phone.move({ index: Math.max(0, Math.min(phone.songs.length - 1, phone.index + how.by)), at: 0 })
     if (how.do === 'seek') phone.move({ at: how.at })
+    if (how.do === 'ready') phone.reached = how.on
+    // Without the glide of the real one: let go, the music is at once as before.
+    if (how.do === 'grab') Object.assign(phone, { at: phone.place(), held: true, turns: [] })
+    if (how.do === 'turn' && phone.held) {
+      phone.turns.push(how.by)
+      phone.at += how.by
+    }
+    if (how.do === 'release') Object.assign(phone, { held: false, since: performance.now() })
+    if (['grab', 'turn', 'release'].includes(how.do)) void tellPage({ event: 'scratch', at: phone.at, rate: phone.held ? 0 : 1, held: phone.held, on: phone.held })
     if (how.do === 'volume') phone.volume = how.level
     if (how.do === 'open') phone.opened.push(how.url)
     return {}

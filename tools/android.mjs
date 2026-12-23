@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
+import { aroundDisc, discNow } from './hand.mjs'
 import { FOLDER, INSETS, openPhone } from './made-phone.mjs'
 
 const { values } = parseArgs({ options: { gpu: { type: 'boolean' }, shots: { type: 'boolean' }, discs: { type: 'string', default: '40' } } })
@@ -173,6 +174,62 @@ try {
   await page.waitForFunction(() => /** @type {any} */ (window).cds.state.chosen.list.lit[0].row === 3)
   ok('pause, go on, and the song Android went to by itself is the one marked')
 
+  // The disc itself, which the finger that holds it turns. Each place is given the time to be drawn: the page hears of one for each picture.
+  await until(() => phone.reached, 'the app knows that the disc can be reached')
+  await page.evaluate(() => {
+    const w = /** @type {any} */ (window)
+    w.ticks = []
+    navigator.vibrate = (/** @type {any} */ ms) => Boolean(w.ticks.push(ms))
+  })
+  const drawn = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  const { round, beside } = await aroundDisc(page)
+  const before = await discNow(page)
+  const sum = () => phone.turns.reduce((a, b) => a + b, 0)
+  const dj = await page.touchscreen.touchStart(round[0].x, round[0].y)
+  await until(() => phone.held, 'the finger holds the disc')
+  for (const { x, y } of round.slice(1)) {
+    await dj.move(x, y)
+    await drawn()
+  }
+  await until(() => Math.abs(sum() - 1.8) < 0.04, 'one turn is 1.8 seconds')
+  for (const { x, y } of round.slice(12, -1).toReversed()) {
+    await dj.move(x, y)
+    await drawn()
+  }
+  await until(() => Math.abs(sum() - 0.9) < 0.04, 'and half a turn back is half of it')
+  assert.deepEqual(await page.evaluate(() => /** @type {any} */ (window).ticks), [8], 'the finger feels once that it turned back')
+  const turned = await discNow(page)
+  assert.ok(turned.scratching && turned.yaw === before.yaw, JSON.stringify(turned))
+  assert.ok(Math.cos(turned.spin - before.spin) < -0.9 || Math.abs(turned.at - before.at) > 0.5, 'the picture does not follow')
+  // Another finger comes: nobody holds the disc any more, and the two bring it all closer.
+  const other = await page.touchscreen.touchStart(beside.x, beside.y)
+  await until(() => !phone.held, 'two fingers let the disc go')
+  const grabs = phone.heard.filter((o) => o === 'grab').length
+  for (let i = 1; i <= 8; i++) {
+    await other.move(beside.x, beside.y + (beside.y < round[12].y ? -6 : 6) * i)
+    await drawn()
+  }
+  await other.end()
+  await dj.end()
+  await until((s) => s.zoom !== 1, 'two fingers zoom over the disc')
+  assert.ok(phone.playing)
+  await pressBack()
+  await until((s) => s.zoom === 1 && s.opening, 'Back leaves the zoom')
+  await wait(900)
+  const rests = await discNow(page)
+  const aside2 = await page.touchscreen.touchStart(beside.x, beside.y)
+  for (let i = 1; i <= 8; i++) {
+    await aside2.move(beside.x + i * 8, beside.y)
+    await drawn()
+  }
+  assert.ok(Math.abs((await discNow(page)).yaw - rests.yaw) > 0.05, 'beside the disc the case does not turn')
+  await aside2.end()
+  assert.equal(phone.heard.filter((o) => o === 'grab').length, grabs, 'the case took the disc with it')
+  phone.move({ at: 0 })
+  await wait(900)
+  await shot('turned')
+  ok('a finger turns the disc that plays, 1.8 seconds each turn, and feels it turn back; beside it the case turns, and two fingers zoom')
+
   // The ring round the disc: found as a finger would, by trying.
   await page.touchscreen.tap(8, 700)
   const ring = await page.evaluate(() => {
@@ -183,8 +240,9 @@ try {
     let to
     for (let y = 60; y < innerHeight - 60; y += 4) for (let x = 4; x < innerWidth; x += 4) {
       const r = cds.stage.roundDisc(cds.placed()[0], x, y, 0)
-      if (r?.near && r.turn > 0.38 && r.turn < 0.42) from ??= { x, y }
-      if (r?.near && r.turn > 0.52 && r.turn < 0.56) to ??= { x, y }
+      if (!r?.near || r.radius < 1.01) continue // on the disc itself the finger turns it
+      if (r.turn > 0.38 && r.turn < 0.42) from ??= { x, y }
+      if (r.turn > 0.52 && r.turn < 0.56) to ??= { x, y }
     }
     return from && to ? { from, to } : null
   })

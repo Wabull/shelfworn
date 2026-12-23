@@ -77,7 +77,7 @@ Todo se puede hacer con el teclado, el mouse o un gamepad. La misma lista está 
 
 ### Mouse
 
-Hacé clic en una caja para sacarla, otra vez para abrirla, y en su tapa para cerrarla. Hacé clic en un tema, o en el disco, para reproducirlo. Arrastrá una caja para girarla; arrastrá el punto del anillo que rodea al disco para ir a otro momento. La rueda recorre el estante, gira una caja elegida y, con la tapa abierta, cambia el volumen. `Ctrl` y la rueda (o dos dedos en un touchpad) hacen zoom.
+Hacé clic en una caja para sacarla, otra vez para abrirla, y en su tapa para cerrarla. Hacé clic en un tema, o en el disco, para reproducirlo. Arrastrá una caja para girarla; arrastrá el punto del anillo que rodea al disco para ir a otro momento. Mantené apretado el disco que suena y giralo para hacer scratch como un DJ; al soltarlo, la música sigue desde ahí (con AIMP no). La rueda recorre el estante, gira una caja elegida y, con la tapa abierta, cambia el volumen. `Ctrl` y la rueda (o dos dedos en un touchpad) hacen zoom.
 
 ### Gamepad
 

@@ -1,6 +1,6 @@
 // Only claim a pointer that lands on the face of the sounding disc. The shelf's existing
 // handlers keep the ring, other discs, the case, modifier drags and two-finger gestures.
-import { createTurntable, HUB_RADIUS, NOMINAL_SPEED, secondsToRadians, TURN } from './dj-feel.js'
+import { createTurntable, HAPTIC_REVERSE_MS, HUB_RADIUS, NOMINAL_SPEED, secondsToRadians, TURN } from './dj-feel.js'
 
 /**
  * @param {HTMLCanvasElement} canvas
@@ -9,7 +9,7 @@ import { createTurntable, HUB_RADIUS, NOMINAL_SPEED, secondsToRadians, TURN } fr
  * @param {{
  *   open: () => (import('./stage.js').Placed & { album: string }) | null,
  *   project: Awaited<ReturnType<typeof import('./stage.js').createStage>>['roundDisc'],
- *   wake: () => void, stop: () => void,
+ *   wake: () => void, stop: () => void, restful: () => boolean,
  *   fingers: ReturnType<typeof import('./touch-gestures.js').createTouchGestures>
  * }} hooks
  */
@@ -21,6 +21,7 @@ export function bindScratch(canvas, player, now, hooks) {
   let start = 0
   let moved = false
   let previous = NaN
+  let reached = false
 
   function sounding() {
     const c = hooks.open()
@@ -76,7 +77,12 @@ export function bindScratch(canvas, player, now, hooks) {
       held = e
       canvas.style.cursor = ''
       const hit = point(e)
-      if (hit && table.move(hit).deltaSeconds) moved = true
+      if (hit) {
+        const { deltaSeconds, haptic } = table.move(hit)
+        if (deltaSeconds) moved = true
+        // A finger feels where it turned back, as a record catches under it.
+        if (haptic && e.pointerType === 'touch' && !hooks.restful()) navigator.vibrate?.(HAPTIC_REVERSE_MS)
+      }
       hooks.wake()
     }, true)
 
@@ -93,6 +99,10 @@ export function bindScratch(canvas, player, now, hooks) {
   }
 
   return {
+    /** Whether the disc that plays lies in an open case. What makes the sound may want the music around it at hand by then. @param {boolean} reach */
+    look(reach) {
+      if (reach !== reached) player.ready?.(reached = reach)
+    },
     // During contact and the glide, use the reel's travelled distance. A frame dropped
     // by the renderer cannot change the angle, nor can the hand push past a track edge.
     /** @param {{ spin: number, whirl: number }} disc @param {number} dt */

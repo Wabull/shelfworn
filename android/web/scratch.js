@@ -1,5 +1,5 @@
 // The disc under a hand: what src/players/direct.js gives the page on the PC, with the sound made by the app.
-// docs/scratch-contract.md says what each means to the page, and docs/android.md what the app does with it.
+// docs/scratch.md says what each means to the page, and docs/android.md what the app does with it.
 import { listen, tell } from './native.js'
 
 const FRESH = 100 // ms that what the app said of the disc is worth
