@@ -60,6 +60,8 @@ class Bench(val voice: Voice, val rate: Int = 48000, private val block: Int = 19
     val now get() = clock
     /** Until when the hand was already told of: what it does next goes on from there. */
     private var said = 0.0
+    /** Seconds of music it was turned by, in all. */
+    var turned = 0.0; private set
 
     /** Turns the disc at `speed`, as many times a second as a touch screen says so, for some seconds. */
     fun hand(seconds: Double, every: Double = 1000.0 / 120, jitter: Double = 0.0, speed: (Double) -> Double) {
@@ -70,7 +72,9 @@ class Bench(val voice: Voice, val rate: Int = 48000, private val block: Int = 19
         var odd = 1
         while (clock < end) {
             if (clock >= next + odd * jitter) {
-                voice.turn(speed((next - start) / 1000) * (next - said) / 1000, next)
+                val by = speed((next - start) / 1000) * (next - said) / 1000
+                voice.turn(by, next)
+                turned += by
                 said = next
                 next += every
                 odd = -odd

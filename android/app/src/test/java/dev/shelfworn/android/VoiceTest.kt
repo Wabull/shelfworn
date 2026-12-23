@@ -110,6 +110,22 @@ class VoiceTest {
         assertEquals(0.012, (it.voice.position - before) / 44100 - (it.frames() - from) / 48000.0, 0.0001)
         assertEquals(Tones.NOTE, Tones.pitch(it.side(0, from), 48000), 16.0)
     }
+    @Test fun givesWayAtAMomentOfTheMusicAndNotOfTheClock() {
+        val it = bench()
+        it.voice.release()
+        it.wait(1.0)
+        val moment = it.voice.position + 0.5 * 44100
+        it.voice.leave(moment, 0.04)
+        val from = it.frames()
+        val began = it.voice.position
+        it.wait(0.7)
+        val left = it.side(0, from)
+        val at = ((moment - began) / 44100 * 48000).toInt()
+        assertEquals("all of it until then", Tones.LOUD * 0.7071, Tones.loudness(left, at - 960, at), 0.002)
+        assertEquals("half of it half way", Tones.LOUD * 0.7071 / 2, Tones.loudness(left, at + 912, at + 1008), 0.005)
+        assertEquals("and then nothing", 0.0, Tones.loudness(left, at + 1930, left.size), 1e-6)
+        assertTrue(Tones.click(left) < 0.01)
+    }
     @Test fun oneThatIsThrownGoesOnByItselfForAWhile() {
         val it = bench()
         it.hand(0.3) { -2.5 }

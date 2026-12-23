@@ -225,10 +225,30 @@ try {
   assert.ok(Math.abs((await discNow(page)).yaw - rests.yaw) > 0.05, 'beside the disc the case does not turn')
   await aside2.end()
   assert.equal(phone.heard.filter((o) => o === 'grab').length, grabs, 'the case took the disc with it')
-  phone.move({ at: 0 })
+  // It is close to the start of the song, and is turned back over it: the one before, under the same finger.
+  await wait(900)
+  const place = await aroundDisc(page)
+  const song = phone.index
+  const over = await page.touchscreen.touchStart(place.round[12].x, place.round[12].y)
+  await until(() => phone.held, 'the finger holds it again')
+  phone.at = 0.3
+  const start = await discNow(page)
+  for (const { x, y } of place.round.slice(4, 12).toReversed()) {
+    await over.move(x, y)
+    await drawn()
+  }
+  await until(() => phone.index === song - 1, 'the song before')
+  await page.waitForFunction((id) => /** @type {any} */ (window).cds.now.trackId === id, {}, phone.songs[song - 1].id)
+  await wait(300)
+  const there = await discNow(page)
+  assert.ok(phone.held && there.scratching && Math.abs(there.at - phone.at) < 0.05, `the page has it at ${there.at}, and it is at ${phone.at}`)
+  assert.ok(Math.cos(there.spin - start.spin + (8 / 24) * 2 * Math.PI) > 0.98, `the picture jumped between songs, from ${start.spin} to ${there.spin}`)
+  await over.end()
+  await until(() => !phone.held, 'it is let go in the song before')
+  phone.move({ index: song, at: 0 })
   await wait(900)
   await shot('turned')
-  ok('a finger turns the disc that plays, 1.8 seconds each turn, and feels it turn back; beside it the case turns, and two fingers zoom')
+  ok('a finger turns the disc that plays, 1.8 seconds each turn, over to the song before it, and feels it turn back; beside it the case turns, and two fingers zoom')
 
   // The ring round the disc: found as a finger would, by trying.
   await page.touchscreen.tap(8, 700)

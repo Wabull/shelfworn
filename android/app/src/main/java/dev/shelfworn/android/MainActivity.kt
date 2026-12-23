@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
     private val volumeObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) { emit(JSONObject().put("event", "volume").put("level", volume())) }
     }
-    private val onDisc = { it: Deck.Report -> emit(JSONObject().put("event", "scratch").put("at", it.at).put("rate", it.rate).put("held", it.held).put("on", it.on)) }
+    private val onDisc = { it: Deck.Report -> emit(JSONObject().put("event", "scratch").put("trackId", it.song).put("at", it.at).put("tape", if (it.tape.isNaN()) JSONObject.NULL else it.tape).put("rate", it.rate).put("held", it.held).put("on", it.on)) }
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val pending = pickerReply
         pickerReply = null
@@ -222,11 +222,14 @@ class MainActivity : ComponentActivity() {
     private fun now(): JSONObject {
         val c = controller
         // Under a hand the disc is what sounds, and the player goes on in silence somewhere else.
-        val held = deck()?.at()
-        val extra = c?.currentMediaItem?.mediaMetadata?.extras
+        val held = deck()?.at()?.takeIf { c != null && it.index < c.mediaItemCount }
+        val song = if (held != null) c?.getMediaItemAt(held.index) else c?.currentMediaItem
+        val extra = song?.mediaMetadata?.extras
+        // The player may still be on its way to the song the disc is in: what the page said of it does meanwhile.
+        val of = c?.duration?.takeIf { it > 0 && song?.mediaId == c.currentMediaItem?.mediaId }?.let { it / 1000.0 } ?: extra?.getDouble("seconds") ?: 0.0
         return JSONObject().put("playing", held != null || c?.isPlaying ?: false).put("albumId", extra?.getString("albumId") ?: JSONObject.NULL)
-            .put("trackId", c?.currentMediaItem?.mediaId ?: JSONObject.NULL).put("at", held ?: ((c?.currentPosition ?: 0L) / 1000.0))
-            .put("of", (c?.duration?.takeIf { it > 0 } ?: 0L) / 1000.0)
+            .put("trackId", song?.mediaId ?: JSONObject.NULL).put("at", held?.seconds ?: ((c?.currentPosition ?: 0L) / 1000.0))
+            .put("of", of)
     }
     private fun onMessage(message: WebMessageCompat, proxy: JavaScriptReplyProxy) {
         var id = -1
@@ -301,7 +304,7 @@ class MainActivity : ComponentActivity() {
                 val items = (0 until tracks.length()).map { i ->
                     val t = tracks.getJSONObject(i)
                     val e = playbackFiles.resolve(t.getString("path")); require(!e.dir)
-                    val extras = Bundle().apply { putString("albumId", album.getString("id")); putString("path", t.getString("path")) }
+                    val extras = Bundle().apply { putString("albumId", album.getString("id")); putString("path", t.getString("path")); putDouble("seconds", t.optDouble("seconds", 0.0)) }
                     val metadata = MediaMetadata.Builder().setTitle(t.getString("title")).setAlbumTitle(album.getString("title"))
                         .setArtist(album.getString("artist")).setExtras(extras).build()
                     val clip = MediaItem.ClippingConfiguration.Builder().setStartPositionMs((t.optDouble("from", 0.0) * 1000).toLong())

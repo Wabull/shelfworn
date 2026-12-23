@@ -67,6 +67,6 @@ export type Told =
   | { event: 'trouble', what: 'format' | 'unreadable' | 'file_gone' | 'away' | 'empty_file' | 'failed', trackId: string }
   | { event: 'volume', level: number }
   /** The disc while a hand has it and until the music is as before: `at` seconds of the track, `rate` seconds of music per second, signed. `on: false` is the last, whoever ended it */
-  | { event: 'scratch', at: number, rate: number, held: boolean, on: boolean }
+  | { event: 'scratch', trackId: string, at: number, tape: number | null, rate: number, held: boolean, on: boolean }
   | ({ event: 'insets' } & Insets)
   | { event: 'back' }

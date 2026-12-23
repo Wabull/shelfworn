@@ -13,7 +13,7 @@ import kotlin.math.sqrt
 /**
  * Decoded music around where the disc is: one stretch with no holes, of 16-bit stereo. One thread writes it and another
  * reads it, with no lock: what is dropped is always the end that is farthest from the reader.
- * A frame is one sample of both sides; its number is its place in the file.
+ * A frame is one sample of both sides. Their numbers only say which comes after which, and may be less than 0.
  */
 class PcmWindow(val rate: Int, power: Int = 20) {
     val size = 1 shl power
@@ -93,6 +93,7 @@ class Voice(private val outRate: Int) {
     private object Release : Order
     private class Nudge(val by: Double) : Order
     private class Fade(val to: Float, val seconds: Double) : Order
+    private class Leave(val at: Double, val seconds: Double) : Order
 
     private val orders = ConcurrentLinkedQueue<Order>()
     /** At this frame, with the hand on the disc: still, and so in silence. */
@@ -104,6 +105,8 @@ class Voice(private val outRate: Int) {
     /** Moves by these seconds without anybody noticing: a little faster or slower for a while. */
     fun nudge(by: Double) { orders.add(Nudge(by)) }
     fun fade(to: Float, seconds: Double) { orders.add(Fade(to, seconds)) }
+    /** Goes silent when it comes to this frame, and not before. */
+    fun leave(frame: Double, seconds: Double) { orders.add(Leave(frame, seconds)) }
 
     /** The frame of the window under the needle. */
     @Volatile var position = 0.0; private set
@@ -129,6 +132,7 @@ class Voice(private val outRate: Int) {
     private var level = 0f
     private var levelTo = 0f
     private var levelStep = 0f
+    private var leaving = Double.POSITIVE_INFINITY
     private var owed = 0.0
     private val follow = 1 - exp(-1 / (0.003 * outRate))
     private val shutting = 1 / (0.003 * outRate)
@@ -145,6 +149,7 @@ class Voice(private val outRate: Int) {
                     place = order.at
                     speed = 0.0; open = 0.0
                     level = 1f; levelTo = 1f
+                    leaving = Double.POSITIVE_INFINITY
                     takeHold()
                 }
                 Grab -> if (!held) takeHold()
@@ -163,7 +168,8 @@ class Voice(private val outRate: Int) {
                     tail = if (cursor == target) 0 else (0.024 * outRate).toInt()
                 }
                 is Nudge -> owed = order.by * outRate * step
-                is Fade -> { levelTo = order.to; levelStep = (1 / (order.seconds * outRate)).toFloat() }
+                is Fade -> { levelTo = order.to; levelStep = (1 / (order.seconds * outRate)).toFloat(); leaving = Double.POSITIVE_INFINITY }
+                is Leave -> { leaving = order.at; levelStep = (1 / (order.seconds * outRate)).toFloat() }
             }
         }
     }
@@ -211,6 +217,7 @@ class Voice(private val outRate: Int) {
             val stopping = abs(speed) < 0.02 || (speed > 0 && high - place <= speed * step / shutting)
             open = (open + if (stopping) -shutting else shutting).coerceIn(0.0, 1.0)
             place = (place + speed * step + extra).coerceIn(low, high)
+            if (place >= leaving) { levelTo = 0f; leaving = Double.POSITIVE_INFINITY }
             if (level != levelTo) level = if (level < levelTo) min(levelTo, level + levelStep) else max(levelTo, level - levelStep)
         }
         position = place
@@ -236,11 +243,6 @@ class Voice(private val outRate: Int) {
         out[o] = (left / weights * gain).toFloat()
         out[o + 1] = (right / weights * gain).toFloat()
     }
-    private fun sinc(x: Double): Double {
-        val at = abs(x) * FINE
-        val i = at.toInt()
-        return SINC[i] + (SINC[i + 1] - SINC[i]) * (at - i)
-    }
 
     companion object {
         // Those of src/dj-feel.js: a disc that was thrown slides over the platter first, and then is caught by it.
@@ -251,9 +253,15 @@ class Voice(private val outRate: Int) {
         private const val CAUGHT_BACK = -0.25
         private const val CAUGHT_ON = 1.6
         private const val NUDGE = 0.015
-        private const val RADIUS = 12
+        const val RADIUS = 12
         private const val FINE = 512
         const val EDGE = 1024L
         private val SINC = DoubleArray(RADIUS * FINE + 2) { i -> val x = PI * i / FINE; if (i == 0) 1.0 else sin(x) / x }
+        /** Up to RADIUS each way, from a table. */
+        fun sinc(x: Double): Double {
+            val at = abs(x) * FINE
+            val i = at.toInt()
+            return SINC[i] + (SINC[i + 1] - SINC[i]) * (at - i)
+        }
     }
 }

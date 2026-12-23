@@ -7,7 +7,7 @@ const FRESH = 100 // ms that what the app said of the disc is worth
 /** @param {() => boolean} playing @param {() => number} at where the music is, in seconds of the track */
 export function createScratch(playing, at) {
   let held = false
-  /** What the app said last of the disc, from the grab until the music is as before. @type {{ at: number, rate: number, since: number } | null} */
+  /** What the app said last of the disc, from the grab until the music is as before. @type {{ at: number, rate: number, since: number, tape: number } | null} */
   let disc = null
   const over = () => {
     held = false
@@ -15,7 +15,7 @@ export function createScratch(playing, at) {
   }
   listen((told) => {
     if (told.event !== 'scratch' || !disc) return
-    if (told.on) disc = { at: told.at, rate: told.rate, since: performance.now() }
+    if (told.on) disc = { at: told.at, rate: told.rate, since: performance.now(), tape: told.tape ?? NaN }
     else over()
   })
   return {
@@ -24,7 +24,7 @@ export function createScratch(playing, at) {
     grab() {
       if (held || !playing()) return false
       held = true
-      disc ??= { at: at(), rate: 0, since: performance.now() }
+      disc ??= { at: at(), rate: 0, since: performance.now(), tape: NaN }
       tell('grab').catch(over)
       return true
     },
@@ -37,6 +37,10 @@ export function createScratch(playing, at) {
       held = false
     },
     /** Where the disc is while it is not simply playing, as it is heard. */
-    place: () => disc && { at: Math.max(0, disc.at + (disc.rate * Math.min(FRESH, performance.now() - disc.since)) / 1000), rate: disc.rate, scratching: true }
+    place() {
+      if (!disc) return null
+      const since = (disc.rate * Math.min(FRESH, performance.now() - disc.since)) / 1000
+      return { at: Math.max(0, disc.at + since), travel: disc.tape + since, rate: disc.rate, scratching: true }
+    }
   }
 }

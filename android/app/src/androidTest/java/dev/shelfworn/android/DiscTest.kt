@@ -52,9 +52,9 @@ class DiscTest {
         while (SystemClock.elapsedRealtime() < deadline) { if (condition()) return; Thread.sleep(10) }
         fail("Timed out: $what")
     }
-    private fun song(format: String): Uri {
-        val file = File(context.cacheDir, "tones.$format")
-        if (!file.exists()) instrumentation.context.assets.open("tones.$format").use { from -> file.outputStream().use { from.copyTo(it) } }
+    private fun song(format: String, name: String = "tones"): Uri {
+        val file = File(context.cacheDir, "$name.$format")
+        if (!file.exists()) instrumentation.context.assets.open("$name.$format").use { from -> file.outputStream().use { from.copyTo(it) } }
         return Uri.fromFile(file)
     }
     /** For a person to read afterwards, and to listen to. */
@@ -72,22 +72,24 @@ class DiscTest {
         main { deck.ready(false); controller.stop(); controller.clearMediaItems(); controller.release() }
         UiDevice.getInstance(instrumentation).wakeUp()
     }
-    private fun play(uri: Uri, at: Long = 0) {
-        main { controller.setMediaItem(MediaItem.fromUri(uri), at); controller.prepare(); controller.play() }
+    private fun play(uri: Uri, at: Long = 0) = play(listOf(uri), 0, at)
+    private fun play(songs: List<Uri>, index: Int, at: Long) {
+        main { controller.setMediaItems(songs.mapIndexed { i, uri -> MediaItem.Builder().setUri(uri).setMediaId("song $i").build() }, index, at); controller.prepare(); controller.play() }
         waitUntil("it plays") { main { controller.isPlaying && controller.currentPosition > at + 300 } }
     }
-    private fun place() = main { deck.at() ?: (controller.currentPosition / 1000.0) }
+    private fun place() = main { deck.at()?.seconds ?: (controller.currentPosition / 1000.0) }
+    private fun reader(songs: List<Uri>, index: Int, seconds: Double) = AlbumReader(songs.map { Song(it.toString()) }, index, seconds) { song, rate -> Decoder(context, Uri.parse(song.uri), rate) }.apply { start() }
 
     @Test fun everyFormatSoundsAsTheHandTurnsIt() {
         for (format in formats) {
             // From the middle, and back over what is read in pieces: the joins must not be heard.
-            val reader = SongReader(context, song(format), 0.0, null, 15.0).apply { start() }
+            val reader = reader(listOf(song(format)), 0, 15.0)
             try {
                 waitUntil("$format is read") { reader.failed || reader.window?.let { reader.ready(15L * it.rate) } == true }
                 assertFalse("$format could not be read", reader.failed)
                 val music = reader.window!!
                 val bench = Bench(Voice(48000))
-                fun keepUp() { reader.follow(bench.voice.position / music.rate); waitUntil("$format is at hand") { reader.failed || bench.voice.position.toLong().let { p -> p - music.from > music.rate || music.from == 0L } && bench.voice.position.toLong().let { p -> music.to - p > music.rate || reader.left(p) < 2 * music.rate } } }
+                fun keepUp() { reader.follow(bench.voice.position.toLong()); waitUntil("$format is at hand") { reader.failed || bench.voice.position.toLong().let { p -> p - music.from > music.rate || reader.ready(p) } && bench.voice.position.toLong().let { p -> music.to - p > music.rate || reader.left(p) < 2 * music.rate } } }
                 bench.voice.start(music, 15.0 * music.rate)
                 bench.wait(0.0)
                 for (speed in listOf(1.0, 2.0, 0.5, 0.0, -1.0, -4.0)) {
@@ -111,6 +113,82 @@ class DiscTest {
                 }
             } finally { reader.close() }
         }
+    }
+
+    @Test fun theSongsOfADiscFollowOneAnotherBothWays() {
+        val wrong = ArrayList<String>()
+        for (format in formats) {
+            val reader = reader((0..2).map { song(format, "part$it") }, 1, 4.0)
+            try {
+                waitUntil("$format is read") { reader.failed || reader.frame(1, 4.0)?.let { reader.ready(it.toLong()) } == true }
+                assertFalse("$format could not be read", reader.failed)
+                val bench = Bench(Voice(48000))
+                bench.voice.start(reader.window!!, reader.frame(1, 4.0)!!)
+                bench.wait(0.0)
+                // From the middle one into the first, and from there into the last: each border is heard at normal speed.
+                for (speed in listOf(-2.0, -1.0, 4.0, 1.0)) {
+                    val from = bench.frames()
+                    repeat(if (speed == 1.0) 30 else if (speed == 4.0) 7 else 10) {
+                        val at = bench.voice.position.toLong()
+                        reader.follow(at)
+                        waitUntil("$format is at hand") { reader.failed || reader.ready(at) && reader.window!!.let { w -> at - w.from > w.rate * 1.2 && w.to - at > w.rate * 1.2 } }
+                        bench.hand(0.25) { speed }
+                    }
+                    val left = bench.side(0, from + 2400)
+                    val right = bench.side(1, from + 2400)
+                    val click = maxOf(Tones.click(left), Tones.click(right)) / maxOf(1.0, abs(speed))
+                    var least = 1.0
+                    for (at in 0 until left.size - 240 step 120) least = minOf(least, Tones.loudness(left, at, at + 240) / (Tones.LOUD * 0.7071))
+                    val end = left.size - 1440
+                    val heard = Tones.place(left.copyOfRange(end - 9600, end), right.copyOfRange(end - 9600, end), 48000)
+                    val now = reader.place(bench.voice.position)!!
+                    val lost = heard - (13 + bench.turned - speed * 6240 / 48000)
+                    say("$format, three songs at $speed: in song ${now.index + 1} at ${"%.2f".format(now.seconds)} s, heard at ${"%.3f".format(heard)}, ${"%.1f".format(lost * 1000)} ms from where it should; worst click ${"%.4f".format(click)}, least loud ${"%.2f".format(least)}")
+                    if (click > 0.1) wrong.add("$format clicks at $speed: $click")
+                    if (least < 0.5) wrong.add("$format has a hole at $speed: $least")
+                    if (abs(lost) > 0.05 + 0.02 * abs(speed)) wrong.add("$format is $lost s off at $speed")
+                }
+            } finally { reader.close() }
+        }
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+    }
+
+    @Test fun aHandGoesFromSongToSongAndAndroidSaysWhichOne() {
+        val songs = (0..2).map { song("flac", "part$it") }
+        play(songs, 1, 1500)
+        warm()
+        var said = ""
+        main { deck.listener = { said = it.song } }
+        assertTrue(main { deck.grab() })
+        waitUntil("the disc is held") { deck.state == Deck.State.HELD }
+        val before = place()
+        val back = hand(1.5) { -3.0 }
+        waitUntil("the player is in the song the hand went back to") { main { controller.currentMediaItem?.mediaId } == "song 0" }
+        assertEquals("song 0", said)
+        assertEquals("where the hand left it", 9 + before + back, place(), 0.05)
+        assertEquals("still under the hand", Deck.State.HELD, deck.state)
+        val on = hand(1.5) { 4.0 }
+        waitUntil("and on again") { main { controller.currentMediaItem?.mediaId } == "song 1" }
+        assertEquals(before + back + on, place(), 0.08)
+        // Let go right before the end of the song: the disc takes it over the border, and the player after it.
+        hand(((9 - place() - 0.8) / 2).coerceAtLeast(0.1)) { 2.0 }
+        main { deck.release() }
+        waitUntil("the player has it back") { deck.state == Deck.State.WARM }
+        waitUntil("in the next song") { main { controller.currentMediaItem?.mediaId } == "song 2" }
+        assertTrue(main { controller.isPlaying })
+        assertTrue("from its start", place() < 6)
+        // A pause keeps what was read, and only lets go of the way out.
+        main { controller.pause() }
+        waitUntil("the way out is shut") { deck.output == null }
+        main { controller.play() }
+        warm()
+        assertTrue(main { deck.grab() })
+        waitUntil("the disc is held") { deck.state == Deck.State.HELD }
+        val here = place()
+        val far = hand(1.0) { -(here + 2) }
+        waitUntil("back before the pause, and before the song") { main { controller.currentMediaItem?.mediaId } == "song 1" }
+        assertEquals(9 + here + far, place(), 0.1)
+        main { deck.listener = null; deck.release() }
     }
 
     /** What the whole phone sounds like, with the player and the disc in it: only the shell may listen to that. */
@@ -181,6 +259,9 @@ class DiscTest {
         val dropped: Int
         val back: Int
         try {
+            // What is recorded is as loud as the phone is set to, which is a setting of its own while it is recorded.
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            main { audio.setStreamVolume(AudioManager.STREAM_MUSIC, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0) }
             play(song(format), 5000)
             warm()
             Thread.sleep(700)
@@ -197,6 +278,10 @@ class DiscTest {
             Thread.sleep(900)
         } finally { sound = ear.end(); main { controller.pause(); deck.ready(false) } }
         keep("disc-$format-$n.wav", wav(sound))
+        // Whatever that was, the player before the hand is what all of it is compared with.
+        val loud = Tones.loudness(Tones.side(sound, 0), grabbed - 24000, grabbed - 9600) / (Tones.LOUD * 0.7071)
+        assertTrue("nothing was recorded", loud > 0.1)
+        for (i in sound.indices) sound[i] = (sound[i] / loud).toFloat()
         val left = Tones.side(sound, 0)
         val right = Tones.side(sound, 1)
         // What is recorded comes a little after it is asked for: from well before the grab to well after the end.
@@ -344,7 +429,7 @@ class DiscTest {
             // The first block that is worked out from here on has it.
             val from = out.frames()
             waitUntil("it is written") { out.frames() > from }
-            waits.add((out.heardAt(from + out.burst)!! - asked) / 1e6)
+            waits.add((out.heardAt(from)!! - asked) / 1e6)
             Thread.sleep(60)
         }
         waits.sort()
@@ -369,7 +454,7 @@ class DiscTest {
             waitUntil("the page takes it") { js("!!window.__took && 'ok' in __took") == "true" }
             assertEquals("\"bad\"", js("__bad.error"))
             waitUntil("the disc is held") { deck.state == Deck.State.HELD }
-            js("""(async () => { const times = []; for (let i = 0; i < 100; i++) { const t = performance.now(); await __ask({ do: 'turn', by: -0.01, at: t }); times.push(performance.now() - t); await new Promise((ok) => setTimeout(ok, 8)) }
+            js("""(async () => { const times = []; let was = performance.now(); for (let i = 0; i < 100; i++) { const t = performance.now(); await __ask({ do: 'turn', by: (was - t) / 1000, at: t }); was = t; times.push(performance.now() - t); await new Promise((ok) => setTimeout(ok, 8)) }
                 times.sort((a, b) => a - b); window.__times = [times[50], times[90]]; await __ask({ do: 'release' }) })(); true""")
             waitUntil("the page hears that it is over", 30) { js("window.__times && __s.length > 0 && !__s.at(-1).on") == "true" }
             assertEquals("true", js("__s.some((s) => s.held && s.rate < -0.2) && __s.some((s) => !s.held && s.on && s.rate > 0.9)"))

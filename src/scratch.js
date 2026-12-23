@@ -107,16 +107,19 @@ export function bindScratch(canvas, player, now, hooks) {
     // by the renderer cannot change the angle, nor can the hand push past a track edge.
     /** @param {{ spin: number, whirl: number }} disc @param {number} dt */
     follow(disc, dt) {
-      if (!sounding() || (held && track !== now.trackId)) {
+      const place = player.position()
+      // Where the disc goes from song to song, it is only taken from the hand by what makes the sound.
+      const through = place?.travel !== undefined
+      if (!sounding() || (held && (through ? !place?.scratching : track !== now.trackId))) {
         drop()
         previous = NaN
         return false
       }
-      const place = player.position()
       if (!place) return false
-      const live = place.scratching && track === now.trackId
-      const distance = live ? (Number.isNaN(previous) ? 0 : place.at - previous) : held ? 0 : dt
-      previous = live ? place.at : NaN
+      const live = place.scratching && (through || track === now.trackId)
+      const where = place.travel ?? place.at
+      const distance = live ? where - previous || 0 : held ? 0 : dt // nothing yet the first time
+      previous = live ? where : NaN
       disc.spin = (disc.spin + secondsToRadians(distance) % TURN + TURN) % TURN
       disc.whirl = NOMINAL_SPEED * (live ? place.rate ?? 1 : held ? 0 : 1)
       return true

@@ -41,9 +41,14 @@ export function createPlayer(_kind, { changed, heard, trouble }) {
       now = told
       since = performance.now()
       changed({ playing: now.playing, albumId: now.albumId, trackId: now.trackId })
-    } else if (told.event === 'scratch' && !told.on) {
-      now = { ...now, at: told.at }
-      since = performance.now()
+    } else if (told.event === 'scratch') {
+      if (!told.on || told.trackId !== now.trackId) {
+        // The hand goes from song to song, and Android may say so a little later.
+        const other = told.trackId !== now.trackId
+        now = { ...now, at: told.at, trackId: told.trackId, of: other ? songs.get(told.trackId)?.seconds ?? now.of : now.of }
+        since = performance.now()
+        if (other) changed({ playing: now.playing, albumId: now.albumId, trackId: now.trackId })
+      }
     } else if (told.event === 'volume') heard?.(told.level)
     else if (told.event === 'trouble') {
       const song = songs.get(told.trackId)
@@ -89,6 +94,6 @@ export function createPlayer(_kind, { changed, heard, trouble }) {
     skip: (by) => tell('skip', { by }).then(() => {}, fails),
     volume: (level) => void tell('volume', { level }).catch(() => {}),
     seek: (at) => tell('seek', { at }).then(() => {}, fails),
-    position: () => (now.trackId ? { at: at(), rate: now.playing ? 1 : 0, scratching: false, ...place(), of: now.of } : null)
+    position: () => (now.trackId ? { at: at(), rate: now.playing ? 1 : 0, scratching: false, travel: NaN, ...place(), of: now.of } : null)
   }
 }
