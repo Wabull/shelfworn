@@ -1,0 +1,253 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createTouchGestures, pullScale } from '../src/touch-gestures.js'
+
+/** Builds a test harness around createTouchGestures with controllable state & recorded calls. */
+function harness(initial = {}) {
+  const state = {
+    chosen: false,
+    opening: false,
+    open: 0,
+    zoom: 1,
+    busy: false,
+    width: 360,
+    height: 800,
+    pull: /** @type {[number, number]} */ ([-0.0048, 0]),
+    rows: 0,
+    goal: 0,
+    side: 0,
+    yaw: 0,
+    pitch: 0,
+    zoomX: 0,
+    zoomY: 0,
+    picked: -1,
+    inList: false,
+    track: -1,
+    disc: -1,
+    inRing: false,
+    ...initial
+  }
+  /** @type {string[]} */
+  const log = []
+  const gestures = createTouchGestures({
+    view: () => ({
+      chosen: state.chosen,
+      opening: state.opening,
+      open: state.open,
+      zoom: state.zoom,
+      busy: state.busy,
+      width: state.width,
+      height: state.height,
+      pull: state.pull,
+      rows: state.rows
+    }),
+    pick: () => state.picked,
+    onList: () => state.inList,
+    trackAt: () => state.track,
+    onDisc: () => state.disc,
+    onRing: () => state.inRing,
+    snapshot: () => ({ goal: state.goal, side: state.side, yaw: state.yaw, pitch: state.pitch }),
+    restore: (s) => {
+      const snap = /** @type {{ goal: number, side: number, yaw: number, pitch: number }} */ (s)
+      Object.assign(state, snap)
+      log.push('restore')
+    },
+    choose: (i) => void log.push(`choose:${i}`),
+    playTrack: (row) => void log.push(`playTrack:${row}`),
+    playDisc: (disc) => void log.push(`playDisc:${disc}`),
+    toggleLid: () => void log.push('toggleLid'),
+    hudTap: () => void log.push('hudTap'),
+    goToSounding: () => void log.push('goToSounding'),
+    zoomBy: (times) => {
+      state.zoom = Math.max(1, Math.min(4.5, state.zoom * times))
+      log.push(`zoomBy:${times.toFixed(2)}`)
+    },
+    zoomOut: () => {
+      state.zoom = 1
+      log.push('zoomOut')
+    },
+    moveZoom: (dx, dy) => {
+      state.zoomX += dx
+      state.zoomY += dy
+      log.push('moveZoom')
+    },
+    orbit: (dx, dy) => {
+      state.yaw += dx * 0.01
+      state.pitch += dy * 0.01
+      log.push('orbit')
+    },
+    stopInertia: () => void log.push('stopInertia'),
+    scroll: (amount, sideDelta, settle) => {
+      state.goal += amount
+      state.side += sideDelta
+      log.push(`scroll:${settle ? 'settle' : 'move'}`)
+    },
+    ringStart: () => void log.push('ringStart'),
+    ringMove: () => void log.push('ringMove'),
+    ringEnd: (commit) => void log.push(`ringEnd:${commit}`),
+    dragging: (on) => void log.push(`dragging:${on}`),
+    wake: () => {}
+  })
+  return { state, log, gestures }
+}
+
+test('tap on shelf case chooses it; tap on empty toggles HUD; double-tap jumps to sounding or resets zoom', () => {
+  const { state, log, gestures } = harness({ picked: 3 })
+  gestures.down({ id: 1, x: 180, y: 400, time: 0 })
+  gestures.move({ id: 1, x: 184, y: 403, time: 20 }) // within 12dp tap slop
+  gestures.up({ id: 1, x: 184, y: 403, time: 40 })
+  assert.ok(log.includes('choose:3'))
+  assert.equal(gestures.active(), false)
+
+  // Empty space single tap -> hudTap; quick second tap nearby -> goToSounding
+  state.picked = -1
+  log.length = 0
+  gestures.down({ id: 2, x: 180, y: 100, time: 100 })
+  gestures.up({ id: 2, x: 180, y: 100, time: 120 })
+  assert.deepEqual(log.filter((e) => e === 'hudTap' || e === 'goToSounding'), ['hudTap'])
+  gestures.down({ id: 3, x: 185, y: 105, time: 250 })
+  gestures.up({ id: 3, x: 185, y: 105, time: 270 })
+  assert.ok(log.includes('goToSounding'))
+
+  // Double-tap empty space while zoomed -> zoomOut
+  state.zoom = 2.2
+  log.length = 0
+  gestures.down({ id: 4, x: 180, y: 100, time: 1000 })
+  gestures.up({ id: 4, x: 180, y: 100, time: 1020 })
+  gestures.down({ id: 5, x: 182, y: 102, time: 1120 })
+  gestures.up({ id: 5, x: 182, y: 102, time: 1140 })
+  assert.ok(log.includes('zoomOut'))
+  assert.equal(state.zoom, 1)
+})
+
+test('shelf swipe scales for 360dp width, flings even on slow phones, and does not fling when finger rests', () => {
+  assert.equal(pullScale(360), 2)
+  assert.equal(pullScale(1280), 1)
+
+  // Slow phone: only two move samples 100 ms apart (> 80 ms window) still flings cleanly.
+  const { state, log, gestures } = harness({ width: 360, pull: [-0.0048, 0] })
+  gestures.down({ id: 1, x: 280, y: 400, time: 0 })
+  gestures.move({ id: 1, x: 200, y: 400, time: 100 })
+  gestures.move({ id: 1, x: 120, y: 400, time: 200 })
+  const beforeLift = state.goal
+  gestures.up({ id: 1, x: 120, y: 400, time: 220 })
+  assert.ok(beforeLift > 1.4, `dragged goal ${beforeLift}`)
+  assert.ok(state.goal > beforeLift + 0.5, `fling added momentum: ${beforeLift} -> ${state.goal}`)
+  assert.equal(log.at(-1), 'scroll:settle')
+
+  // Finger that rests > 90 ms before lifting settles without extra fling.
+  const rest = harness({ width: 360, pull: [-0.0048, 0] })
+  rest.gestures.down({ id: 1, x: 280, y: 400, time: 0 })
+  rest.gestures.move({ id: 1, x: 180, y: 400, time: 50 })
+  const stopped = rest.state.goal
+  rest.gestures.up({ id: 1, x: 180, y: 400, time: 250 })
+  assert.equal(rest.state.goal, stopped)
+})
+
+test('pinch-to-zoom rolls back brief 1-finger move, pans zoomed case with 2 fingers, and ignores remaining finger on lift', () => {
+  const { state, log, gestures } = harness({ chosen: true, opening: true, open: 1 })
+  // Finger 1 moves slightly, then finger 2 lands within 120 ms -> rolls back tentative orbit.
+  gestures.down({ id: 1, x: 140, y: 400, time: 0 })
+  gestures.move({ id: 1, x: 155, y: 400, time: 30 })
+  assert.ok(state.yaw !== 0)
+  gestures.down({ id: 2, x: 220, y: 400, time: 50 })
+  assert.equal(state.yaw, 0, 'tentative single-finger orbit rolled back')
+  assert.equal(gestures.pinching(), true)
+
+  // Spread fingers apart -> zooms in and pans midpoint simultaneously.
+  gestures.move({ id: 1, x: 100, y: 380, time: 70 })
+  gestures.move({ id: 2, x: 260, y: 380, time: 72 })
+  assert.ok(state.zoom > 1.5, `zoomed to ${state.zoom}`)
+  assert.ok(state.zoomY !== 0, 'midpoint drag panned zoomed case')
+
+  // Lift finger 2, move finger 1 -> must NOT spin the case until all fingers lift.
+  const yawAfterPinch = state.yaw
+  gestures.up({ id: 2, x: 260, y: 380, time: 100 })
+  gestures.move({ id: 1, x: 160, y: 380, time: 120 })
+  assert.equal(state.yaw, yawAfterPinch, 'no accidental spin after lifting one pinch finger')
+  gestures.up({ id: 1, x: 160, y: 380, time: 140 })
+  assert.equal(gestures.active(), false)
+  assert.ok(!log.includes('toggleLid'))
+})
+
+test('1-finger drag pans when zoomed on shelf, orbits when zoomed on a chosen case', () => {
+  const shelf = harness({ chosen: false, zoom: 2 })
+  shelf.gestures.down({ id: 1, x: 180, y: 400, time: 0 })
+  shelf.gestures.move({ id: 1, x: 220, y: 420, time: 20 })
+  assert.ok(shelf.state.zoomX > 0)
+  assert.equal(shelf.state.goal, 0)
+
+  const disc = harness({ chosen: true, zoom: 2 })
+  disc.gestures.down({ id: 1, x: 180, y: 400, time: 0 })
+  disc.gestures.move({ id: 1, x: 220, y: 400, time: 20 })
+  assert.ok(disc.state.yaw > 0)
+  assert.equal(disc.state.zoomX, 0)
+})
+
+test('near-miss on the open tracklist plays a hit row and NEVER closes the lid on empty lid margin', () => {
+  // Miss inside lid (inList: true, track: -1, picked: 0) must NOT call toggleLid.
+  const miss = harness({ chosen: true, opening: true, open: 1, picked: 0, inList: true, track: -1 })
+  miss.gestures.down({ id: 1, x: 260, y: 600, time: 0 })
+  miss.gestures.up({ id: 1, x: 260, y: 600, time: 40 })
+  assert.ok(!miss.log.includes('toggleLid'), 'near-miss inside open lid must not close lid')
+  assert.ok(!miss.log.some((e) => e.startsWith('playTrack')))
+
+  // Hit inside lid plays track and never toggles lid.
+  const hit = harness({ chosen: true, opening: true, open: 1, picked: 0, inList: true, track: 13 })
+  hit.gestures.down({ id: 1, x: 260, y: 660, time: 0 })
+  hit.gestures.up({ id: 1, x: 260, y: 660, time: 40 })
+  assert.ok(hit.log.includes('playTrack:13'))
+  assert.ok(!hit.log.includes('toggleLid'))
+
+  // Tap on open disc plays disc; tap on spine/bezel outside list & disc closes lid.
+  const bezel = harness({ chosen: true, opening: true, open: 1, picked: 0, inList: false, disc: -1 })
+  bezel.gestures.down({ id: 1, x: 180, y: 380, time: 0 })
+  bezel.gestures.up({ id: 1, x: 180, y: 380, time: 40 })
+  assert.ok(bezel.log.includes('toggleLid'))
+})
+
+test('first-touch drag on disc ring scrubs immediately; tap on ring still plays disc', () => {
+  const scrub = harness({ chosen: true, opening: true, open: 1, picked: 0, inRing: true, disc: 0 })
+  scrub.gestures.down({ id: 1, x: 250, y: 200, time: 0 })
+  scrub.gestures.move({ id: 1, x: 270, y: 220, time: 25 })
+  assert.equal(scrub.gestures.ringing(), true)
+  assert.ok(scrub.log.includes('ringStart'))
+  scrub.gestures.up({ id: 1, x: 270, y: 220, time: 50 })
+  assert.ok(scrub.log.includes('ringEnd:true'))
+  assert.ok(!scrub.log.includes('orbit'))
+
+  // Tap without dragging falls through to playDisc.
+  const tap = harness({ chosen: true, opening: true, open: 1, picked: 0, inRing: true, disc: 0 })
+  tap.gestures.down({ id: 1, x: 250, y: 200, time: 0 })
+  tap.gestures.up({ id: 1, x: 252, y: 201, time: 30 })
+  assert.ok(tap.log.includes('playDisc:0'))
+  assert.ok(!tap.log.includes('ringStart'))
+})
+
+test('cancelled touches and Android edge-back swipes revert cleanly with zero inertia or slot jump', () => {
+  // Start inside left 24dp edge gutter -> deferred -> OS cancels pointer.
+  const edge = harness({ width: 360, pull: [-0.0048, 0] })
+  edge.gestures.down({ id: 1, x: 8, y: 400, time: 0 })
+  edge.gestures.move({ id: 1, x: 28, y: 400, time: 20 }) // 20dp < 28dp commit threshold
+  assert.equal(edge.state.goal, 0, 'edge drag stays deferred while OS may claim Back')
+  edge.gestures.cancel({ id: 1 })
+  assert.equal(edge.state.goal, 0)
+  assert.equal(edge.gestures.active(), false)
+  assert.ok(edge.log.includes('stopInertia'))
+
+  // Edge drag that already moved past threshold and then gets cancelled still restores snapshot.
+  const edgeLate = harness({ width: 360, pull: [-0.0048, 0] })
+  edgeLate.gestures.down({ id: 1, x: 6, y: 400, time: 0 })
+  edgeLate.gestures.move({ id: 1, x: 46, y: 400, time: 30 })
+  assert.ok(edgeLate.state.goal !== 0)
+  edgeLate.gestures.cancel({ id: 1 })
+  assert.equal(edgeLate.state.goal, 0, 'cancelled edge swipe reverts shelf')
+
+  // Cancelled ring seek does not commit seek.
+  const ringCancel = harness({ chosen: true, opening: true, open: 1, inRing: true })
+  ringCancel.gestures.down({ id: 1, x: 250, y: 200, time: 0 })
+  ringCancel.gestures.move({ id: 1, x: 280, y: 230, time: 25 })
+  ringCancel.gestures.cancel({ id: 1 })
+  assert.ok(ringCancel.log.includes('ringEnd:false'))
+  assert.equal(ringCancel.gestures.active(), false)
+})

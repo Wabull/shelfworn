@@ -107,11 +107,20 @@ export const REST = { shut: { x: 0.1, z: -33.4 }, open: { x: 6.6, z: -38.2 }, ya
 
 /** Where it goes with the words of its song at its left, in its own plane: the middle of both, and how far from there the case is. */
 export const READ = { x: 0.6, z: -30.4, pivot: 10.25, yaw: 17 * DEG, wide: 1.72 }
+/** In a tall portrait window, the case sits in the upper part while the lyrics roll below it. */
+export const READ_PORTRAIT = { x: 0, y: 7, z: -36.5, pivot: 0, yaw: 6.2 * DEG, wide: 0.62 }
 
 /** In a window this much narrower than tall, the opened pair lies on its side: each half has the whole width. */
 const TALL = 0.8
-/** How an open case is shown in a window of some width over height. @param {number} aspect */
-export const restIn = (aspect) => (aspect < TALL ? { tall: true, roll: 90 * DEG, y: 0.8, wide: 0.5 } : { tall: false, roll: 0, y: 0, wide: 0.97 })
+/**
+ * How an open case is shown in a window of some width over height.
+ * @param {number} aspect @param {boolean} [phone] held in the hand: clear of the menu's button when it is upright, and with a lens that fills its little height on its side
+ */
+export const restIn = (aspect, phone = false) =>
+  aspect < TALL ? { tall: true, roll: 90 * DEG, lens: CLOSE_UP, ...(phone ? { y: 0.05, wide: 0.53 } : { y: 0.8, wide: 0.5 }) }
+    : { tall: false, roll: 0, ...(phone ? { y: 0.1, wide: 2, lens: 25 } : { y: 0, wide: 0.97, lens: CLOSE_UP }) }
+/** How the case is framed while lyrics are shown: stacked vertically on portrait phones, side-by-side on wide windows. @param {number} aspect */
+export const readIn = (aspect) => (aspect < TALL ? { stacked: true, ...READ_PORTRAIT, wide: Math.max(READ_PORTRAIT.wide, 1.14 * aspect) } : { stacked: false, y: 0, ...READ })
 
 /** The album a place on the endless shelf holds. @param {number} slot @param {number} n */
 export const albumAt = (slot, n) => ((slot % n) + n) % n

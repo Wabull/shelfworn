@@ -57,27 +57,60 @@ export function createVerses(beside, seek, canSeek) {
   /** @type {import('./lyrics.js').Lyrics | null} */
   let shown = null
   let lit = -1
-  /** Pixels of a centimetre in the page. */
+  /** Pixels of a centimetre in the page (1 when stacked in screen pixels). */
   let scale = 0
+  let stacked = false
+  let lastWidth = 0
   /** @type {Rows} */
   let rows = []
   /** @type {Map<number, number>} */
   let seen = new Map()
-  /** How far the person moved them, in centimetres. */
+  /** How far the person moved them, in centimetres (or px when stacked). */
   let moved = 0
   let refit = 0
+
+  // Touch vertical scroll for unsynced lyrics so dragging words scrolls them instead of spinning the case.
+  /** @type {{ id: number, x: number, y: number, startX: number, startY: number, locked: boolean } | null} */
+  let drag = null
+  box.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch' || !shown || shown.times || !box.classList.contains('on')) return
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, locked: false }
+  })
+  box.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return
+    const dy = e.clientY - drag.y
+    if (!drag.locked) {
+      const tx = Math.abs(e.clientX - drag.startX)
+      const ty = Math.abs(e.clientY - drag.startY)
+      if (Math.hypot(tx, ty) < 10) return
+      if (tx > ty * 1.5) { drag = null; return }
+      drag.locked = true
+      box.setPointerCapture?.(e.pointerId)
+    }
+    drag.x = e.clientX
+    drag.y = e.clientY
+    e.stopPropagation()
+    if (scale > 0) {
+      moved -= dy / scale
+      settle()
+    }
+  })
+  const stopDrag = (/** @type {PointerEvent} */ e) => { if (drag && e.pointerId === drag.id) drag = null }
+  box.addEventListener('pointerup', stopDrag)
+  box.addEventListener('pointercancel', stopDrag)
 
   const lines = () => /** @type {HTMLCollectionOf<HTMLElement>} */ (roll.children)
   function settle() {
     if (!shown || !scale) return
-    const room = ROOM.height * scale
+    const room = stacked ? (box.clientHeight || 280) : ROOM.height * scale
     const last = rows[rows.length - 1]
     let up = 0
     if (shown.times) {
       const row = rows[Math.max(0, lit)]
       up = row ? row.top + row.tall / 2 - room * MIDDLE : 0
     } else {
-      moved = Math.max(0, Math.min(moved, (last ? last.top + last.tall : 0) / scale - ROOM.height * (1 - 2 * START)))
+      const limit = (last ? last.top + last.tall : 0) / scale - (room / scale) * (1 - 2 * START)
+      moved = Math.max(0, Math.min(moved, Math.max(0, limit)))
       up = moved * scale - room * START
     }
     roll.style.translate = `0 ${Math.round(-up)}px`
@@ -119,6 +152,7 @@ export function createVerses(beside, seek, canSeek) {
       }))
       ;[shown, lit, moved] = [lyrics, -1, 0]
       seen = new Map()
+      box.classList.toggle('unsynced', !lyrics.times)
       measure()
     },
     /** Move controller focus among visible, synced lines. @param {number} by */
@@ -145,7 +179,7 @@ export function createVerses(beside, seek, canSeek) {
     },
     /** The person moves them. @param {number} by in lines */
     move(by) {
-      moved += by * ROOM.letters * 1.5
+      moved += by * (stacked ? 26 : ROOM.letters * 1.5)
       settle()
     },
     /** How much of them there is. @param {number} much */
@@ -153,8 +187,30 @@ export function createVerses(beside, seek, canSeek) {
       box.style.opacity = much.toFixed(3)
       box.classList.toggle('on', much > 0)
     },
+    /** Portrait screen-space stacked layout below the spinning case. */
+    placeStacked() {
+      if (!stacked) {
+        stacked = true
+        clearTimeout(refit)
+        box.classList.add('stacked')
+        Object.assign(box.style, { transform: '', width: '', fontSize: '' })
+        scale = 1
+        lastWidth = box.clientWidth
+        measure()
+      } else if (box.clientWidth !== lastWidth) {
+        lastWidth = box.clientWidth
+        measure()
+      } else {
+        settle()
+      }
+    },
     /** @param {import('./standing.js').Plane} plane its first point the corner they begin at, its ways a centimetre each */
     place(plane) {
+      if (stacked) {
+        stacked = false
+        box.classList.remove('stacked')
+        scale = 0
+      }
       const now = Math.hypot(plane.up.x, plane.up.y) / (plane.from.z + (plane.right.z * ROOM.width - plane.up.z * ROOM.height) / 2) // in their middle
       if (!scale) fit(now)
       box.style.transform = laidOn(plane, 1 / scale)

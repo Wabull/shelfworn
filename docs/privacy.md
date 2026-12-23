@@ -29,6 +29,15 @@ With it off, the covers and the lyrics that are in your files or next to them ke
 
 The installer does not ask about this setting. Version 0.1.0 had lookups on by default; after upgrading, the app asks you to choose. Previously saved names, years and covers remain visible even if you choose No.
 
+## The Android app
+
+There is no published version for Android yet; this is what the one in this repository does. What is above holds for it too, with these differences:
+
+- It reads only the folders you choose with Android's own picker, and can only read them. It asks for no permission over the rest of your files. When you take a folder out of the list, it gives its permission back.
+- What it knows of your discs is kept in the app's own storage, which other apps cannot read and which is left out of Android's backups. Uninstalling the app deletes it.
+- The same three services are asked, only if you turn lookups on, with the same words and the same name of the program. The app itself refuses any other address.
+- It opens a link in your browser only when you tap it. *Report a problem* says the version of Android where the PC's says the version of Windows.
+
 ## Report a problem
 
 The menu has *Report a problem*. It opens, in your browser, a new GitHub issue with a text already written for you to read, change and send, or not. Nothing leaves until you press the button on GitHub's page, and then GitHub gets what you see there under [its privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement). What is in the text: the version of Shelfworn, the version of Windows, the name of your graphics card, whether it draws light or full, how many discs there are and, if a track did not play, its format and why. No folder, file name, disc or anything that says whose PC it is.

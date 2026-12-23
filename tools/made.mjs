@@ -79,3 +79,19 @@ export function apeFile({ title, artist, album, number, year, picture }, { rate 
   const foot = (/** @type {number} */ flags) => Buffer.concat([ascii('APETAGEX'), u32(2000), u32(body.length + 32), u32(items.length), u32(flags), Buffer.alloc(8)])
   return Buffer.concat([head, Buffer.alloc(4096), foot(0xa0000000), body, foot(0x80000000)])
 }
+/** A FLAC that sounds: the frames of test/tone.flac, made for the tests, under other names. @param {Buffer} tone @param {Says} says */
+export function soundingFlac(tone, says) {
+  let at = 4
+  for (let last = false; !last; at += 4 + tone.readUIntBE(at + 1, 3)) last = tone[at] > 127
+  const block = (/** @type {number} */ type, /** @type {Buffer} */ body) => Buffer.concat([Buffer.from([type, body.length >> 16, (body.length >> 8) & 255, body.length & 255]), body])
+  return Buffer.concat([ascii('fLaC'), tone.subarray(4, 42), block(4 | 128, vorbisComments(says)), tone.subarray(at)])
+}
+/** Words of nobody's song, with the moment of each line or without. @param {boolean} timed */
+export const wordsFile = (timed) => Array.from({ length: 28 }, (_, n) => `${timed ? `[00:${String(n * 2).padStart(2, '0')}.00]` : ''}Line ${n + 1} of the words that were made up for this`).join('\n')
+/** A quiet note, sixteen bits and one channel. @param {number} seconds @param {number} [hertz] */
+export function wavFile(seconds, hertz = 220, rate = 8000) {
+  const sound = Buffer.alloc(seconds * rate * 2)
+  for (let i = 0; i < seconds * rate; i++) sound.writeInt16LE(Math.round(6000 * Math.sin((2 * Math.PI * hertz * i) / rate)), i * 2)
+  const u16 = (/** @type {number[]} */ ...n) => Buffer.concat(n.map((v) => Buffer.from([v & 255, v >> 8])))
+  return Buffer.concat([ascii('RIFF'), u32(36 + sound.length), ascii('WAVEfmt '), u32(16), u16(1, 1), u32(rate), u32(rate * 2), u16(2, 16), ascii('data'), u32(sound.length), sound])
+}

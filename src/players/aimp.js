@@ -27,6 +27,7 @@ export function aimpPlayer({ changed, heard, trouble }) {
   void look()
   let wait = 0
   return {
+    ownsVolume: true,
     play: (albumId, trackId) => tell('play', { albumId, trackId }),
     pause: () => tell('control', { action: 'pause' }),
     resume: () => tell('control', { action: 'play' }),

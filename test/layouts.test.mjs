@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Vector3 } from 'three'
-import { albumAt, lensAt, lensFor, only, poseAt as poseOf, poseBetween as between, reachOf, viewOf } from '../src/layouts.js'
+import { albumAt, CLOSE_UP, lensAt, lensFor, only, poseAt as poseOf, poseBetween as between, reachOf, readIn, REST, restIn, viewOf } from '../src/layouts.js'
 import { VIEWS as ALL } from '../src/views/index.js'
 import { along } from '../src/views/pose.js'
 
@@ -105,4 +105,42 @@ test('in a narrow window the lens opens until as much fits from side to side', (
   assert.equal(lensFor(42.7, 1.78, 0.97), 42.7, 'a wide one stays as it was')
   const wide = (/** @type {number} */ fov, /** @type {number} */ aspect) => Math.tan((fov * Math.PI) / 360) * aspect
   near(wide(lensFor(42.7, 0.5, 0.97), 0.5), wide(42.7, 0.97), 1e-9, 'as much as one just wide enough')
+})
+
+test('lyrics framing stacks vertically in portrait windows and stays side-by-side in wide windows', () => {
+  const portrait = readIn(360 / 800)
+  assert.equal(portrait.stacked, true)
+  assert.ok(portrait.y > 0 && portrait.pivot === 0)
+  const landscape = readIn(800 / 360)
+  assert.equal(landscape.stacked, false)
+  assert.equal(landscape.y, 0)
+  assert.ok(landscape.pivot > 0)
+})
+
+test('on a phone held upright the cascade is whole from side to side and stays under the bar, and elsewhere it is as it was', () => {
+  const view = viewOf('skewed')
+  const across = 15.5 * 0.7 // centimetres from the middle to the side of the narrowest picture
+  const corners = [-7.1, 7.1].flatMap((x) => [-6.2, 6.2].map((y) => new Vector3(x, y, 0)))
+  for (let slot = -4; slot <= 8; slot += 0.5) {
+    const { position, quaternion } = view.place(slot, { chance: [0, 0, 0], slot, side: 0, upright: true })
+    for (const corner of corners) {
+      const at = corner.clone().applyQuaternion(quaternion).add(position)
+      const nearer = 158.5 / -at.z
+      assert.ok(Math.abs(at.x * nearer) < across + 0.4, `${slot} goes out by the side: ${at.x * nearer}`)
+      assert.ok(at.y * nearer < (across / (360 / 800)) * 0.84, `${slot} goes under the bar: ${at.y * nearer}`)
+    }
+  }
+  assert.deepEqual(view.place(2, { chance: [0, 0, 0], slot: 2, side: 0 }).position.toArray().map((n) => Number(n.toFixed(2))), [5.57, 7.36, -166.86])
+})
+
+test('on a phone on its side the case takes most of the height, clear of the menu\'s button, and a window of the PC keeps its lens', () => {
+  for (const aspect of [16 / 9, 2, 20 / 9, 21 / 9]) {
+    const { lens, wide, y } = restIn(aspect, true)
+    const high = Math.tan((lensFor(lens, aspect, wide) * Math.PI) / 360) // of half the picture, a centimetre away
+    const open = 6.2 / (high * -REST.open.z)
+    assert.ok(open > 0.65 && open + y / (high * -REST.open.z) < 0.86, `open it takes ${open} of the height at ${aspect}`)
+    assert.ok(6.2 / (Math.tan((lensFor(lens, aspect, 0.55) * Math.PI) / 360) * -REST.shut.z) < 0.86, 'shut it is whole')
+    assert.ok(13.4 / (high * aspect * -REST.open.z) < 0.88, `open it goes under the button at ${aspect}`)
+  }
+  for (const aspect of [0.5, 1, 16 / 9, 21 / 9]) assert.equal(restIn(aspect).lens, CLOSE_UP)
 })

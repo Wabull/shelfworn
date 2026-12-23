@@ -1,0 +1,62 @@
+// What the page and the Android half say to each other. docs/android.md explains it; this is what both are checked against.
+
+// --- Files, over GET: from the page and from its workers -------------------------------------------------
+
+/** The body of an answer that is not 2xx. gone 404, closed 403, away 503, bad 400, failed 500 */
+export type FileTrouble = { error: 'gone' | 'closed' | 'away' | 'bad' | 'failed' }
+/** GET /native/stat?path= · `size` in bytes and `mtime` in milliseconds, both 0 for a folder */
+export type Stat = { dir: boolean, size: number, mtime: number }
+/** GET /native/list?path= */
+export type Listing = { entries: (Stat & { name: string })[] }
+
+// --- Messages, only with the page itself ------------------------------------------------------------------
+
+export type Song = {
+  id: string
+  title: string
+  path: string
+  seconds: number
+  /** Seconds: its part of a file that holds a whole disc; `to` is missing in the last */
+  from?: number
+  to?: number
+}
+/** The truth and not the wish: `playing` is sound coming out. `at` and `of` are seconds of the track, when it was sent */
+export type Now = { playing: boolean, albumId: string | null, trackId: string | null, at: number, of: number }
+export type Insets = { top: number, right: number, bottom: number, left: number }
+export type Hello = {
+  version: string
+  /** As a report of a problem says it: "15 (API 35)" */
+  android: string
+  /** Of those in PLAYS (server/library/same.mjs), the ones this phone has a decoder for */
+  formats: string[]
+  now: Now
+  /** Of the phone's own music volume, from 0 to 1 */
+  volume: number
+  insets: Insets
+}
+
+/** What the page asks for, by name: what goes with it, and what comes back */
+export type Orders = {
+  hello: [{}, Hello]
+  choose: [{}, { path: string | null }]
+  keep: [{ paths: string[] }, {}]
+  play: [{ album: { id: string, title: string, artist: string }, tracks: Song[], index: number, at: number, paused: boolean }, {}]
+  artwork: [{ albumId: string, jpeg: string | null }, {}]
+  pause: [{}, {}]
+  resume: [{}, {}]
+  skip: [{ by: 1 | -1 }, {}]
+  seek: [{ at: number }, {}]
+  volume: [{ level: number }, {}]
+  open: [{ url: string }, {}]
+  leave: [{}, {}]
+}
+export type Order = keyof Orders
+export type Answer = { id: number, ok: unknown } | { id: number, error: 'bad' | 'failed' }
+
+/** What the Android half says without being asked */
+export type Told =
+  | ({ event: 'now' } & Now)
+  | { event: 'trouble', what: 'format' | 'unreadable' | 'file_gone' | 'away' | 'empty_file' | 'failed', trackId: string }
+  | { event: 'volume', level: number }
+  | ({ event: 'insets' } & Insets)
+  | { event: 'back' }

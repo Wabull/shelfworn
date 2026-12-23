@@ -34,6 +34,17 @@ npm run installer  # dist/Shelfworn-Setup.exe
 
 `npm audit --omit=dev` has to find nothing: that is what the program is made of. Among the tools that make it, what is left is moderate and has no repair that electron-builder 26 accepts: `glob` and `minimatch` can be slow, or miss, with a pattern made to harm them, and here the only patterns are those of `electron-builder.yml`. Their repair is in the trial versions of electron-builder 27. `overrides` in `package.json` brings `tar` and `semver` up to date before electron-builder does; they can go then too.
 
+## The Android app
+
+It needs JDK 21 and the Android SDK, with `platforms;android-37.2` and `build-tools;37.0.0`, on top of `npm install`. From `android/`:
+
+```
+./gradlew :app:assembleDebug   # android/app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assembleRelease # android/app/build/outputs/apk/release/app-release-unsigned.apk: whoever publishes it signs it
+```
+
+`npm run android:web` makes only its page, in `dist/android/`. `node tools/android.mjs` goes through that page in a hidden browser, with a made-up telephone behind it; `node tools/android-device.mjs <apk>` goes through the app itself on an emulator, and GitHub runs it for each change. It empties `Music/Shelfworn` on the device: use one with nothing of value. [How it is made](android.md).
+
 ## The pictures of the README
 
 `tools/readme.py` draws them, in each language, in light and in dark, and writes `docs/readme/`. It needs Python with `fonttools`, `brotli` and `uharfbuzz`. The views use the numbers of `src/views/`.

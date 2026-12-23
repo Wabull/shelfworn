@@ -1,0 +1,4 @@
+<resources>
+    <string name="webview_update">Shelfworn necesita Android System WebView versión 111 o posterior.</string>
+    <string name="update">Actualizar</string>
+</resources>
