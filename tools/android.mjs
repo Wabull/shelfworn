@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { aroundDisc, discNow } from './hand.mjs'
+import { startTurn } from './android-turn.mjs'
 import { FOLDER, INSETS, openPhone } from './made-phone.mjs'
 
 const { values } = parseArgs({ options: { gpu: { type: 'boolean' }, shots: { type: 'boolean' }, discs: { type: 'string', default: '40' } } })
@@ -155,8 +156,23 @@ try {
   await wait(1300)
   await shot('out')
   await page.touchscreen.tap(196, 400)
-  await until((s) => s.open > 0.98, 'another opens it')
+  await until((s) => s.open === 1, 'another opens it')
   await wait(500)
+  // Across the lid, below the hinge. On a tall phone the lower edge used to reach
+  // the hidden controls after a few degrees, rejecting every move after that.
+  const drawn = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await page.evaluate(startTurn)
+  const swipe = await page.touchscreen.touchStart(118, 511)
+  for (let x = 138; x <= 278; x += 20) {
+    await swipe.move(x, 511)
+    await drawn()
+  }
+  await swipe.end()
+  const turn = await page.evaluate(() => /** @type {any} */ (window).finishTurn())
+  assert.ok(turn.rotation > 1 && turn.poses >= 7, `the open case stopped following the finger: ${JSON.stringify(turn)}`)
+  assert.ok(turn.frames <= turn.poses + 2, `the held case kept drawing: ${JSON.stringify(turn)}`)
+  assert.equal(turn.lists, 1, 'the tracks remain printed during the turn')
+  await drawn()
   await pressPlay()
   await until(() => phone.playing && phone.artwork?.length > 100, 'it plays')
   assert.equal(phone.songs.length, 9)
@@ -181,7 +197,6 @@ try {
     w.ticks = []
     navigator.vibrate = (/** @type {any} */ ms) => Boolean(w.ticks.push(ms))
   })
-  const drawn = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   const { round, beside } = await aroundDisc(page)
   const before = await discNow(page)
   const sum = () => phone.turns.reduce((a, b) => a + b, 0)

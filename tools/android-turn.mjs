@@ -5,7 +5,7 @@ export function startTurn() {
   const { stage, state } = w.cds
   const { renderer } = stage
   const gl = renderer.getContext()
-  const zero = () => ({ blends: 0, renders: 0, copies: 0, uploads: 0, mips: 0, shadows: 0, lists: 0 })
+  const zero = () => ({ blends: 0, renders: 0, copies: 0, uploads: 0, mips: 0, shadows: 0, lists: 0, extents: 0 })
   let counts = zero()
   const rows = /** @type {any[]} */ ([])
   const restore = /** @type {(() => void)[]} */ ([])
@@ -21,6 +21,7 @@ export function startTurn() {
   for (const key of ['texImage2D', 'texSubImage2D']) watch(gl, key, () => counts.uploads++)
   watch(gl, 'generateMipmap', () => counts.mips++)
   watch(gl, 'blitFramebuffer', () => counts.copies++)
+  watch(stage, 'extent', () => counts.extents++)
   watch(renderer, 'render', () => counts.renders++)
   watch(renderer, 'renderBufferDirect', (_camera, _scene, _geometry, material) => {
     if (material.transparent) counts.blends++
@@ -45,6 +46,11 @@ export function startTurn() {
     w.cds.wake()
     const gaps = rows.slice(1).map((r, i) => r.t - rows[i].t).sort((a, b) => a - b)
     const mean = (/** @type {string} */ key) => +(rows.reduce((s, r) => s + r[key], 0) / rows.length).toFixed(2)
-    return { frames: rows.length, rotation: Math.max(...yaw) - Math.min(...yaw), median: gaps[gaps.length >> 1], p90: gaps[Math.floor(gaps.length * 0.9)], stageMs: mean('ms'), calls: mean('calls'), triangles: mean('triangles'), ...Object.fromEntries(Object.keys(counts).map((k) => [k, mean(k)])), pixels: stage.size.toArray(), samples: stage.videoState().samples }
+    return {
+      frames: rows.length, poses: new Set(yaw).size, rotation: Math.max(...yaw) - Math.min(...yaw),
+      median: gaps[gaps.length >> 1], p90: gaps[Math.floor(gaps.length * 0.9)], stageMs: mean('ms'),
+      calls: mean('calls'), triangles: mean('triangles'), ...Object.fromEntries(Object.keys(counts).map((k) => [k, mean(k)])),
+      pixels: stage.size.toArray(), samples: stage.videoState().samples
+    }
   }
 }

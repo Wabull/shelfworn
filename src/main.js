@@ -691,13 +691,15 @@ function followPin() {
   zoom.y = zoom.toY = Math.max(-most, Math.min(most, pin.y - at.y * zoom.z))
 }
 
-const CLOSEST = 4.5
-const COARSE = 2.2 // screen pixels for each of the cover's
+const CLOSEST = handheld ? 3.5 : 4.5
+const COARSE = handheld ? 1.7 : 2.2 // screen pixels for each of the cover's
 /** How close some cases can come before the cover of any looks coarse. @param {Placed[]} cases */
 function closest(cases) {
   // Edge on, what is looked at is the spine, which is drawn as fine as needed.
   if (!state.chosen && viewOf(state.view).spines) return CLOSEST
-  return Math.max(1.6, Math.min(CLOSEST, ...cases.map((p) => (p.skin.native * COARSE) / stage.discAt(p).size)))
+  // A larger original cannot add detail past the phone's close-up texture.
+  const print = (/** @type {Placed} */ p) => handheld ? Math.min(CLOSE_PRINT, p.skin.native) : p.skin.native
+  return Math.max(handheld ? 1.4 : 1.6, Math.min(CLOSEST, ...cases.map((p) => (print(p) * COARSE) / stage.discAt(p).size)))
 }
 
 /** Brings the picture closer, or further, about a point of it. @param {number} times @param {number} x @param {number} y from -1 to 1 */
@@ -808,7 +810,8 @@ function turnDiscs(dt) {
 /** Moves everything but the discs on by dt seconds. Returns whether anything is still moving. */
 function step(/** @type {number} */ dt) {
   state.since += dt
-  let moving = hand.down || state.then !== null || state.since < ENTER + 0.8 || state.scroll !== state.goal || state.side !== 0
+  // Each touch move wakes the page. Between them a held case needs no duplicate pictures.
+  let moving = (hand.down && !(handheld && state.chosen)) || state.then !== null || state.since < ENTER + 0.8 || state.scroll !== state.goal || state.side !== 0
   if (state.then) {
     state.fade = Math.max(0, state.fade - dt / EXIT)
     if (state.fade === 0) {
@@ -904,7 +907,8 @@ let clearing = false
  * @param {Chosen} c
  */
 function keepClear(c) {
-  if (zoom.toZ > 1) return void (c.kept = null)
+  // On a phone a tap brings the controls back. Their hidden boxes must not stop a turn.
+  if (zoom.toZ > 1 || (handheld && !hud.shown())) return void (c.kept = null)
   const rect = canvas.getBoundingClientRect()
   const lowest = () => rect.top + ((1 - stage.extent(placed.slice(0, 1))[1]) / 2) * rect.height
   const top = controlsTop()
@@ -1017,7 +1021,7 @@ function render(onlyDiscs = false) {
     const { light: lit, moved } = serpent.view()
     const c = state.chosen
     const rest = restIn(aspect(), handheld)
-    const seenFrom = c ? { fov: mixed(rest.lens, CLOSE_UP, c.reading), wide: mixed(0.55 + (rest.wide - 0.55) * c.open, reading().wide, c.reading), zoom: { ...zoom, x: zoom.x + moved } } : shelfView()
+    const seenFrom = c ? { fov: mixed(rest.lens, CLOSE_UP, c.reading), wide: mixed(mixed(rest.shut, rest.wide, c.open), reading().wide, c.reading), zoom: { ...zoom, x: zoom.x + moved } } : shelfView()
     stage.draw(placed, { ...seenFrom, fade: state.fade * lit, close: state.chosen ? 1 : 0, bend: state.chosen ? state.chosen.open : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), live: running }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
   }
   glass.draw(state.scroll - state.goal)
