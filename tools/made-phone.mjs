@@ -55,11 +55,22 @@ export async function openPhone({ gpu = false, discs = 40, scale = gpu ? 2.75 : 
         if (pathname === '/native/list') return send(200, JSON.stringify({ entries: await Promise.all((await readdir(file)).map(async (name) => ({ name, ...await says(join(file, name)) }))) }))
         if (pathname === '/native/stat') return send(200, JSON.stringify(await says(file)))
         const handle = await open(file)
-        const { size } = await handle.stat()
-        const bytes = Buffer.alloc(Math.max(0, Math.min(Number(searchParams.get('length')), size - Number(searchParams.get('from')))))
-        if (bytes.length) await handle.read(bytes, 0, bytes.length, Number(searchParams.get('from')))
-        await handle.close()
-        return send(200, bytes, 'application/octet-stream', { 'x-size': size })
+        try {
+          const { size } = await handle.stat()
+          const from = Number(searchParams.get('from'))
+          const bytes = Buffer.alloc(Math.max(0, Math.min(Number(searchParams.get('length')), size - from)))
+          // As in MusicFiles.read, a short read is not the end of a song. Never
+          // send the unused part of the buffer as if it belonged to the header.
+          let done = 0
+          while (done < bytes.length) {
+            const { bytesRead } = await handle.read(bytes, done, bytes.length - done, from + done)
+            if (!bytesRead) break
+            done += bytesRead
+          }
+          return send(200, bytes.subarray(0, done), 'application/octet-stream', { 'x-size': size })
+        } finally {
+          await handle.close()
+        }
       }
       const own = join(web, pathname === '/' ? 'index.html' : pathname)
       if (!own.startsWith(web + sep)) return send(403, '')
