@@ -47,6 +47,7 @@ export async function visit({ screen = 'phone', path = '/', query = '', hash = '
   page.on('console', (m) => ['error', 'warn'].includes(m.type()) && !soft(m.text()) && errors.push(`${m.type()}: ${m.text()} ${m.location().url ?? ''}`))
   page.on('pageerror', (e) => errors.push(`broke: ${e}`))
   page.on('request', (r) => !r.url().startsWith(origin) && !/^(data|blob):/.test(r.url()) && outside.push(r.url()))
+  if ('isMobile' in SCREENS[screen]) await page.setUserAgent((await browser.userAgent()).replace('HeadlessChrome', 'Chrome').replace(/\(.*?\)/, '(Linux; Android 10; K)').replace(' Safari/', ' Mobile Safari/'))
   if (reduced) await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
   await page.goto(`${origin}${path}?${query}${hash}`)
   return {
