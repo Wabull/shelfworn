@@ -32,6 +32,7 @@ jobs:
       - run: node tools/double-motion.mjs
       - run: node tools/help-fits.mjs
       - run: node tools/scratch.mjs
+      - run: node tools/still.mjs
       - run: node tools/android.mjs
       - run: node tools/controller-first.mjs
       - run: node tools/controller-electron.mjs
