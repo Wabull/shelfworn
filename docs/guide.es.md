@@ -15,7 +15,7 @@ Para quitarlo: Configuración de Windows, Aplicaciones, Shelfworn, Desinstalar. 
 
 ### En Android
 
-Es una versión preliminar, para Android 8 o posterior, y por ahora se probó en pocos teléfonos reales.
+Necesitás Android 8 o posterior. Por ahora se probó en pocos teléfonos reales.
 
 1. En el teléfono, [descargá Shelfworn-Android.apk](https://github.com/icacerescai/shelfworn/releases/download/v0.2.1-android/Shelfworn-Android.apk) y abrilo.
 2. Si Android pregunta, permití que tu navegador instale apps, y volvé.
