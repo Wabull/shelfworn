@@ -107,7 +107,7 @@ test('download offers Windows and Android, each with what it needs and how it is
     assert.doesNotMatch(JSON.stringify(says), /\d\.\d\.\d/, `${language}: a version written in the words gets old by itself`)
     assert.match(says.windows_needs, /10.*11.*64/, language)
     assert.match(says.android_needs, /^8 /, language)
-    assert.match(says.android_note, /(preview|preliminar).*(few real phones|pocos teléfonos reales).*(allow|permití)/i, language)
+    assert.match(says.android_note, /(few real phones|pocos teléfonos reales).*(allow|permití)/i, language)
     assert.match(says.unsigned_note, /signed|firma/i, language)
   }
   assert.match(SAYS.en.signing, /apply for code signing again later/i)

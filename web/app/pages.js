@@ -42,7 +42,7 @@ export function write(language, support, artists) {
   if (!support) return
   const text = (/** @type {string} */ key) => says[/** @type {keyof typeof says} */ (key)]
   for (const when of /** @type {const} */ (['today', 'next'])) $(when).replaceChildren(...support.goals[when].map((id) => {
-    const li = make('li', {}, drawing(id, '0 0 96 96'), make('h4', {}, text(`goal_${id}`)), make('p', {}, text(`goal_${id}_is`)))
+    const li = make('li', {}, drawing(id, '0 0 96 96'), make('h4', {}, text(`goal_${id}`), ...(id === 'android' ? [' ', make('b', {}, says.fresh)] : [])), make('p', {}, text(`goal_${id}_is`)))
     inSight?.observe(li)
     return li
   }))
@@ -60,7 +60,7 @@ export function write(language, support, artists) {
   /** Both, whoever comes: their own first. */
   const systems = [
     { to: windows, text: says.get_windows, tag: '', notes: [make('p', {}, says.unsigned_note), policy] },
-    { to: android, text: says.get_android, tag: says.preview, notes: [make('p', {}, says.android_note)] }
+    { to: android, text: says.get_android, tag: says.fresh, notes: [make('p', {}, says.android_note)] }
   ]
   if (onAndroid()) systems.reverse()
   $('get').replaceChildren(
