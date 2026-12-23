@@ -27,9 +27,9 @@ export async function aroundDisc(page, steps = 24) {
   if (!found.beside || found.round.some((/** @type {{ off: number }} */ p) => p.off > 0.6)) throw new Error(`there is no disc to turn: ${JSON.stringify(found)}`)
   return { round: [...found.round, found.round[0]], beside: found.beside }
 }
-/** How the music and the case are at this moment. @param {{ evaluate: (what: any) => Promise<any> }} page @returns {Promise<{ at: number, rate: number, scratching: boolean, spin: number, yaw: number, zoom: number }>} */
+/** How the music and the case are at this moment. @param {{ evaluate: (what: any) => Promise<any> }} page @returns {Promise<{ at: number, tapeAt?: number, rate: number, scratching: boolean, spin: number, yaw: number, zoom: number }>} */
 export const discNow = (page) => page.evaluate(() => {
   const { cds } = /** @type {any} */ (window)
-  const { at, rate, scratching } = cds.player.position()
-  return { at, rate, scratching, spin: cds.discOf(cds.now.albumId).spin, yaw: cds.state.chosen.yaw, zoom: cds.zoom.toZ }
+  const { at, tapeAt, rate, scratching } = cds.player.position()
+  return { at, tapeAt, rate, scratching, spin: cds.discOf(cds.now.albumId).spin, yaw: cds.state.chosen.yaw, zoom: cds.zoom.toZ }
 })

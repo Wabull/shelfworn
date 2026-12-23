@@ -307,9 +307,10 @@ try {
   await page('cds.player.seek(1)')
   await until(async () => { const { at } = await heardAt(); return at > 1 && at < 6 }, 'the start of the song')
   await finger('DOWN', round[0])
-  const grabbed = await until(async () => { const d = await heardAt(); return d.scratching && d.rate === 0 && d }, 'the disc under the finger')
+  const grabbed = await until(async () => { const d = await heardAt(); return d.scratching && d.rate === 0 && Number.isFinite(d.tapeAt) && d }, 'the disc under the finger, as Android says')
   await wait(1500)
-  assert.ok(Math.abs((await heardAt()).at - grabbed.at) < 0.02, 'it goes on under a still finger')
+  const still = await heardAt()
+  assert.ok(Math.abs(still.at - grabbed.at) < 0.02, `it goes on under a still finger: from ${JSON.stringify(grabbed)} to ${JSON.stringify(still)}`)
   // Each place is given the time to be seen: of several in one picture the page only hears of the last.
   const goes = async (/** @type {{ x: number, y: number }[]} */ points) => {
     for (const point of points) {

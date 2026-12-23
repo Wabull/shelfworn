@@ -76,3 +76,22 @@ test('the disc takes its time to turn as fast as a record when the case opens', 
   }
   assert.ok(Math.abs(disc.whirl - NOMINAL_SPEED) < 0.02)
 })
+
+test('the picture stays still from the touch until Android says where the disc stopped, and does not jump then', () => {
+  const { place, scratch, send } = hand()
+  const disc = { spin: 1, whirl: NOMINAL_SPEED }
+  scratch.follow(disc, 1 / 60)
+  const { spin } = disc
+  send('pointerdown', 0, -100, 1000)
+  // First what the page supposes, with no place on the tape, and then what Android measured, 100 ms from there.
+  Object.assign(place, { scratching: true, rate: 0, tapeAt: NaN })
+  for (let i = 0; i < 5; i++) scratch.follow(disc, 1 / 60)
+  assert.equal(disc.spin, spin)
+  Object.assign(place, { at: 0.9, tapeAt: 40.9 })
+  for (let i = 0; i < 5; i++) scratch.follow(disc, 1 / 60)
+  assert.equal(disc.spin, spin)
+  // From there on it goes with the hand.
+  place.tapeAt = 41.8
+  scratch.follow(disc, 1 / 60)
+  assert.ok(Math.abs(disc.spin - (spin + TURN / 2) % TURN) < 1e-9)
+})
