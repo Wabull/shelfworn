@@ -184,6 +184,10 @@ try {
   assert.equal(turn.lists, 1, 'the tracks remain printed during the turn')
   await pressPlay()
   await until(() => phone.playing && phone.artwork?.length > 100, 'it plays')
+  if (phone.songs.length !== 9) {
+    const listed = await page.evaluate(() => /** @type {any} */ (window).cds.state.chosen.list.tracks)
+    console.error({ listed, sent: phone.songs.map((t) => t.title) })
+  }
   assert.equal(phone.songs.length, 9)
   assert.equal(phone.songs[0].path.startsWith(FOLDER), true)
   await wait(1200)
