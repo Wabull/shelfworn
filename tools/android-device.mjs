@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs, promisify } from 'node:util'
 import { soundingFlac, wavFile, wordsFile } from './made.mjs'
+import { startTurn } from './android-turn.mjs'
 
 const { values, positionals: [apk] } = parseArgs({ allowPositionals: true, options: { discs: { type: 'string', default: '500' }, app: { type: 'string', default: 'dev.shelfworn.app.debug' } } })
 if (!apk) throw new Error('which APK?')
@@ -272,10 +273,20 @@ try {
   await until(async () => { const s = await state(); return s.out && s.list === 4 }, 'a tap takes a disc out')
   await wait(2500)
   await shot('05-out')
+  const turnCase = async (/** @type {string} */ lid) => {
+    await page(startTurn)
+    const y = Math.round(high * 0.6)
+    await shell(`input swipe ${Math.round(wide * 0.3)} ${y} ${Math.round(wide * 0.7)} ${y} 2500`)
+    const result = await page('finishTurn()')
+    console.log('    turning', lid, JSON.stringify(result))
+    await wait(1000)
+  }
+  await turnCase('closed')
   await tap(await front())
   await until(async () => (await state()).open > 0.98, 'another opens it')
   await wait(1500)
   await shot('06-open')
+  await turnCase('open')
   await press('#play')
   await plays(true, 'the music')
   await until(audible, 'a sound that Android hears')
