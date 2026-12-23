@@ -4,8 +4,9 @@
 //   node tools/still.mjs
 import assert from 'node:assert/strict'
 import { openPage } from './browser.mjs'
+import { pretendCollection } from './pretend.mjs'
 
-const { page, close } = await openPage({ width: 240, height: 180, gpu: false, query: 'light' })
+const { page, close } = await openPage({ width: 240, height: 180, gpu: false, query: 'light', collection: /** @type {any} */ (pretendCollection(12)) })
 try {
   await page.waitForFunction(() => /** @type {any} */ (window).cds?.ready(), { timeout: 60000 })
   const all = await page.evaluate(async () => {
