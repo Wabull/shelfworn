@@ -168,13 +168,27 @@ test('a phone held upright is a tall window on the PC\'s own picture, before the
   }
 })
 
+test('the whole case fits a portrait phone, with room for the lid to turn above the controls', () => {
+  for (const [width, height] of [[360, 800], [393, 851], [412, 915], [360, 740]]) {
+    const aspect = width / height
+    const { lens, wide, shut, y } = restIn(aspect, true)
+    const half = (/** @type {number} */ needs) => Math.tan(lensFor(lens, aspect, needs) * Math.PI / 360)
+    const across = 7.1 / (aspect * half(shut) * -REST.shut.z)
+    assert.ok(across > 0.8 && across < 0.9, `shut, takes ${across} of the width`)
+    // In portrait the lid is below the hinge. At a quarter turn its nearest edge
+    // comes half a case height closer to the eye.
+    const down = (19.8 - REST.open.x - y) / (half(wide) * (-REST.open.z - 6.3))
+    assert.ok((1 + down) * height / 2 < height - 24 - 6 - 48 - 6, `lid stalls at ${width}x${height}`)
+  }
+})
+
 test('on a phone on its side the case takes most of the height, clear of the menu\'s button, and a window of the PC keeps its lens', () => {
   for (const aspect of [16 / 9, 2, 20 / 9, 21 / 9]) {
-    const { lens, wide, y } = restIn(aspect, true)
+    const { lens, wide, y, shut } = restIn(aspect, true)
     const high = Math.tan((lensFor(lens, aspect, wide) * Math.PI) / 360) // of half the picture, a centimetre away
     const open = 6.2 / (high * -REST.open.z)
     assert.ok(open > 0.65 && open + y / (high * -REST.open.z) < 0.86, `open it takes ${open} of the height at ${aspect}`)
-    assert.ok(6.2 / (Math.tan((lensFor(lens, aspect, 0.55) * Math.PI) / 360) * -REST.shut.z) < 0.86, 'shut it is whole')
+    assert.ok(6.2 / (Math.tan((lensFor(lens, aspect, shut) * Math.PI) / 360) * -REST.shut.z) < 0.82, 'shut it is whole')
     assert.ok(13.4 / (high * aspect * -REST.open.z) < 0.88, `open it goes under the button at ${aspect}`)
   }
   for (const aspect of [0.5, 1, 16 / 9, 21 / 9]) assert.equal(restIn(aspect).lens, CLOSE_UP)

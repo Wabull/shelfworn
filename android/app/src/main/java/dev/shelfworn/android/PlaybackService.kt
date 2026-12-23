@@ -8,16 +8,22 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 
 /** Playback belongs to the service, not to the WebView or its activity. */
 class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private lateinit var session: MediaSession
+    private val screenOff = object : BroadcastReceiver() { override fun onReceive(context: Context, intent: Intent) { deck?.away(true) } }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
-        player = ExoPlayer.Builder(this).build().apply {
+        val renderers = HeardRenderers(this)
+        player = ExoPlayer.Builder(this, renderers).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             setHandleAudioBecomingNoisy(true)
             setWakeMode(C.WAKE_MODE_LOCAL)
@@ -29,6 +35,8 @@ class PlaybackService : MediaSessionService() {
                 }
             })
         }
+        deck = Deck(this, player, renderers.ear)
+        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
         val callback = object : MediaSession.Callback {
             @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
             override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
@@ -47,5 +55,10 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = session
-    override fun onDestroy() { session.release(); player.release(); super.onDestroy() }
+    override fun onDestroy() { unregisterReceiver(screenOff); deck?.close(); deck = null; session.release(); player.release(); super.onDestroy() }
+
+    companion object {
+        /** For the activity, in this same process: a hand cannot wait for a trip through the session. */
+        var deck: Deck? = null; private set
+    }
 }

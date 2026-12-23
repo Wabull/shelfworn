@@ -162,9 +162,15 @@ const TALL = 0.8
  * How an open case is shown in a window of some width over height.
  * @param {number} aspect @param {boolean} [phone] held in the hand: clear of the menu's button when it is upright, and with a lens that fills its little height on its side
  */
-export const restIn = (aspect, phone = false) =>
-  aspect < TALL ? { tall: true, roll: 90 * DEG, lens: CLOSE_UP, ...(phone ? { y: 0.05, wide: 0.53 } : { y: 0.8, wide: 0.5 }) }
-    : { tall: false, roll: 0, ...(phone ? { y: 0.1, wide: 2, lens: 25 } : { y: 0, wide: 0.97, lens: CLOSE_UP }) }
+export function restIn(aspect, phone = false) {
+  const tall = aspect < TALL
+  const pose = { tall, roll: tall ? 90 * DEG : 0, lens: CLOSE_UP, shut: 0.55 }
+  if (!phone) return { ...pose, y: tall ? 0.8 : 0, wide: tall ? 0.5 : 0.97 }
+  // On its side the open pair gets taller as its near edge comes round. Leave
+  // space for that edge above the buttons, even on a shorter phone.
+  return tall ? { ...pose, shut: 0.62, y: 0.7, wide: Math.max(0.6, 1.32 * aspect) }
+    : { ...pose, y: 0.1, wide: 1.88, lens: 26.5 }
+}
 /** How the case is framed while lyrics are shown: stacked vertically on portrait phones, side-by-side on wide windows. @param {number} aspect */
 export const readIn = (aspect) => (aspect < TALL ? { stacked: true, ...READ_PORTRAIT, wide: Math.max(READ_PORTRAIT.wide, 1.14 * aspect) } : { stacked: false, y: 0, ...READ })
 
