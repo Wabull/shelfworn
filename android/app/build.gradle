@@ -1,0 +1,40 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'dev.shelfworn.android'
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
+    buildToolsVersion '37.0.0'
+    defaultConfig {
+        applicationId 'dev.shelfworn.app'
+        minSdk 26
+        targetSdk 37
+        versionCode 1
+        versionName new groovy.json.JsonSlurper().parse(file('../../package.json')).version
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+    buildTypes { debug { applicationIdSuffix '.debug' } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    buildFeatures { buildConfig true }
+    sourceSets.main.assets.srcDir file('build/generated/shelfworn')
+}
+
+def pageDir = layout.buildDirectory.dir('generated/shelfworn/web')
+tasks.register('buildWeb', Exec) {
+    workingDir rootProject.projectDir.parentFile
+    commandLine 'node', 'android/web/build.mjs', pageDir.get().asFile.absolutePath
+    inputs.files fileTree('../../android/web'), fileTree('../../src'), fileTree('../../public'), fileTree('../../server'), file('../../package.json')
+    outputs.dir pageDir
+}
+tasks.named('preBuild').configure { dependsOn 'buildWeb' }
+
+dependencies {
+    implementation 'androidx.activity:activity-ktx:1.13.0'
+    implementation 'androidx.webkit:webkit:1.18.0'
+    implementation 'androidx.media3:media3-exoplayer:1.11.1'
+    implementation 'androidx.media3:media3-session:1.11.1'
+    testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test:runner:1.7.0'
+    androidTestImplementation 'androidx.test.ext:junit:1.3.0'
+    androidTestImplementation 'androidx.test:core:1.7.0'
+    androidTestImplementation 'androidx.test.uiautomator:uiautomator:2.3.0'
+}

@@ -1,0 +1,295 @@
+package dev.shelfworn.android
+
+import android.content.ComponentName
+import android.content.Intent
+import android.app.AlertDialog
+import android.content.res.Configuration
+import android.database.ContentObserver
+import android.graphics.BitmapFactory
+import android.media.AudioManager
+import android.media.MediaCodecList
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.util.Base64
+import android.view.HapticFeedbackConstants
+import android.webkit.ServiceWorkerClient
+import android.webkit.ServiceWorkerController
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.common.PlaybackException
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.google.common.util.concurrent.MoreExecutors
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.FileNotFoundException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+
+class MainActivity : ComponentActivity() {
+    private val origin = "https://appassets.androidplatform.net"
+    private lateinit var web: WebView
+    private lateinit var files: MusicFiles
+    private var page: JavaScriptReplyProxy? = null
+    private var pickerReply: Pair<Int, JavaScriptReplyProxy>? = null
+    private var controller: MediaController? = null
+    private var inset = JSONObject().put("top", 0).put("right", 0).put("bottom", 0).put("left", 0)
+    private val worker = Executors.newSingleThreadExecutor()
+    private val volumeObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) { emit(JSONObject().put("event", "volume").put("level", volume())) }
+    }
+    private val picker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val pending = pickerReply
+        pickerReply = null
+        if (pending != null) {
+            try { reply(pending.second, pending.first, JSONObject().put("path", if (uri == null) JSONObject.NULL else files.choose(uri))) }
+            catch (_: Exception) { fail(pending.second, pending.first, "failed") }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        files = MusicFiles(this)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        web = WebView(this)
+        setContentView(web)
+        contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver)
+        val webVersion = WebView.getCurrentWebViewPackage()?.versionName?.substringBefore('.')?.toIntOrNull() ?: 0
+        if (webVersion < 111 || !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            AlertDialog.Builder(this).setMessage(R.string.webview_update)
+                .setPositiveButton(R.string.update) { _, _ ->
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.webview")))
+                }.setNegativeButton(android.R.string.cancel) { _, _ -> finish() }.show()
+            return
+        }
+        setupWebView()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { web.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); emit(JSONObject().put("event", "back")) }
+        })
+        val future = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
+        future.addListener({
+            controller = future.get().also { c ->
+                c.addListener(object : Player.Listener {
+                    override fun onEvents(player: Player, events: Player.Events) { emitNow() }
+                    override fun onPlayerError(error: PlaybackException) {
+                        val item = c.currentMediaItem
+                        val path = item?.mediaMetadata?.extras?.getString("path")
+                        val what = if (path != null && files.storageAway(path)) "away" else "failed"
+                        emit(JSONObject().put("event", "trouble").put("what", what).put("trackId", item?.mediaId ?: ""))
+                    }
+                })
+                emitNow()
+            }
+        }, MoreExecutors.directExecutor())
+    }
+
+    private fun setupWebView() {
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.settings.mediaPlaybackRequiresUserGesture = false
+        web.settings.allowFileAccess = false
+        web.settings.allowContentAccess = false
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = !isOrigin(request.url)
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse = intercept(request)
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                page = null
+                pickerReply = null
+                (view.parent as? android.view.ViewGroup)?.removeView(view)
+                view.destroy()
+                web = WebView(this@MainActivity)
+                setContentView(web)
+                setupWebView()
+                return true
+            }
+        }
+        ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
+            override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse = intercept(request)
+        })
+        WebViewCompat.addWebMessageListener(web, "android", setOf(origin)) { _, message, sourceOrigin, mainFrame, proxy ->
+            if (mainFrame && isOrigin(sourceOrigin)) onMessage(message, proxy)
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(web) { _, wi ->
+            val bars = wi.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val density = resources.displayMetrics.density
+            inset = JSONObject().put("top", bars.top / density).put("right", bars.right / density)
+                .put("bottom", bars.bottom / density).put("left", bars.left / density)
+            emit(JSONObject(inset.toString()).put("event", "insets"))
+            wi
+        }
+        web.loadUrl("$origin/")
+    }
+
+    override fun onResume() { super.onResume(); emitNow() }
+    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); ViewCompat.requestApplyInsets(web) }
+    override fun onDestroy() { contentResolver.unregisterContentObserver(volumeObserver); controller?.release(); worker.shutdown(); web.destroy(); super.onDestroy() }
+
+    private fun isOrigin(uri: Uri) = uri.scheme == "https" && uri.host == "appassets.androidplatform.net" && (uri.port == -1 || uri.port == 443) && uri.userInfo == null
+    private fun response(type: String, status: Int, body: ByteArray, headers: Map<String, String> = emptyMap()): WebResourceResponse =
+        WebResourceResponse(type, null, status, if (status == 200) "OK" else "Error", headers, ByteArrayInputStream(body))
+    private fun json(body: JSONObject, status: Int = 200) = response("application/json", status, body.toString().toByteArray())
+    private fun error(status: Int, what: String) = json(JSONObject().put("error", what), status)
+    private fun intercept(request: WebResourceRequest): WebResourceResponse {
+        if (!isOrigin(request.url) || request.method != "GET") return error(403, "closed")
+        val uri = request.url
+        return try {
+            when (uri.path) {
+                "/native/list" -> json(JSONObject().put("entries", files.list(uri.getQueryParameter("path") ?: throw IllegalArgumentException())))
+                "/native/stat" -> json(files.resolve(uri.getQueryParameter("path") ?: throw IllegalArgumentException()).json().removeName())
+                "/native/file" -> {
+                    val path = uri.getQueryParameter("path") ?: throw IllegalArgumentException()
+                    val from = uri.getQueryParameter("from")?.toLong() ?: throw IllegalArgumentException()
+                    val length = uri.getQueryParameter("length")?.toInt() ?: throw IllegalArgumentException()
+                    val (bytes, size) = files.read(path, from, length)
+                    response("application/octet-stream", 200, bytes, mapOf("x-size" to size.toString()))
+                }
+                "/native/ask" -> lookup(uri)
+                else -> asset(uri.path ?: "/")
+            }
+        } catch (_: MusicFiles.StorageAway) { error(503, "away") }
+          catch (_: SecurityException) { error(403, "closed") }
+          catch (_: FileNotFoundException) { error(404, "gone") }
+          catch (_: IllegalArgumentException) { error(400, "bad") }
+          catch (_: Exception) { error(500, "failed") }
+    }
+    private fun JSONObject.removeName(): JSONObject { remove("name"); return this }
+    private fun asset(path: String): WebResourceResponse {
+        val clean = if (path == "/") "/index.html" else path
+        if (!clean.startsWith('/') || clean.split('/').any { it == ".." || it == "." }) return error(403, "closed")
+        val mime = when (clean.substringAfterLast('.', "")) {
+            "html" -> "text/html"; "js", "mjs" -> "text/javascript"; "css" -> "text/css"; "json" -> "application/json"
+            "glb" -> "model/gltf-binary"; "woff2" -> "font/woff2"; "svg" -> "image/svg+xml"; "png" -> "image/png"; else -> "application/octet-stream"
+        }
+        return response(mime, 200, assets.open("web$clean").use { it.readBytes() })
+    }
+    private fun lookup(query: Uri): WebResourceResponse {
+        val target = Uri.parse(query.getQueryParameter("url") ?: throw IllegalArgumentException())
+        val host = target.host?.lowercase() ?: throw IllegalArgumentException()
+        val allowed = host == "musicbrainz.org" || host == "coverartarchive.org" || host == "archive.org" || host.endsWith(".archive.org") || host == "lrclib.net"
+        val accept = query.getQueryParameter("accept")
+        require(target.scheme == "https" && allowed && target.userInfo == null && (target.port == -1 || target.port == 443) && accept in listOf("json", "image"))
+        return try {
+            val conn = URL(target.toString()).openConnection() as HttpURLConnection
+            conn.instanceFollowRedirects = false; conn.connectTimeout = 10000; conn.readTimeout = 10000
+            conn.setRequestProperty("User-Agent", "Shelfworn/${BuildConfig.VERSION_NAME} ( https://shelfworn.dev )")
+            conn.setRequestProperty("Accept", if (accept == "json") "application/json" else "image/*")
+            val code = conn.responseCode
+            val headers = mutableMapOf("x-status" to code.toString())
+            conn.getHeaderField("Location")?.let { headers["x-location"] = it }
+            conn.getHeaderField("Retry-After")?.let { headers["x-retry-after"] = it }
+            val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.use { it.readBytes() } ?: byteArrayOf()
+            val mime = conn.contentType?.substringBefore(';') ?: "application/octet-stream"
+            conn.disconnect()
+            response(mime, 200, body, headers)
+        } catch (_: java.io.IOException) { error(503, "away") }
+    }
+
+    private fun reply(proxy: JavaScriptReplyProxy, id: Int, value: Any) = proxy.postMessage(JSONObject().put("id", id).put("ok", value).toString())
+    private fun fail(proxy: JavaScriptReplyProxy, id: Int, error: String) = proxy.postMessage(JSONObject().put("id", id).put("error", error).toString())
+    private fun emit(value: JSONObject) { page?.postMessage(value.toString()) }
+    private fun emitNow() { emit(now().put("event", "now")) }
+    private fun now(): JSONObject {
+        val c = controller
+        val extra = c?.currentMediaItem?.mediaMetadata?.extras
+        return JSONObject().put("playing", c?.isPlaying ?: false).put("albumId", extra?.getString("albumId") ?: JSONObject.NULL)
+            .put("trackId", c?.currentMediaItem?.mediaId ?: JSONObject.NULL).put("at", (c?.currentPosition ?: 0L) / 1000.0)
+            .put("of", (c?.duration?.takeIf { it > 0 } ?: 0L) / 1000.0)
+    }
+    private fun onMessage(message: WebMessageCompat, proxy: JavaScriptReplyProxy) {
+        var id = -1
+        try {
+            val data = JSONObject(message.data ?: throw IllegalArgumentException())
+            id = data.getInt("id")
+            when (data.getString("do")) {
+                "hello" -> { page = proxy; reply(proxy, id, JSONObject().put("version", BuildConfig.VERSION_NAME)
+                    .put("android", "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
+                    .put("formats", formats())
+                    .put("now", now()).put("volume", volume()).put("insets", inset)) }
+                "choose" -> { if (pickerReply != null) throw IllegalStateException(); pickerReply = id to proxy; picker.launch(null) }
+                "keep" -> { val paths = data.getJSONArray("paths"); files.keep((0 until paths.length()).map { paths.getString(it) }.toSet()); reply(proxy, id, JSONObject()) }
+                "play" -> play(data, id, proxy)
+                "artwork" -> { artwork(data); reply(proxy, id, JSONObject()) }
+                "pause" -> { player().pause(); reply(proxy, id, JSONObject()) }
+                "resume" -> { player().play(); reply(proxy, id, JSONObject()) }
+                "skip" -> { val c = player(); val by = data.getInt("by"); require(by == 1 || by == -1); if (by == 1) c.seekToNextMediaItem() else if (c.currentPosition > 3000) c.seekTo(0) else c.seekToPreviousMediaItem(); reply(proxy, id, JSONObject()) }
+                "seek" -> { val at = data.getDouble("at"); require(at.isFinite() && at >= 0); player().seekTo((at * 1000).toLong()); reply(proxy, id, JSONObject()) }
+                "volume" -> { val level = data.getDouble("level"); require(level in 0.0..1.0); val audio = getSystemService(AUDIO_SERVICE) as AudioManager; audio.setStreamVolume(AudioManager.STREAM_MUSIC, (level * audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).toInt(), 0); reply(proxy, id, JSONObject()); emit(JSONObject().put("event", "volume").put("level", volume())) }
+                "open" -> { val uri = Uri.parse(data.getString("url")); require(uri.scheme == "https" && uri.host != null); startActivity(Intent(Intent.ACTION_VIEW, uri)); reply(proxy, id, JSONObject()) }
+                "leave" -> { reply(proxy, id, JSONObject()); moveTaskToBack(true) }
+                else -> fail(proxy, id, "bad")
+            }
+        } catch (_: org.json.JSONException) { fail(proxy, id, "bad") }
+          catch (_: IllegalArgumentException) { fail(proxy, id, "bad") }
+          catch (_: Exception) { fail(proxy, id, "failed") }
+    }
+    private fun player(): MediaController = controller ?: throw IllegalStateException("player not ready")
+    private fun formats(): JSONArray {
+        val types = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filterNot { it.isEncoder }
+            .flatMap { it.supportedTypes.toList() }.map { it.lowercase() }.toSet()
+        val result = mutableListOf("WAV")
+        for ((format, mime) in listOf("FLAC" to "audio/flac", "ALAC" to "audio/alac", "MP3" to "audio/mpeg", "AAC" to "audio/mp4a-latm", "Vorbis" to "audio/vorbis", "Opus" to "audio/opus")) {
+            if (mime in types) result.add(format)
+        }
+        return JSONArray(result)
+    }
+    private fun artwork(data: JSONObject) {
+        val c = player()
+        val item = c.currentMediaItem ?: return
+        if (item.mediaMetadata.extras?.getString("albumId") != data.getString("albumId")) return
+        val bytes = if (data.isNull("jpeg")) null else Base64.decode(data.getString("jpeg"), Base64.DEFAULT)
+        if (bytes != null) {
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            require(options.outMimeType == "image/jpeg" && options.outWidth in 1..512 && options.outHeight in 1..512)
+        }
+        val metadata = item.mediaMetadata.buildUpon().setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER).build()
+        c.replaceMediaItem(c.currentMediaItemIndex, item.buildUpon().setMediaMetadata(metadata).build())
+    }
+    private fun volume(): Double { val a = getSystemService(AUDIO_SERVICE) as AudioManager; return a.getStreamVolume(AudioManager.STREAM_MUSIC).toDouble() / a.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }
+    private fun play(data: JSONObject, id: Int, proxy: JavaScriptReplyProxy) {
+        val album = data.getJSONObject("album")
+        val tracks = data.getJSONArray("tracks")
+        val index = data.getInt("index")
+        val at = data.getDouble("at")
+        require(index in 0 until tracks.length() && at.isFinite() && at >= 0)
+        val paused = data.getBoolean("paused")
+        worker.execute {
+            try {
+                val playbackFiles = MusicFiles(applicationContext)
+                val items = (0 until tracks.length()).map { i ->
+                    val t = tracks.getJSONObject(i)
+                    val e = playbackFiles.resolve(t.getString("path")); require(!e.dir)
+                    val extras = Bundle().apply { putString("albumId", album.getString("id")); putString("path", t.getString("path")) }
+                    val metadata = MediaMetadata.Builder().setTitle(t.getString("title")).setAlbumTitle(album.getString("title"))
+                        .setArtist(album.getString("artist")).setExtras(extras).build()
+                    val clip = MediaItem.ClippingConfiguration.Builder().setStartPositionMs((t.optDouble("from", 0.0) * 1000).toLong())
+                    if (t.has("to")) clip.setEndPositionMs((t.getDouble("to") * 1000).toLong())
+                    MediaItem.Builder().setUri(e.uri).setMediaId(t.getString("id")).setMediaMetadata(metadata).setClippingConfiguration(clip.build()).build()
+                }
+                runOnUiThread { try { val c = player(); c.setMediaItems(items, index, (at * 1000).toLong()); c.prepare(); c.playWhenReady = !paused; reply(proxy, id, JSONObject()) } catch (_: Exception) { fail(proxy, id, "failed") } }
+            } catch (_: Exception) { runOnUiThread { fail(proxy, id, "failed") } }
+        }
+    }
+}
