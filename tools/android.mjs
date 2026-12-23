@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { aroundDisc, discNow } from './hand.mjs'
+import { startTurn } from './android-turn.mjs'
 import { FOLDER, INSETS, openPhone } from './made-phone.mjs'
 
 const { values } = parseArgs({ options: { gpu: { type: 'boolean' }, shots: { type: 'boolean' }, discs: { type: 'string', default: '40' } } })
@@ -135,7 +136,7 @@ try {
   assert.ok(flown.goal >= slow.goal + (values.gpu ? 3 : 1), `thrown from ${slow.goal}, it stopped at ${flown.goal}`)
   await wait(900)
   const [a, b] = [await page.touchscreen.touchStart(170, 420), await page.touchscreen.touchStart(220, 420)]
-  for (let i = 1; i <= 10; i++) {
+  for (let i = 1; i <= 12; i++) {
     await a.move(170 - i * 6, 420)
     await b.move(220 + i * 6, 420)
     await wait(16)
@@ -143,6 +144,7 @@ try {
   await a.end()
   await b.end()
   const close = await until((s) => s.zoom > 1.3, 'two fingers bring it closer')
+  assert.ok(close.zoom <= 3.5, 'the phone pinch went past its stop')
   assert.equal(close.out, false, 'two fingers took a disc out')
   await pressBack()
   await until((s) => s.zoom === 1, 'Back leaves the zoom')
@@ -155,8 +157,31 @@ try {
   await wait(1300)
   await shot('out')
   await page.touchscreen.tap(196, 400)
-  await until((s) => s.open > 0.98, 'another opens it')
-  await wait(500)
+  await until((s) => s.open === 1, 'another opens it')
+  // The buttons themselves animate while they fade. Count only the case.
+  await page.waitForFunction(() => {
+    const { cds } = /** @type {any} */ (window)
+    return !cds.hud.shown() && !cds.glass.changing()
+  })
+  // Across the lid, below the hinge. On a tall phone the lower edge used to reach
+  // the hidden controls after a few degrees, rejecting every move after that.
+  const drawn = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  const turnLid = async (/** @type {number} */ left, /** @type {number} */ y) => {
+    await page.evaluate(startTurn)
+    const swipe = await page.touchscreen.touchStart(left, y)
+    for (let x = left + 20; x <= left + 160; x += 20) {
+      await swipe.move(x, y)
+      await drawn()
+    }
+    await swipe.end()
+    const turn = await page.evaluate(() => /** @type {any} */ (window).finishTurn())
+    assert.ok(turn.rotation > 1 && turn.poses >= 7, `the open case stopped following the finger: ${JSON.stringify(turn)}`)
+    await drawn()
+    return turn
+  }
+  const turn = await turnLid(118, 511)
+  assert.ok(turn.frames <= turn.poses + 2, `the held case kept drawing: ${JSON.stringify(turn)}`)
+  assert.equal(turn.lists, 1, 'the tracks remain printed during the turn')
   await pressPlay()
   await until(() => phone.playing && phone.artwork?.length > 100, 'it plays')
   assert.equal(phone.songs.length, 9)
@@ -183,7 +208,6 @@ try {
     w.ticks = []
     navigator.vibrate = (/** @type {any} */ ms) => Boolean(w.ticks.push(ms))
   })
-  const drawn = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   const { round, beside } = await aroundDisc(page)
   const before = await discNow(page)
   const sum = () => phone.turns.reduce((a, b) => a + b, 0)
@@ -377,6 +401,11 @@ try {
   await until((s) => s.open > 0.98, 'open, on its side')
   await wait(600)
   await shot('landscape-open')
+  // On its side the controls can overlap the lid even at rest. Turn it while
+  // they are visible, keeping the finger to the left of the playing disc.
+  await page.evaluate(() => /** @type {any} */ (window).cds.hud.come(10000))
+  await wait(600)
+  await turnLid(203, 196)
   await pressWords()
   await wait(1600)
   await shot('landscape-words')

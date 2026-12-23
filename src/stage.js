@@ -159,6 +159,7 @@ export async function createStage(canvas, { light: modest = () => false, phone =
   }
 
   const size = new Vector2(1, 1)
+  const zoomPixels = new Vector2(1, 1)
   const shared = {
     uClose: { value: 0 },
     uDisc: { value: DISC },
@@ -514,6 +515,10 @@ export async function createStage(canvas, { light: modest = () => false, phone =
       renderer.setPixelRatio(shows)
       renderer.setSize(w, h, false)
     }
+    // A slower frame must not let a pinch go past what the print can show when the
+    // phone draws at full quality again. Keep the PC's existing drawing dimensions.
+    if (phone) zoomPixels.set(w, h).multiplyScalar(ratio * fineness(own, 1)).floor()
+    else zoomPixels.set(renderer.domElement.width, renderer.domElement.height).min(size)
     finished.setSize(stretched ? size.x : 1, stretched ? size.y : 1)
     // Asking the card waits for all it has been given to do, half a second when it is slow. What has fitted once is not asked again.
     const asks = size.x * size.y * samples > room
@@ -991,13 +996,13 @@ export async function createStage(canvas, { light: modest = () => false, phone =
   }
 
   /**
-   * Where a case's disc is in the picture, and how many of the pixels drawn it would take without the zoom.
+   * Where a case's disc is and its diameter without zoom, at full quality on a phone.
    * @param {Placed} c @returns {{ x: number, y: number, size: number }}
    */
   function discAt(c) {
     setMatrices(c)
     const at = (/** @type {number} */ dx, /** @type {number} */ dy) => new Vector3(DISC.x + dx, DISC.y + dy, 0.16).applyMatrix4(caseMatrix).project(camera)
-    const [w, h] = [Math.min(renderer.domElement.width, size.x) / 2, Math.min(renderer.domElement.height, size.y) / 2]
+    const [w, h] = [zoomPixels.x / 2, zoomPixels.y / 2]
     let widest = 0
     for (let a = 0; a < Math.PI; a += Math.PI / 8) {
       const [dx, dy] = [Math.cos(a) * DISC_RADIUS, Math.sin(a) * DISC_RADIUS]
