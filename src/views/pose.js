@@ -5,8 +5,8 @@ import { Euler, MathUtils, Quaternion } from 'three'
 /**
  * The case being placed: its album's own chances, three numbers from 0 to 1 that never change, the
  * number of its place in the row, how far the hand has pulled the picture down, in rows,
- * which row it is in when that does not come from the offset, and whether it is seen on a phone held upright.
- * @typedef {{ chance: [number, number, number], slot: number, side: number, row?: number, light?: boolean, upright?: boolean }} Which
+ * and which row it is in when that does not come from the offset.
+ * @typedef {{ chance: [number, number, number], slot: number, side: number, row?: number, light?: boolean }} Which
  */
 /**
  * Where a text stands on a case, in the case's own centimetres: the point of the line it is written on,
@@ -30,6 +30,7 @@ import { Euler, MathUtils, Quaternion } from 'three'
  *   dim?: number,
  *   rows?: number,
  *   guide?: Spot[],
+ *   whole?: boolean,
  * }} View
  *   `fov`: the lens, its vertical angle; `reach`: cases drawn before and after the one in focus, past
  *   which they are off screen; `short`: the same for light drawing, if it is another; `pull`: places moved per pixel of drag, across and down; `arrive`: the
@@ -37,7 +38,8 @@ import { Euler, MathUtils, Quaternion } from 'three'
  *   stands out, where its disc is hard to see; `spines`: what is looked at is the spine; `dim`: how much
  *   the cases' top walls hold back their light; `rows`: they lie in rows of this
  *   many, dragged both ways, and `pull` down is in rows
- *   `guide`: where the group's letter or year stands on the first case of each, the best place first
+ *   `guide`: where the group's letter or year stands on the first case of each, the best place first; `whole`: the
+ *   case in focus is seen from side to side on a phone too, from further back
  */
 
 export const DEG = MathUtils.DEG2RAD

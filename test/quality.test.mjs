@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createQuality, finest, fineness, isModest, LEVELS, needs, LIGHT, shownOf } from '../src/quality.js'
+import { createQuality, finest, fineness, isModest, LEVELS, needs, LIGHT, shownOf, PHONE } from '../src/quality.js'
 
 /**
  * Plays `seconds` of movement. @param {ReturnType<typeof createQuality>} q @param {number} seconds
@@ -191,4 +191,14 @@ test('on a screen of 144 a second it is sharp again once it moves evenly, though
   const { changes } = clock
   play(q, 600, (level) => [40, 15, 12, 9][level], clock)
   assert.ok(clock.changes - changes < 12, `${clock.changes - changes} changes in ten minutes`)
+})
+
+test('a phone draws sharper than before at every step, and never more than the budget', () => {
+  const ratio = 2.75
+  const own = (393 * 851 * ratio * ratio) / 1e6
+  PHONE.forEach(({ sharp }, i) => {
+    const [is, was] = [ratio * fineness(own, sharp), 2 * fineness(own * (2 / ratio) ** 2, (LIGHT[i] ?? LIGHT[LIGHT.length - 1]).sharp)]
+    assert.ok(is > was, `step ${i}: ${is} for each of the page's pixels, and it was ${was}`)
+    assert.ok((is / ratio) ** 2 * own < 2.08)
+  })
 })

@@ -17,7 +17,7 @@ on:
       - test/android*
       - test/fixtures/**
       - tools/android*.mjs
-      - tools/made.mjs
+      - tools/made*.mjs
       - web/discs/covers/**
 
 permissions:

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Vector3 } from 'three'
-import { albumAt, CLOSE_UP, lensAt, lensFor, only, poseAt as poseOf, poseBetween as between, reachOf, readIn, REST, restIn, viewOf } from '../src/layouts.js'
+import { albumAt, CLOSE_UP, lensAt, lensFor, only, poseAt as poseOf, poseBetween as between, reachOf, readIn, REST, restIn, viewOf, windowOn } from '../src/layouts.js'
 import { VIEWS as ALL } from '../src/views/index.js'
 import { along } from '../src/views/pose.js'
 
@@ -117,20 +117,55 @@ test('lyrics framing stacks vertically in portrait windows and stays side-by-sid
   assert.ok(landscape.pivot > 0)
 })
 
-test('on a phone held upright the cascade is whole from side to side and stays under the bar, and elsewhere it is as it was', () => {
-  const view = viewOf('skewed')
-  const across = 15.5 * 0.7 // centimetres from the middle to the side of the narrowest picture
-  const corners = [-7.1, 7.1].flatMap((x) => [-6.2, 6.2].map((y) => new Vector3(x, y, 0)))
-  for (let slot = -4; slot <= 8; slot += 0.5) {
-    const { position, quaternion } = view.place(slot, { chance: [0, 0, 0], slot, side: 0, upright: true })
-    for (const corner of corners) {
-      const at = corner.clone().applyQuaternion(quaternion).add(position)
-      const nearer = 158.5 / -at.z
-      assert.ok(Math.abs(at.x * nearer) < across + 0.4, `${slot} goes out by the side: ${at.x * nearer}`)
-      assert.ok(at.y * nearer < (across / (360 / 800)) * 0.84, `${slot} goes under the bar: ${at.y * nearer}`)
+/** Where a point of the case in focus is seen, in half pictures, as the stage has it. @param {string} id @param {number} aspect @param {boolean} phone @param {number} [o] */
+function seenAt(id, aspect, phone, o = 0) {
+  const view = viewOf(id)
+  const { wide, x, back } = windowOn(only(id), aspect, phone)
+  const high = Math.tan((lensFor(view.fov, aspect, wide) * Math.PI) / 360)
+  const { position, quaternion } = view.place(o, { chance: [0.5, 0.5, 0.5], slot: o, side: 0 })
+  return [-7.1, 7.1].flatMap((cx) => [-6.2, 6.2].map((cy) => {
+    const p = new Vector3(cx, cy, 0).applyQuaternion(quaternion).add(position)
+    const far = back - p.z
+    return [p.x / far / high / aspect + x, p.y / far / high]
+  }))
+}
+
+test('the PC sees each view as ever: the same places, lens and window at any width', () => {
+  const places = {
+    skewed: [3.58, -1.18, -156.6, 5.57, 7.36, -166.86],
+    wave: [1.6, 1.9, -45.3, 7.4, -6.9, -54],
+    shelf: [0, 0, -33.3, 8.54, 0, -37.06],
+    arc: [-0.25, 0.4, -33, 31, 11, -38],
+    crate: [0, 0.15, -33.33, 0, 3.09, -40.98],
+    floor: [0, 0, -36, 30.6, 0, -44.4]
+  }
+  for (const [id, seen] of Object.entries(places)) {
+    assert.deepEqual([0, 2].flatMap((o) => viewOf(id).place(o, { chance: [0.5, 0.5, 0.5], slot: o, side: 0 }).position.toArray().map((n) => Number(n.toFixed(2)))), seen, id)
+    for (const aspect of [0.45, 0.69, 1, 16 / 9, 21 / 9]) assert.deepEqual(windowOn(only(id), aspect, false), { wide: 0.7, x: 0, back: 0 })
+  }
+  assert.deepEqual(windowOn(only('arc'), 20 / 9, true), { wide: 0.7, x: 0, back: 0 }, 'and a phone on its side too')
+})
+
+test('a phone held upright is a tall window on the PC\'s own picture, before the case in focus', () => {
+  for (const id of VIEWS) for (const aspect of [360 / 800, 393 / 851, 412 / 915]) {
+    const { back } = windowOn(only(id), aspect, true)
+    assert.ok(['arc', 'crate', 'floor'].includes(id) || back === 0, `${id} goes back`)
+    const xs = seenAt(id, aspect, true).map(([x]) => x)
+    const [left, right] = [Math.min(...xs), Math.max(...xs)]
+    assert.ok(Math.abs(left + right) < 0.06, `${id} is not in the middle: ${left} to ${right}`)
+    if (viewOf(id).whole) assert.ok(right - left > 1.6 && right - left < 1.82, `${id} takes ${(right - left) / 2} of the width`)
+    if (back) continue
+    // As large and as far from each other as in the PC's window of the same height.
+    const ofHeight = (/** @type {number[][]} */ all, /** @type {number} */ wide) => all.map(([x, y]) => [x * wide, y])
+    for (const o of [0, 1, 2]) {
+      const [phone, pc] = [ofHeight(seenAt(id, aspect, true, o), aspect), ofHeight(seenAt(id, 16 / 9, false, o), 16 / 9)]
+      const aside = phone[0][0] - pc[0][0]
+      phone.forEach(([x, y], i) => {
+        near(y, pc[i][1], 1e-9, `${id}, case ${o}`)
+        near(x - aside, pc[i][0], 1e-9, `${id}, case ${o}`)
+      })
     }
   }
-  assert.deepEqual(view.place(2, { chance: [0, 0, 0], slot: 2, side: 0 }).position.toArray().map((n) => Number(n.toFixed(2))), [5.57, 7.36, -166.86])
 })
 
 test('on a phone on its side the case takes most of the height, clear of the menu\'s button, and a window of the PC keeps its lens', () => {

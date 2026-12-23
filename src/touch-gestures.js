@@ -40,6 +40,8 @@ export const FLING_WINDOW_MS = 80
  *   playDisc: (disc: number) => void,
  *   toggleLid: () => void,
  *   hudTap: () => void,
+ *   onEdge: (y: number) => boolean,
+ *   hudBring: () => void,
  *   goToSounding: () => void,
  *   zoomBy: (times: number, nx: number, ny: number) => void,
  *   zoomOut: () => void,
@@ -303,17 +305,19 @@ export function createTouchGestures(hooks) {
     hooks.wake()
     if (!wasTap || v.busy) return
 
+    // The bottom edge is always the controls', with a case under it or not: nobody has to find an empty place.
+    const low = hooks.onEdge(y)
     // Tap resolution: tracklist inside open lid MUST NEVER fall through to toggleLid().
-    if (v.chosen && v.opening && hooks.onList(x, y)) {
+    if (!low && v.chosen && v.opening && hooks.onList(x, y)) {
       const row = hooks.trackAt(x, y)
       if (row >= 0) hooks.playTrack(row)
       return
     }
-    if (v.chosen && v.opening) {
+    if (!low && v.chosen && v.opening) {
       const disc = hooks.onDisc(x, y)
       if (disc >= 0) return hooks.playDisc(disc)
     }
-    const picked = hooks.pick(x, y)
+    const picked = low ? -1 : hooks.pick(x, y)
     if (picked < 0) {
       const isDouble = time - missedAt < DOUBLE_TAP_MS && Math.hypot(x - missedX, y - missedY) < DOUBLE_TAP_DIST
       missedAt = isDouble ? -Infinity : time
@@ -322,7 +326,8 @@ export function createTouchGestures(hooks) {
       if (isDouble) {
         if (v.zoom > 1) hooks.zoomOut()
         else hooks.goToSounding()
-      } else hooks.hudTap()
+      } else if (low) hooks.hudBring()
+      else hooks.hudTap()
       return
     }
     if (v.chosen) hooks.toggleLid()

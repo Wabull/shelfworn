@@ -1,0 +1,136 @@
+// The page of the Android app in a hidden browser, as on a telephone, with a made-up Android half: the same bridge,
+// over a made-up collection, and a player that only counts the time.
+import { cp, mkdir, mkdtemp, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { extname, join, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import puppeteer from 'puppeteer-core'
+import { buildPage, version } from '../android/web/build.mjs'
+import { CHROME, FAST_CARD, onlyHere, waitFromOutside } from './browser.mjs'
+import { flacFile, wordsFile } from './made.mjs'
+
+export const FOLDER = '/Internal storage/Music'
+export const INSETS = { top: 32, right: 0, bottom: 24, left: 0 }
+
+/** @param {{ gpu?: boolean | 'integrated', discs?: number, scale?: number, more?: string[], given?: string }} [how] `given`: a page already made, instead of this one's; `scale`: the screen's pixels for each of the page's */
+export async function openPhone({ gpu = false, discs = 40, scale = gpu ? 2.75 : 1, more = [], given } = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'shelfworn-android-'))
+  const [web, music, profile] = ['web', 'Music', 'profile'].map((name) => join(root, name))
+
+  // --- A collection ------------------------------------------------------------------------------------------
+  const drawn = fileURLToPath(new URL('../web/discs/covers/', import.meta.url))
+  const covers = await readdir(drawn)
+  await Promise.all([given ? cp(given, web, { recursive: true }) : buildPage(web), ...Array.from({ length: discs }, async (_, i) => {
+    const dir = join(music, `Artist ${String(i % 17).padStart(2, '0')}`, `${1970 + (i % 50)} - Album ${i}`)
+    await mkdir(dir, { recursive: true })
+    await cp(join(drawn, covers[i % covers.length]), join(dir, 'cover.webp'))
+    await writeFile(join(dir, '01.lrc'), wordsFile(true))
+    await writeFile(join(dir, '02.lrc'), wordsFile(false))
+    for (let n = 1; n <= 9; n++) await writeFile(join(dir, `0${n}.flac`), flacFile({ artist: `Artist ${i % 17}`, album: `Album ${i}`, title: `Song ${n}`, number: n, year: 1970 + (i % 50) }, { seconds: 180 }))
+  })])
+
+  // --- The Android half, made up -----------------------------------------------------------------------------
+  /** @type {Record<string, string>} */
+  const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.glb': 'model/gltf-binary', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
+  /** What the page asked of the internet. @type {string[]} */
+  const lookups = []
+  const server = createServer(async (req, res) => {
+    const { pathname, searchParams } = new URL(req.url ?? '/', 'http://here')
+    const send = (/** @type {number} */ status, /** @type {string | Uint8Array} */ body, type = 'application/json', more = {}) => void res.writeHead(status, { 'content-type': type, ...more }).end(body)
+    const path = searchParams.get('path') ?? ''
+    const inside = path === FOLDER || path.startsWith(`${FOLDER}/`)
+    const file = join(music, path.slice(FOLDER.length))
+    const says = async (/** @type {string} */ at) => {
+      const s = await stat(at)
+      return s.isDirectory() ? { dir: true, size: 0, mtime: 0 } : { dir: false, size: s.size, mtime: Math.round(s.mtimeMs) }
+    }
+    try {
+      if (pathname === '/native/ask') {
+        lookups.push(searchParams.get('url') ?? '')
+        return send(503, '{"error":"away"}')
+      }
+      if (pathname.startsWith('/native/')) {
+        if (!inside || path.includes('..')) return send(403, '{"error":"closed"}')
+        if (pathname === '/native/list') return send(200, JSON.stringify({ entries: await Promise.all((await readdir(file)).map(async (name) => ({ name, ...await says(join(file, name)) }))) }))
+        if (pathname === '/native/stat') return send(200, JSON.stringify(await says(file)))
+        const handle = await open(file)
+        const { size } = await handle.stat()
+        const bytes = Buffer.alloc(Math.max(0, Math.min(Number(searchParams.get('length')), size - Number(searchParams.get('from')))))
+        if (bytes.length) await handle.read(bytes, 0, bytes.length, Number(searchParams.get('from')))
+        await handle.close()
+        return send(200, bytes, 'application/octet-stream', { 'x-size': size })
+      }
+      const own = join(web, pathname === '/' ? 'index.html' : pathname)
+      if (!own.startsWith(web + sep)) return send(403, '')
+      send(200, await readFile(own), TYPES[extname(own)] ?? 'application/octet-stream')
+    } catch {
+      send(404, '{"error":"gone"}')
+    }
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(null)))
+  const { port } = /** @type {import('node:net').AddressInfo} */ (server.address())
+
+  /** @typedef {import('../android/web/bridge.js').Song} Song */
+  const phone = {
+    /** Every order, in turn. @type {string[]} */
+    heard: [], kept: /** @type {string[]} */ ([]), opened: /** @type {string[]} */ ([]), artwork: '', volume: 0.5,
+    albumId: /** @type {string | null} */ (null), songs: /** @type {Song[]} */ ([]), index: 0, playing: false, at: 0, since: 0,
+    place: () => phone.at + (phone.playing ? (performance.now() - phone.since) / 1000 : 0),
+    now: () => ({ playing: phone.playing, albumId: phone.albumId, trackId: phone.songs[phone.index]?.id ?? null, at: phone.place(), of: phone.songs[phone.index]?.seconds ?? 0 }),
+    move(/** @type {Partial<{ index: number, playing: boolean, at: number }>} */ to) {
+      Object.assign(phone, { at: phone.place(), ...to, since: performance.now() })
+      void tellPage({ event: 'now', ...phone.now() })
+    }
+  }
+  /** @param {any} how @returns {unknown} */
+  function obey(how) {
+    phone.heard.push(how.do)
+    if (how.do === 'hello') return { version, android: '15 (API 35)', formats: ['FLAC', 'MP3', 'AAC', 'Vorbis', 'Opus', 'WAV'], now: phone.now(), volume: phone.volume, insets: INSETS }
+    if (how.do === 'choose') return { path: FOLDER }
+    if (how.do === 'keep') phone.kept = how.paths
+    if (how.do === 'play') {
+      Object.assign(phone, { albumId: how.album.id, songs: how.tracks, playing: false })
+      phone.move({ index: how.index, at: how.at, playing: !how.paused })
+    }
+    if (how.do === 'artwork') phone.artwork = how.jpeg
+    if (how.do === 'pause') phone.move({ playing: false })
+    if (how.do === 'resume') phone.move({ playing: true })
+    if (how.do === 'skip') phone.move({ index: Math.max(0, Math.min(phone.songs.length - 1, phone.index + how.by)), at: 0 })
+    if (how.do === 'seek') phone.move({ at: how.at })
+    if (how.do === 'volume') phone.volume = how.level
+    if (how.do === 'open') phone.opened.push(how.url)
+    return {}
+  }
+
+  const browser = await puppeteer.launch({
+    executablePath: CHROME, headless: true, userDataDir: profile,
+    defaultViewport: { width: 393, height: 851, deviceScaleFactor: scale, isMobile: true, hasTouch: true },
+    args: [...more, onlyHere(), '--lang=en-US', '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(gpu ? FAST_CARD.map((a) => (gpu === 'integrated' ? a.replace('high_performance', 'low_power') : a)) : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'])]
+  })
+  const page = await browser.newPage()
+  waitFromOutside(page)
+  /** @type {string[]} */
+  const wrong = []
+  page.on('pageerror', (e) => wrong.push(e instanceof Error ? e.stack ?? String(e) : String(e)))
+  page.on('console', (m) => m.type() === 'error' && wrong.push(m.text()))
+  await page.exposeFunction('orderOfThePage', async (/** @type {string} */ text) => {
+    const how = JSON.parse(text)
+    await tellPage({ id: how.id, ok: obey(how) })
+  })
+  await page.evaluateOnNewDocument(() => {
+    sessionStorage.setItem('signed', '1')
+    const w = /** @type {any} */ (window)
+    w.android = { postMessage: (/** @type {string} */ text) => void w.orderOfThePage(text), onmessage: null }
+  })
+  const tellPage = (/** @type {unknown} */ what) => page.evaluate((text) => /** @type {any} */ (window).android?.onmessage?.({ data: text }), JSON.stringify(what)).catch(() => {})
+
+  const close = async () => {
+    await Promise.race([browser.close(), new Promise((resolve) => setTimeout(resolve, 4000))])
+    browser.process()?.kill()
+    server.close()
+    server.closeAllConnections()
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
+  }
+  return { page, phone, port, lookups, wrong, tellPage, close }
+}

@@ -35,6 +35,52 @@ export const standBack = (/** @type {number} */ fov) => 15.5 / halfTan(fov)
 /** The lens for a window narrower than the picture needs, by its width over its height: it sees as much from side to side as one just wide enough. @param {number} fov @param {number} aspect @param {number} needs */
 export const lensFor = (fov, aspect, needs) => (aspect < needs ? (2 / DEG) * Math.atan((halfTan(fov) * needs) / aspect) : fov)
 
+/** The narrowest window the views fit in, by its width over its height: in a narrower one they are seen smaller. */
+export const ACROSS = 0.7
+/** How much of a phone's width the case in focus takes where it has to be whole. */
+const FITS = 0.88
+/** From where to where the case in focus goes in a view's picture, in half pictures of its height, with the viewer so many centimetres further back. @param {View} view @param {number} back */
+function sidesOf(view, back) {
+  const { position, quaternion } = view.place(0, { chance: [0.5, 0.5, 0.5], slot: 0, side: 0 })
+  const all = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+    const p = new Vector3(i & 1 ? 7.1 : -7.1, i & 2 ? 6.2 : -6.2, i & 4 ? 0.5 : -0.5).applyQuaternion(quaternion).add(position)
+    return p.x / (back - p.z) / halfTan(view.fov)
+  })
+  return [Math.min(...all), Math.max(...all)]
+}
+/** For the last width asked. @type {{ aspect: number, views: Map<string, { x: number, back: number }> }} */
+let windows = { aspect: 0, views: new Map() }
+function windowsFor(/** @type {number} */ aspect) {
+  if (windows.aspect !== aspect) windows = { aspect, views: new Map(VIEWS.map((v) => {
+    let [near, far] = [0, 60]
+    const fits = (/** @type {number} */ back) => {
+      const [left, right] = sidesOf(v, back)
+      return right - left <= 2 * aspect * FITS
+    }
+    if (!v.whole || fits(0)) far = 0
+    for (let i = 0; i < 20 && far; i++) {
+      const middle = (near + far) / 2
+      if (fits(middle)) far = middle
+      else near = middle
+    }
+    const [left, right] = sidesOf(v, far)
+    return [v.id, { x: (left + right) / 2, back: far }]
+  })) }
+  return windows.views
+}
+/**
+ * How the views are seen. A phone held upright is a tall window on the PC's own picture: nothing in it is bent nor
+ * closer together, what does not fit stays outside, and the window is before the case in focus. Where that case would
+ * not fit the viewer goes straight back.
+ * @param {Mix} mix @param {number} aspect @param {boolean} phone
+ * @returns {{ wide: number, x: number, back: number }} `wide`: as for the lens; `x`: how far the picture goes, in half windows; `back`: how far the viewer goes, in centimetres
+ */
+export function windowOn(mix, aspect, phone) {
+  if (!phone || aspect >= ACROSS) return { wide: ACROSS, x: 0, back: 0 }
+  const of = windowsFor(aspect)
+  return { wide: 0, x: -share(mix, (v) => of.get(v.id)?.x ?? 0) / aspect, back: share(mix, (v) => of.get(v.id)?.back ?? 0) }
+}
+
 /** How much of each view there is in the picture: one of them 1 at rest, shared while it changes. By the views' ids. @typedef {Record<string, number>} Mix */
 
 /** @param {string} [id] @returns {Mix} */

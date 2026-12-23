@@ -5,12 +5,12 @@ import { seeded } from './art.js'
 import { keyGroups } from './keys.js'
 import { createLyrics } from './lyrics.js'
 import { createVerses, ROOM, seenAt } from './verses.js'
-import { albumAt, CLOSE_UP, lensAt, only, poseAmong, poseBetween, readIn, REST, reachOf, restIn, share, viewOf } from './layouts.js'
+import { albumAt, CLOSE_UP, lensAt, only, poseAmong, poseBetween, readIn, REST, reachOf, restIn, share, viewOf, windowOn } from './layouts.js'
 import { groups, orderFor, ORDERS, placeOncePerGroup } from './order.js'
 import { askOnlineConsent, fill, forVersion, libraryNow, openMusic } from './library.js'
 import { headset } from './players/headset.js'
 import { createPlayer } from './players/player.js'
-import { createQuality, finest, isModest, LIGHT, needs } from './quality.js'
+import { createQuality, finest, isModest, LIGHT, needs, PHONE } from './quality.js'
 import { cadence, change, choose as chooseVideo, every, ladder, pick, PRESETS, qualityMode, read as readVideo, valuesOf, write as writeVideo } from './video.js'
 import { reportAddress } from './report.js'
 import { createRows } from './rows.js'
@@ -83,7 +83,7 @@ const folders = { away: /** @type {Set<string>} */ (new Set()) }
 const touched = matchMedia('(pointer: coarse)').matches
 /** Whether it is held in the hand: a small screen, and less memory. */
 const handheld = touched && Math.min(screen.width, screen.height) <= 600
-const KEEP = handheld ? 36 : 72 // skins kept on the graphics card; the ones not seen for longest go first
+const KEEP = handheld ? 20 : 72 // skins kept on the graphics card; the ones not seen for longest go first
 
 /** The video settings: what was said, and for this card what they come to. */
 let video = readVideo(remember('video'))
@@ -107,6 +107,7 @@ const isDouble = (album) => album.discs === 2
 if (query.has('skin')) setSkin(query.get('skin') ?? '')
 const stage = await createStage(canvas, {
   doubles: albums.some(isDouble),
+  phone: handheld,
   light: (card) => lightWith(valuesOf(video, card, weak)),
   taken() {
     clearTimeout(unanswered)
@@ -135,7 +136,7 @@ let [LIST_PRINT, CLOSE_PRINT] = printsFor(light)
 /** What is drawn with now. */
 let values = valuesOf(video, stage.card, weak)
 /** The levels of quality it moves along. Away from the PC the page has its own. @type {import('./quality.js').Level[]} */
-let levels = away ? LIGHT : ladder(values).map((level) => video.preset === 'auto' ? level : { ...level, fullSize: true })
+let levels = away ? handheld ? PHONE : LIGHT : ladder(values).map((level) => video.preset === 'auto' ? level : { ...level, fullSize: true })
 /** For the tools: `?sharp=1.25` draws always the same. */
 const fixed = query.has('sharp') ? { ...levels[0], sharp: Number(query.get('sharp')) } : null
 /** Quality stepping and starting level for the current video settings. */
@@ -160,6 +161,8 @@ function fit() {
 let owed = 0
 /** Milliseconds more for a finer one: nothing is wrong, and making its buffers in the middle of a movement costs two pictures. */
 const FINER_WAITS = 3000
+/** A phone waits for the hand to go and for all to stand still: there it would be seen. */
+const finerWaits = handheld ? Infinity : FINER_WAITS
 /** Megabytes of the card the buffers take. */
 let taken = 0
 const need = () => needs(canvas.clientWidth, canvas.clientHeight, devicePixelRatio, levels)
@@ -227,8 +230,8 @@ function nextToPaint() {
   }
 }
 
-const MOVING = 1.5e6 // bytes of textures that go to the card with each picture
-const RESTING = 8e6
+const MOVING = handheld ? 5e5 : 1.5e6 // bytes of textures that go to the card with each picture
+const RESTING = handheld ? 2e6 : 8e6
 let feeding = false
 /** Gives a texture to the card a little with each picture, and faster when there are none. @param {import('three').DataTexture} texture */
 function send(texture) {
@@ -278,6 +281,7 @@ async function makeNext() {
 
 // The person's choice of skin, for every view, or of the prints' size: what is on the screen is made again, one case after another.
 function paintAgain() {
+  dropReady()
   dropNear(() => false)
   const c = state.chosen
   if (c) {
@@ -290,7 +294,7 @@ function paintAgain() {
 onSkinChange(paintAgain)
 
 // Zoomed in, the few cases looked at get finer textures, and lose them when the picture goes back.
-const NEAR = { most: 4, print: away || handheld ? CLOSE_PRINT : 2048, spine: 384, list: 2816 }
+const NEAR = { most: 4, print: away || handheld ? CLOSE_PRINT : 2048, spine: 384, list: handheld ? 2048 : 2816 }
 /** @type {Map<string, { skin: Skin | null }>} */
 const near = new Map()
 
@@ -304,7 +308,8 @@ function dropNear(/** @type {(id: string) => boolean} */ keep) {
 
 /** Asks for the finer textures of what is in the middle of the picture, one at a time. */
 async function lookNear() {
-  if (zoom.toZ < 1.15) return dropNear(() => false)
+  // Where they are no finer than those of a case close up, that one has them already.
+  if (zoom.toZ < 1.15 || (state.chosen && NEAR.print === CLOSE_PRINT)) return dropNear(() => false)
   const inSight = placed.map((p) => ({ id: p.album, at: stage.discAt(p) })).filter(({ at }) => Math.max(Math.abs(at.x), Math.abs(at.y)) < 1.6)
   const ids = [...new Set(inSight.sort((a, b) => Math.hypot(a.at.x, a.at.y) - Math.hypot(b.at.x, b.at.y)).map((p) => p.id))].slice(0, NEAR.most)
   dropNear((id) => ids.includes(id))
@@ -730,6 +735,7 @@ function nearSoon() {
 async function fineList() {
   const c = state.chosen
   const list = c?.list
+  if (handheld && !c?.opening) return // under the lid nobody reads it
   const wide = zoom.toZ > 1.3 ? NEAR.list : 1408
   if (!c || !list || list.wide === wide) return
   list.wide = wide
@@ -953,33 +959,49 @@ function arrange() {
   const reach = /** @type {[number, number]} */ ([before - Math.min(0, beside), after + Math.max(0, beside)])
   const inReach = rows.inReach(state.scroll, ...reach)
   // The ones nearest the focus are made first.
-  const nearest = [...inReach].sort((a, b) => Math.abs(a.slot - state.scroll) - Math.abs(b.slot - state.scroll))
+  const byFocus = [...inReach].sort((a, b) => Math.abs(a.slot - state.scroll) - Math.abs(b.slot - state.scroll))
+  /** @type {Map<(typeof inReach)[number], import('./layouts.js').Pose>} */
+  const posed = new Map(handheld ? inReach.map((each) => [each, poseOf(each)]) : [])
+  if (handheld) stage.lookFrom(shelfView())
+  // A phone's window is narrow: it loads what is seen through it, or soon will be, and not all in reach.
+  const nearest = handheld ? byFocus.filter((each) => stage.inFrame(/** @type {import('./layouts.js').Pose} */ (posed.get(each)), 0.3)) : byFocus
   wanted = [...new Set([...(snake.on ? inSnake() : []), ...nearest.map(({ album }) => album)])]
   void makeNext()
-  for (const { album, slot, at } of inReach) {
-    const { id } = album
-    const skin = skinOf(album)
-    if (!skin) continue
+  /** Where a case goes. @param {(typeof inReach)[number]} each */
+  function poseOf({ album, at }) {
     const { mix: parts, shares } = pastFor(at.reduce((sum, { o, share }) => sum + share * Math.min(12, Math.abs(o)), 0))
-    const chance = chances.get(id) ?? [0.5, 0.5, 0.5]
+    const chance = chances.get(album.id) ?? [0.5, 0.5, 0.5]
     const pose = poseAmong(
       at.map((l) => ({
         share: shares[l.layer] ?? 0,
-        pose: () => poseBetween(parts, l.o, state.since, fov, { chance, slot: l.slot, side: state.side, light, upright: handheld && aspect() < 0.8, row: rowFor(`${l.layer} ${l.slot}`, l.o) })
+        pose: () => poseBetween(parts, l.o, state.since, fov, { chance, slot: l.slot, side: state.side, light, row: rowFor(`${l.layer} ${l.slot}`, l.o) })
       })),
       chance[0]
     )
-    const { spin, out } = discOf(id)
+    pose.position.z -= through().back
+    const { out } = discOf(album.id)
     if (out) pose.position.add(new Vector3(...[0, 1, 2].map((axis) => out * share(parts, (v) => v.out?.[axis] ?? 0))))
+    return pose
+  }
+  for (const each of inReach) {
+    const { album, slot } = each
+    const { id } = album
+    const skin = skinOf(album)
+    if (!skin) continue
+    const pose = posed.get(each) ?? poseOf(each)
     // In the views the volume shows on the disc that sounds, or else on the one in front.
     const marked = now.albumId ? now.albumId === id : slot === Math.round(state.goal)
-    placed.push({ ...pose, skin, open: 0, ...discsFor(album, spin, 0), album: id, focus: slot === Math.round(state.goal) ? keyboard.glow : 0, ...(marked ? { gauge: { ...gauge, trackShows: 0 } } : {}) })
+    placed.push({ ...pose, skin, open: 0, ...discsFor(album, discOf(id).spin, 0), album: id, focus: slot === Math.round(state.goal) ? keyboard.glow : 0, ...(marked ? { gauge: { ...gauge, trackShows: 0 } } : {}) })
     slots.push(slot)
   }
 }
 
+/** How the views are seen now: on a phone held upright, through a tall window. */
+const through = () => windowOn(mix, aspect(), handheld)
 const WHOLE = { z: 1, x: 0, y: 0 }
 const mixed = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ t) => a + (b - a) * t
+/** The shelf, as the stage is asked for it. */
+const shelfView = () => ({ fov: lensAt(mix), wide: through().wide, zoom: { ...zoom, x: zoom.x + serpent.view().moved }, slide: through().x })
 /** @param {boolean} [onlyDiscs] when nothing else moved since the last picture */
 function render(onlyDiscs = false) {
   arrange()
@@ -990,7 +1012,8 @@ function render(onlyDiscs = false) {
     const { light: lit, moved } = serpent.view()
     const c = state.chosen
     const rest = restIn(aspect(), handheld)
-    stage.draw(placed, { fov: c ? mixed(rest.lens, CLOSE_UP, c.reading) : lensAt(mix), wide: c ? mixed(0.55 + (rest.wide - 0.55) * c.open, reading().wide, c.reading) : 0.7, fade: state.fade * lit, close: state.chosen ? 1 : 0, bend: state.chosen ? state.chosen.open : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), zoom: { ...zoom, x: zoom.x + moved }, live: running }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
+    const seenFrom = c ? { fov: mixed(rest.lens, CLOSE_UP, c.reading), wide: mixed(0.55 + (rest.wide - 0.55) * c.open, reading().wide, c.reading), zoom: { ...zoom, x: zoom.x + moved } } : shelfView()
+    stage.draw(placed, { ...seenFrom, fade: state.fade * lit, close: state.chosen ? 1 : 0, bend: state.chosen ? state.chosen.open : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), live: running }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
   }
   glass.draw(state.scroll - state.goal)
   if (onlyDiscs) return
@@ -1095,6 +1118,9 @@ let next = 0
 let frozen = false
 /** When the last whole picture was drawn, if it was the one before. */
 let lastWhole = 0
+/** Milliseconds the page itself took for the last picture, and from how many on it may be the one that is late, and not the card. */
+let worked = 0
+const WORKS = 9
 /** The last intervals between frames, in milliseconds. @type {number[]} */
 const frames = []
 
@@ -1113,13 +1139,17 @@ function frame(/** @type {number} */ t) {
   touches.look({ id: state.chosen?.album.id ?? null, opened: Boolean(state.chosen?.opening), goal: state.goal, busy: hand.down || keyboard.repeats })
   if (!moving && document.title !== caption) document.title = caption
   calm = moving || discs === 'changing' ? 0 : calm + 1
+  const from = performance.now()
   render(calm > 2)
   stage.feed(MOVING)
   // Only whole pictures say what the card can do, and not the first after a rest.
   const was = quality.level()
-  if (!owed && lastWhole && calm <= 2 && quality.frame(t - lastWhole, t)) owed = quality.level() < was ? t + FINER_WAITS : t
+  if (!owed && lastWhole && calm <= 2 && !(handheld && worked > WORKS && t - lastWhole < worked * 2.2) && quality.frame(t - lastWhole, t)) owed = quality.level() < was ? t + finerWaits : t
+  // On a phone it is often the page that is late, with many cases to tell the card about: fewer pixels would only be uglier.
+  worked = performance.now() - from
+  if (handheld) makeReady()
   // So slow that it stands still by itself: at once.
-  if (owed && (!moving || t - owed > 1000 || (lastWhole && t - lastWhole > 100))) {
+  if (owed && (!moving || t - owed > 1000 || (owed < Infinity && lastWhole && t - lastWhole > 100))) {
     owed = 0
     fit()
   }
@@ -1173,6 +1203,7 @@ function speak(to) {
       const skin = skins.get(album.id)?.skin
       if (skin) skin.blind = true
       dropNear((id) => id !== album.id)
+      if (ready?.album === album) dropReady()
       if (state.chosen?.album === album) void printClose(state.chosen)
     }
     if (albums.some((album) => missingNames.get(album.id)?.title || missingNames.get(album.id)?.artist)) {
@@ -1271,18 +1302,54 @@ function bringClose(album, pose) {
   return Promise.all([printClose(c), printList(c)])
 }
 
-/** Close up, the print deserves every pixel the cover has. @param {Chosen} c */
+/** The print of an album close up: it deserves every pixel the cover has. It has still to go to the card. @param {Album} album @param {import('./skin.js').Skin} style @returns {Promise<Partial<Skin>>} */
+async function closePrint(album, style) {
+  // The spine has the same care: the shelf's label is made for a case far off, and blurs when it is looked at.
+  const { print, print2, front, spine } = await paint(album, { least: LIST_PRINT, most: CLOSE_PRINT, label: NEAR.spine, skin: style })
+  const texture = (/** @type {Pixels} */ pixels) => skinTexture(pixels, stage.anisotropy)
+  return { print: texture(print), ...(spine ? { label: texture(spine) } : {}), ...(print2 ? { print2: texture(print2) } : {}), ...(front ? { front: texture(front) } : {}) }
+}
+
+/** @param {Chosen} c */
 async function printClose(c) {
   const style = getSkin()
-  // The spine has the same care: the shelf's label is made for a case far off, and blurs when it is looked at.
-  const { print, print2, front, spine } = await paint(c.album, { least: LIST_PRINT, most: CLOSE_PRINT, label: NEAR.spine, skin: style })
-  const texture = (/** @type {Pixels} */ pixels) => skinTexture(pixels, stage.anisotropy)
-  const finer = { print: texture(print), ...(spine ? { label: texture(spine) } : {}), ...(print2 ? { print2: texture(print2) } : {}), ...(front ? { front: texture(front) } : {}) }
-  if (state.chosen === c) await Promise.all(Object.values(finer).map(send))
+  const made = takeReady(c.album)
+  const finer = (await made) ?? await closePrint(c.album, style)
+  if (!made && state.chosen === c) await Promise.all(Object.values(finer).map((t) => send(/** @type {import('three').DataTexture} */ (t))))
   if (state.chosen !== c || style !== getSkin()) return freeSkin(finer)
   if (c.finer) freeSkin(c.finer)
   c.finer = finer
   wake()
+}
+
+/**
+ * On a phone, the close print of the case in focus is made and sent as the shelf comes to rest: with the disc on its way
+ * out, all of it at once holds pictures back.
+ * @type {{ album: Album, style: import('./skin.js').Skin, finer: Promise<Partial<Skin> | null> } | null}
+ */
+let ready = null
+function dropReady() {
+  void ready?.finer.then((finer) => finer && freeSkin(finer))
+  ready = null
+}
+function makeReady() {
+  if (hand.down || state.chosen || Math.abs(state.scroll - state.goal) > 0.1) return
+  const album = rows.album(Math.round(state.goal))
+  const style = getSkin()
+  if (serpent.here() || !skins.get(album.id)?.skin || (ready?.album === album && ready.style === style)) return
+  dropReady()
+  const mine = { album, style, finer: closePrint(album, style).then(async (finer) => {
+    if (ready === mine) await Promise.all(Object.values(finer).map((t) => send(/** @type {import('three').DataTexture} */ (t))))
+    return finer
+  }) }
+  ready = mine
+}
+/** What was made ready for an album, for whoever asks to keep; null when it was for another. @param {Album} album */
+function takeReady(album) {
+  const made = ready?.album === album && ready.style === getSkin() ? ready.finer : null
+  if (made) ready = null
+  else dropReady()
+  return made
 }
 
 async function printList(/** @type {Chosen} */ c) {
@@ -1292,6 +1359,8 @@ async function printList(/** @type {Chosen} */ c) {
   if (!tracks.length) return
   const { ink, lengths, vivid } = await paintList(c.album, tracks)
   const sheet = maskTexture(ink, stage.anisotropy)
+  // On a phone after the case has come: under its lid nobody misses it, and its texture is the largest.
+  if (handheld && !c.opening) await new Promise((resolve) => setTimeout(resolve, 900))
   if (state.chosen === c) await send(sheet)
   if (state.chosen !== c) return sheet.dispose()
   const none = () => ({ row: -1, rect: null, amount: 0 })
@@ -1301,7 +1370,12 @@ async function printList(/** @type {Chosen} */ c) {
 }
 
 function putBack() {
-  if (state.chosen?.finer) freeSkin(state.chosen.finer)
+  const c = state.chosen
+  if (handheld && c?.finer) {
+    // It is the case in focus, most times: it may well come out again.
+    dropReady()
+    ready = { album: c.album, style: getSkin(), finer: Promise.resolve(c.finer) }
+  } else if (c?.finer) freeSkin(c.finer)
   state.chosen?.list?.ink.dispose()
   state.chosen = null
 }
@@ -1596,6 +1670,13 @@ addEventListener('keydown', (e) => {
 })
 const greeting = remember('seen') ? undefined : FIRST
 void signature?.over.then(() => hud.come(greeting)) // there is nothing to find under the signature
+// On a phone a line says how to bring them, while they are away, until it has been done once.
+$('hint').hidden = !handheld || !albums.length || remember('hint') === 'seen'
+function hintSeen() {
+  if ($('hint').hidden) return
+  $('hint').hidden = true
+  remember('hint', 'seen')
+}
 remember('seen', '1')
 
 // --- The hand ------------------------------------------------------------------------------------------
@@ -1679,7 +1760,15 @@ const fingers = createTouchGestures({
     showRing()
   },
   toggleLid,
-  hudTap: () => hud.tapped(TOUCH_STAY),
+  hudTap() {
+    if (!hud.shown()) hintSeen()
+    hud.tapped(TOUCH_STAY)
+  },
+  onEdge: (y) => handheld && y >= $(state.chosen ? 'close-up' : 'views').getBoundingClientRect().top,
+  hudBring() {
+    hintSeen()
+    hud.come(TOUCH_STAY)
+  },
   goToSounding,
   zoomBy,
   zoomOut: () => zoomOut(),
@@ -2180,6 +2269,7 @@ async function drawAgain() {
     const skin = skins.get(fresh.id)?.skin
     if (skin) skin.blind = true
     dropNear((other) => other !== fresh.id)
+    if (ready?.album.id === fresh.id) dropReady()
     if (c && c === state.chosen && c.album.id === fresh.id) void printClose(c)
   }
   if (folders.away.size) return
