@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs, promisify } from 'node:util'
+import { aroundDisc, discNow } from './hand.mjs'
 import { soundingFlac, wavFile, wordsFile } from './made.mjs'
 
 const { values, positionals: [apk] } = parseArgs({ allowPositionals: true, options: { discs: { type: 'string', default: '500' }, app: { type: 'string', default: 'dev.shelfworn.app.debug' } } })
@@ -283,6 +284,43 @@ try {
   await wait(1500)
   await shot('07-playing')
   ok('a tap takes a disc out, another opens it, and it plays: Android knows the song by its name')
+
+  // --- The disc under a finger -------------------------------------------------------------------------------
+  // From near the start of the second song: half a turn on, and then back until it is in the first.
+  await shell('cmd media_session dispatch next')
+  await until(async () => /Note 2/.test((await session()).about), 'the second song')
+  const asked = { evaluate: page }
+  const { round, beside } = await aroundDisc(asked, 8)
+  const finger = (/** @type {string} */ what, /** @type {{ x: number, y: number }} */ { x, y }) => shell(`input motionevent ${what} ${Math.round(x * scale)} ${Math.round(y * scale)}`)
+  const heardAt = async () => { const { trackId } = await page('({ trackId: cds.now.trackId })'); return { trackId, ...await discNow(asked) } }
+  await page('cds.player.seek(1)')
+  await until(async () => { const { at } = await heardAt(); return at > 1 && at < 6 }, 'the start of the song')
+  await finger('DOWN', round[0])
+  const grabbed = await until(async () => { const d = await heardAt(); return d.scratching && d.rate === 0 && d }, 'the disc under the finger')
+  await wait(1500)
+  assert.ok(Math.abs((await heardAt()).at - grabbed.at) < 0.02, 'it goes on under a still finger')
+  // Each place is given the time to be seen: of several in one picture the page only hears of the last.
+  const goes = async (/** @type {{ x: number, y: number }[]} */ points) => {
+    for (const point of points) {
+      await finger('MOVE', point)
+      await page('new Promise((seen) => requestAnimationFrame(() => requestAnimationFrame(() => seen(1))))')
+    }
+  }
+  await goes(round.slice(1, 5))
+  const on = await until(async () => { const d = await heardAt(); return Math.abs(d.at - grabbed.at - 0.9) < 0.05 && d }, 'half a turn on')
+  await goes(round.slice(0, 4).toReversed())
+  for (let left = grabbed.at + 0.5; left > 0; left -= 1.8) await goes(round.slice(0, 8).toReversed())
+  const back = await until(async () => { const d = await heardAt(); return d.trackId !== on.trackId && d }, 'the song before, back over the start')
+  await until(async () => /Note 1/.test((await session()).about), 'and Android says so')
+  await shot('07b-scratch')
+  await finger('UP', round[0])
+  await until(async () => { const d = await heardAt(); return !d.scratching && d.rate === 1 && d }, 'the music as before', 60000)
+  assert.ok((await session()).playing && await audible())
+  assert.equal((await heardAt()).yaw, grabbed.yaw, 'the finger on the disc turned the case')
+  await shell(`input swipe ${Math.round(beside.x * scale)} ${Math.round(beside.y * scale)} ${Math.round((beside.x + 60) * scale)} ${Math.round(beside.y * scale)} 400`)
+  await until(async () => Math.abs((await heardAt()).yaw - grabbed.yaw) > 0.02, 'the case turns beside the disc')
+  ok(`a finger turns the disc that plays: half a turn is ${(on.at - grabbed.at).toFixed(2)} s, and back over the start it is at ${back.at.toFixed(1)} s of the song before, as Android says too; beside it the case turns`)
+  await until(async () => { await shell('cmd media_session dispatch previous'); await wait(1500); return /Note 1/.test((await session()).about) }, 'the first song again')
 
   // --- What a telephone has and a PC has not -----------------------------------------------------------------
   // What is on the screen cannot be asked for while something moves in it, and the notification has a wave.

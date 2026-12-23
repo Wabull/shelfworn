@@ -1,0 +1,46 @@
+# The disc under a hand
+
+Open the case of the disc that plays, hold the disc and turn it: the music goes where the hand takes it. Hold it still and it is silent. Let go and it goes on from there. On the PC with the mouse, on a telephone with a finger. Not with AIMP, which only takes orders.
+
+## What the hand does
+
+| | |
+| --- | --- |
+| On the disc | It is held and turned. A quick tap that does not move it pauses |
+| In the hole in the middle | Nothing: there half a turn would be a hair's breadth |
+| Just outside it, on the ring | Another moment of the song |
+| On the case | The case turns |
+| A second finger | The disc is let go, and the two zoom |
+
+One turn is 1.8 seconds, as on a record at 33⅓. Clockwise is forward. On a telephone the finger feels a short tick where it turns back, unless the system asks for less motion.
+
+## The numbers
+
+They are in [`src/dj-feel.js`](../src/dj-feel.js), and both players use them.
+
+- The disc is where the hand is, with no spring in between. What the sound follows is smoothed over 3 ms, and so is the silence under a still hand.
+- A movement is spread over the time since the one before, from 4 to 24 ms, and the disc never goes faster than eight times its speed.
+- Let go, a disc that was thrown slides first, with a time constant of 0.32 s, and between −0.25 and 1.6 times its speed the platter catches it, with one of 0.075 s.
+- Less than 0.006 radians does not move a disc that was just touched, nor less than 0.0035 one that is held.
+- Between the middle and a third of the way out, the hand turns it less than it moves itself.
+
+## What a player gives the page
+
+`src/players/player.js` has the types.
+
+- `grab()`: whether it could be taken. Then `turn(deltaSeconds, atMilliseconds)`, in seconds of music, signed, with the time of the event, and `release()`.
+- `position()` has `rate`, signed, and `scratching`, which lasts until the music is as before. A player that goes from song to song under the hand also gives `travel`: seconds that go on over the end of a song, for the picture of the disc.
+- `ready(on)`, if it has it, says that the disc can be reached, so that a grab is heard at once.
+
+The picture follows what is heard, and not the hand: a picture that was not drawn in time cannot leave them apart.
+
+On the PC, [`src/players/reel.js`](../src/players/reel.js) does it on the audio thread, over the music the page has decoded. On Android the app does it: see [android.md](android.md#the-disc-under-a-hand).
+
+## To check it
+
+- `node --test test/reel.test.mjs test/scratch-sample.test.mjs test/dj-feel.test.mjs`: pitch, order, silence, jumps and the numbers above, with no browser.
+- `node tools/scratch.mjs`: the page of the PC in a hidden browser, with the mouse. A turn is 1.8 seconds, it comes back to where it was, it goes on by itself, and beside it the case turns.
+- `node tools/android.mjs`: the page of the telephone, with fingers.
+- The tests of the app, in `android/`, are in [android.md](android.md#the-disc-under-a-hand).
+
+At 48 kHz, Chrome with no sound said it waits 10 ms before it hands the music over. What the speakers add was not measured.

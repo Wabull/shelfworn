@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
         override fun onChange(selfChange: Boolean) { emit(JSONObject().put("event", "volume").put("level", volume())) }
     }
     private val onDisc = { it: Deck.Report -> emit(JSONObject().put("event", "scratch").put("trackId", it.song).put("at", it.at).put("tape", if (it.tape.isNaN()) JSONObject.NULL else it.tape).put("rate", it.rate).put("held", it.held).put("on", it.on)) }
+    private val latency = if (BuildConfig.DEBUG) Latency { android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show() } else null
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val pending = pickerReply
         pickerReply = null
@@ -249,10 +250,10 @@ class MainActivity : ComponentActivity() {
                 "resume" -> { player().play(); reply(proxy, id, JSONObject()) }
                 "skip" -> { val c = player(); val by = data.getInt("by"); require(by == 1 || by == -1); if (by == 1) c.seekToNextMediaItem() else if (c.currentPosition > 3000) c.seekTo(0) else c.seekToPreviousMediaItem(); reply(proxy, id, JSONObject()) }
                 "seek" -> { val at = data.getDouble("at"); require(at.isFinite() && at >= 0); player().seekTo((at * 1000).toLong()); reply(proxy, id, JSONObject()) }
-                "ready" -> { player(); deck()?.ready(data.getBoolean("on")); reply(proxy, id, JSONObject()) }
-                "grab" -> { player(); if (deck()?.grab() == true) reply(proxy, id, JSONObject()) else fail(proxy, id, "failed") }
-                "turn" -> { val by = data.getDouble("by"); val at = data.getDouble("at"); require(by.isFinite() && at.isFinite()); deck()?.turn(by, at); reply(proxy, id, JSONObject()) }
-                "release" -> { deck()?.release(); reply(proxy, id, JSONObject()) }
+                "ready" -> { player(); deck()?.ready(data.getBoolean("on")); latency?.compare(web); reply(proxy, id, JSONObject()) }
+                "grab" -> { player(); latency?.grab(); if (deck()?.grab() == true) reply(proxy, id, JSONObject()) else fail(proxy, id, "failed") }
+                "turn" -> { val by = data.getDouble("by"); val at = data.getDouble("at"); require(by.isFinite() && at.isFinite()); deck()?.turn(by, at); latency?.turn(at, deck()?.output); reply(proxy, id, JSONObject()) }
+                "release" -> { deck()?.release(); latency?.release(); reply(proxy, id, JSONObject()) }
                 "volume" -> { val level = data.getDouble("level"); require(level in 0.0..1.0); val audio = getSystemService(AUDIO_SERVICE) as AudioManager; audio.setStreamVolume(AudioManager.STREAM_MUSIC, (level * audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).toInt(), 0); reply(proxy, id, JSONObject()); emit(JSONObject().put("event", "volume").put("level", volume())) }
                 "open" -> { val uri = Uri.parse(data.getString("url")); require(uri.scheme == "https" && uri.host != null); startActivity(Intent(Intent.ACTION_VIEW, uri)); reply(proxy, id, JSONObject()) }
                 "leave" -> { reply(proxy, id, JSONObject()); moveTaskToBack(true) }

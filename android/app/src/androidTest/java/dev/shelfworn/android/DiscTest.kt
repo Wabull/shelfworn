@@ -455,9 +455,13 @@ class DiscTest {
             assertEquals("\"bad\"", js("__bad.error"))
             waitUntil("the disc is held") { deck.state == Deck.State.HELD }
             js("""(async () => { const times = []; let was = performance.now(); for (let i = 0; i < 100; i++) { const t = performance.now(); await __ask({ do: 'turn', by: (was - t) / 1000, at: t }); was = t; times.push(performance.now() - t); await new Promise((ok) => setTimeout(ok, 8)) }
-                times.sort((a, b) => a - b); window.__times = [times[50], times[90]]; await __ask({ do: 'release' }) })(); true""")
+                times.sort((a, b) => a - b); window.__times = [times[50], times[90]]; await new Promise((ok) => setTimeout(ok, 3500)); await __ask({ do: 'release' }) })(); true""")
             waitUntil("the page hears that it is over", 30) { js("window.__times && __s.length > 0 && !__s.at(-1).on") == "true" }
             assertEquals("true", js("__s.some((s) => s.held && s.rate < -0.2) && __s.some((s) => !s.held && s.on && s.rate > 0.9)"))
+            // Held still, the app for testing says how long this phone takes.
+            val told = ProcessBuilder("logcat", "-d", "-s", "Disc:I").start().inputStream.bufferedReader().readLines().lastOrNull { it.contains("From the finger to the sound") }
+            assertNotNull("it does not say how long it takes", told)
+            say("what a phone shows: ${told!!.substringAfter(": ")}")
             say("from the page and back: half under ${js("__times[0].toFixed(1)")} ms, nine in ten under ${js("__times[1].toFixed(1)")} ms")
         }
     }

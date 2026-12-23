@@ -102,7 +102,7 @@ What the native half does by itself, and does not ask the page: audio focus (it 
 
 ## The disc under a hand
 
-The page says what the hand does (`grab`, `turn`, `release`), and the app makes the sound. The page does not do it yet: this is the half that sounds. `android/web/scratch.js` gives the page what the player of the PC gives it, by the same names: `grab()`, `turn(deltaSeconds, atMilliseconds)`, `release()`, and a `position()` with `rate` and `scratching`. It has one more, `ready(on)`, for when the case of the disc that plays is opened or closed.
+What it is and how it has to feel is in [scratch.md](scratch.md). The page says what the hand does (`grab`, `turn`, `release`), and the app makes the sound. `android/web/scratch.js` gives the page what the player of the PC gives it, by the same names: `grab()`, `turn(deltaSeconds, atMilliseconds)`, `release()`, and a `position()` with `rate`, `scratching` and `travel`. It has one more, `ready(on)`, for when the case of the disc that plays is opened or closed.
 
 Two ways were compared in December 2026.
 
@@ -116,11 +116,15 @@ Two ways were compared in December 2026.
 
 **The first one was chosen**, with `AudioTrack` and not Oboe: Oboe is a library in C++ and needs its tools to build, and would take off some milliseconds at most where a phone has a faster way than `AudioTrack` gets.
 
-- `SongReader.kt` keeps the music decoded some seconds each way in a `PcmWindow`. What comes next follows on; what came before is read in pieces, and joined where the two sound the same, because in some files a place is only a guess.
+- `AlbumReader.kt` keeps the music decoded some seconds each way in a `PcmWindow`, through the whole disc: its songs are one tape, and where one ends the next begins. What comes next follows on; what came before is read in pieces, and joined where the two sound the same, because in some files a place is only a guess. It stops at the two ends of the disc. While the case is open it stays, through a pause and to another place in it. `Decoder.kt` is what it reads with: Android's decoders, without what an encoder leaves before and after the music.
 - `Voice.kt` is the needle: it follows the hand over that window, and has no Android in it. It has to feel as on the PC, so it does what `src/players/reel.js` does, with the same numbers: it follows the hand within 3 ms, goes silent in 3 ms under a still one, and speeds up again as `src/dj-feel.js` says. `VoiceTest` compares the two sample by sample.
-- `Deck.kt` puts it together. The player goes on in silence under the hand, so a call, another app, the headset and the notification go on being its business, and whatever stops it stops the disc, with the player left where the disc was. After the release the player is brought to where the disc is, still in silence; it is measured how far it is from the disc, by comparing the music itself, and when both sound the same at the same moment one gives way to the other. Until then the disc goes on making the sound, so there is no hurry and no gap.
+- `Deck.kt` puts it together. The player goes on in silence under the hand, so a call, another app, the headset and the notification go on being its business, and whatever stops it stops the disc, with the player left where the disc was. After the release the player is brought to where the disc is, still in silence; it is measured how far it is from the disc, by comparing the music itself, and when both sound the same at the same moment one gives way to the other, at a moment of the music that neither has got to yet: a change of volume is heard sooner or later on each phone. If the hand goes to another song, the player goes there at once, and with it the notification and the lock screen. Until then the disc goes on making the sound, so there is no hurry and no gap.
 
 With the screen off or another app in front, the disc is let go by itself.
+
+`./gradlew :app:testDebugUnitTest` tries the needle and the tape with made-up files, on any PC. `DiscTest`, on an emulator or a telephone, does it with Android's own decoders and listens to the whole phone meanwhile; `node tools/android-tones.mjs` makes its songs first, and needs ffmpeg.
+
+How long a telephone takes from the finger to the sound, only it can say. In the app for testing (the debug APK), turn the disc for a few seconds and then hold it still for three: it shows how long it took, how much of it was on the way to the app, and what way out Android gave. It is what Android says of itself. A Bluetooth headset adds its own, and not all of them say how much.
 
 ## Fingers
 
