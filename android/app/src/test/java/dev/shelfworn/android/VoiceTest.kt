@@ -1,0 +1,122 @@
+package dev.shelfworn.android
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
+import kotlin.random.Random
+
+class VoiceTest {
+    private fun bench(at: Double = 15.0, source: Int = 44100): Bench = Bench(Voice(48000)).apply { voice.start(Tones.window(source, 30), at * source); wait(0.0) }
+
+    @Test fun soundsAsFastAsTheHandTurnsItAndInItsOrder() {
+        for (source in listOf(44100, 96000)) for (speed in listOf(1.0, 2.0, 0.5, -1.0, -2.0, 6.0)) {
+            val it = bench(source = source)
+            it.hand(0.3, jitter = 1.5) { speed }
+            val from = it.frames()
+            it.hand(0.6, jitter = 1.5) { speed }
+            val left = it.side(0, from)
+            val right = it.side(1, from)
+            assertEquals("pitch at $speed", Tones.NOTE * abs(speed), Tones.pitch(left, 48000), 5 * abs(speed))
+            val half = left.size / 2
+            val before = Tones.place(left.copyOf(half), right.copyOf(half), 48000)
+            val after = Tones.place(left.copyOfRange(half, left.size), right.copyOfRange(half, right.size), 48000)
+            assertEquals("order at $speed", 0.3 * speed, after - before, 0.02 * abs(speed) + 0.01)
+        }
+    }
+    @Test fun isSilentUnderAStillHandAndStaysWhereItIs() {
+        val it = bench()
+        it.wait(0.1)
+        val place = it.voice.position
+        val from = it.frames()
+        it.wait(0.5)
+        assertTrue(Tones.loudness(it.side(0, from)) < 1e-4)
+        assertEquals(15.0 * 44100, place, 0.02 * 44100)
+        assertEquals(place, it.voice.position, 1.0)
+    }
+    @Test fun endsWhereTheHandTookIt() {
+        val it = bench()
+        it.wait(0.1)
+        val before = it.voice.position
+        var by = 0.0
+        val dice = Random(1)
+        repeat(200) { n -> val d = dice.nextDouble(-0.04, 0.04); by += d; it.voice.turn(d, it.now + n % 3); it.wait(0.008) }
+        it.wait(0.2)
+        assertEquals(by, (it.voice.position - before) / 44100, 0.0005)
+    }
+    @Test fun doesNotClick() {
+        val it = bench()
+        it.wait(0.2)
+        it.hand(2.0, jitter = 2.0) { t -> 2.5 * sin(2 * PI * 3 * t) }
+        it.hand(0.4) { 1.8 }
+        it.wait(0.1)
+        it.hand(0.2) { -3.0 }
+        it.voice.release()
+        it.wait(1.5)
+        it.voice.grab()
+        it.wait(0.05)
+        it.voice.release()
+        it.wait(0.3)
+        it.voice.fade(0f, 0.012)
+        it.wait(0.1)
+        // Up to three times as fast, the notes themselves have a little of it.
+        for (side in 0..1) assertTrue("${Tones.click(it.side(side))}", Tones.click(it.side(side)) < 0.04)
+    }
+    @Test fun aCutWouldBeNoticed() {
+        val cut = FloatArray(48000) { (if (it < 24012) Tones.left(it / 48000.0) else Tones.left(it / 48000.0 + 0.00025)).toFloat() }
+        assertTrue(Tones.click(cut) > 0.2)
+        assertTrue(Tones.click(cut, 0, 24000) < 0.002)
+    }
+    @Test fun speedsUpAgainWhenItIsLetGoAndIsBroughtWhereItIsTold() {
+        val it = bench()
+        it.hand(0.3) { -1.0 }
+        it.voice.release()
+        it.wait(0.02)
+        assertFalse(it.voice.steady)
+        it.wait(1.0)
+        assertTrue(it.voice.steady)
+        val before = it.voice.position
+        val from = it.frames()
+        it.voice.nudge(0.012)
+        it.wait(1.5)
+        assertTrue(it.voice.steady)
+        assertEquals(0.012, (it.voice.position - before) / 44100 - (it.frames() - from) / 48000.0, 0.0001)
+        assertEquals(Tones.NOTE, Tones.pitch(it.side(0, from), 48000), 16.0)
+    }
+    @Test fun stopsAtTheEndsOfWhatThereIs() {
+        val it = bench(at = 0.3)
+        it.hand(0.5) { -2.0 }
+        assertEquals(Voice.EDGE.toDouble(), it.voice.position, 2.0)
+        it.hand(0.3) { 1.0 }
+        assertTrue(it.voice.position > 0.2 * 44100)
+        for (side in 0..1) assertTrue(Tones.click(it.side(side)) < 0.02)
+        val end = bench(at = 29.8)
+        end.voice.release()
+        end.wait(1.0)
+        assertTrue(end.voice.position < 30 * 44100)
+        assertTrue(Tones.click(end.side(0)) < 0.02)
+    }
+    @Test fun findsTheSameMusicElsewhere() {
+        val music = Tones.window(44100, 30)
+        val found = Alignment.find(music.mono(300000, 4096), music.mono(300000 - 5000, 4096 + 9000))
+        assertEquals(5000, found.at)
+        assertTrue(found.likeness > 0.999)
+        assertEquals(0.0, Alignment.find(FloatArray(4096), FloatArray(9000)).likeness, 0.0)
+    }
+    @Test fun theWindowDropsWhatIsFarthest() {
+        val music = PcmWindow(44100, 10)
+        fun some(from: Int, count: Int) = ShortArray(count * 2) { (from + it / 2).toShort() }
+        music.clear(5000)
+        music.append(some(5000, 700), 0, 700)
+        music.append(some(5700, 700), 0, 700)
+        assertEquals(6400 - 1024, music.from.toInt())
+        for (f in music.from until music.to) assertEquals(f.toInt(), music.left(f))
+        music.prepend(some(5000, 376), 0, 376)
+        assertEquals(5000, music.from.toInt())
+        assertEquals(6024, music.to.toInt())
+        for (f in music.from until music.to) assertEquals(f.toInt(), music.right(f))
+    }
+}

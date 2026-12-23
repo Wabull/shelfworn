@@ -54,6 +54,8 @@ jobs:
           nohup "$ANDROID_HOME/emulator/emulator" -avd telephone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 3 > shots/emulator.txt 2>&1 &
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg > /dev/null
+      - name: Made-up songs for the disc, in each format
+        run: node tools/android-tones.mjs
       - name: Build, lint and test
         working-directory: android
         run: ./gradlew --console=plain :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest :app:lintDebug :app:testDebugUnitTest
@@ -102,5 +104,6 @@ jobs:
             shots/
             android/app/build/reports/
             android/app/build/outputs/androidTest-results/
+            android/app/build/outputs/connected_android_test_additional_output/
           if-no-files-found: ignore
           retention-days: 14
