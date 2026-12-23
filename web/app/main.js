@@ -3,7 +3,7 @@ import { createIntro, loadSounds } from '../../public/brand/shelfworn-intro.js'
 import { framing } from './engine/framing.js'
 import { phone } from './engine/phone.js'
 import { findLevel } from './engine/quality.js'
-import { without } from './engine/stage.js'
+import { renewed, without } from './engine/stage.js'
 import { didTouch, handTouches } from './engine/touches.js'
 import { languageFor } from './engine/words.js'
 import { enterBy, pileOf, rehearse } from './entrance.js'
@@ -72,6 +72,7 @@ const app = (async () => {
   const sounds = loadSounds(/** @type {any} */ (new OfflineAudioContext(1, 1, RATE)))
   await Promise.race([import('../../src/main.js'), new Promise((_, reject) => (without.lost = reject))])
   const { cds } = /** @type {any} */ (window)
+  renewed.draw = () => cds.wake()
   if (location.pathname === '/es/' || location.pathname === '/es/index.html') cds.speak(language)
   cds.freeze(true)
   artists = [...new Set(/** @type {string[]} */ (cds.albums.map((/** @type {any} */ a) => a.artist)))].filter((a) => !['Shelfworn', 'Various Artists', 'Nobody in Particular', 'Your Handwriting'].includes(a))

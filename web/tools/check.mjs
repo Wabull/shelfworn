@@ -269,6 +269,11 @@ const VISITS = {
     await v.page.waitForSelector('#download-words:not([inert])', { timeout: 8000 })
     assert.deepEqual(await v.page.$$eval('#get a.main', (all) => all.map((a) => /** @type {HTMLAnchorElement} */ (a).href)), [support.links.android, support.links.windows], 'on a telephone with Android its own is first, and the other is there')
     assert.ok(await v.page.$eval('#get a.main', (e) => e.getBoundingClientRect().bottom < innerHeight), 'the first button has to be looked for')
+    // Once still, the quality goes up and empties the canvas. Of the whole page: a piece of it makes Chrome change its size, and the app draw again.
+    await v.wait(SOFT ? 12000 : 2500)
+    const { data, info } = await sharp(await v.page.screenshot()).resize(39, 78, { fit: 'fill' }).greyscale().raw().toBuffer({ resolveWithObject: true })
+    const above = data.subarray(info.width * 6, info.width * 40)
+    assert.ok(above.reduce((sum, one) => sum + one, 0) / above.length > 20, 'the case is not drawn once all is still')
     assert.deepEqual(await v.page.$$eval('#get a.act', (all) => all.map((a) => /** @type {HTMLAnchorElement} */ (a).href)), ['https://github.com/icacerescai/shelfworn/blob/main/docs/code-signing-policy.md'])
     assert.deepEqual(await v.page.$$eval('#ways a', (all) => all.map((a) => /** @type {HTMLAnchorElement} */ (a).href)), [support.links.source, support.links.releases])
     const en = await v.page.$eval('#download-words', (e) => /** @type {HTMLElement} */ (e).innerText)

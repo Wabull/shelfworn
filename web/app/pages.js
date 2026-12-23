@@ -112,12 +112,6 @@ export function createPages(cds) {
     go(tab)
   }
 
-  /** A page opened from its address can come before its print does, and then nobody draws it once it is there. @param {string} id */
-  async function drawWhenReady(id) {
-    while (state.chosen?.album.id === id && !cds.skins.get(id)?.skin) await new Promise((resolve) => setTimeout(resolve, 60))
-    if (state.chosen?.album.id === id) cds.wake()
-  }
-
   /** Follows what the app has close up. */
   function follow() {
     const id = state.chosen?.album.id ?? null
@@ -133,7 +127,6 @@ export function createPages(cds) {
       else tab.removeAttribute('aria-current')
     }
     for (const words of document.querySelectorAll('.page')) words.toggleAttribute('inert', words.id !== `${page}-words`)
-    if (page) void drawWhenReady(page)
     clearTimeout(opening)
     if (page) opening = window.setTimeout(() => state.chosen?.album.id === page && !state.chosen.opening && cds.toggleLid(), 620)
     if (here) history[history.state?.out ? 'replaceState' : 'pushState']({ out: true }, '', page ? `#${page}` : location.pathname + location.search)

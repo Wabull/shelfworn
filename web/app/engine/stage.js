@@ -9,6 +9,8 @@ export { maskTexture, skinTexture }
 
 /** Told when there is no stage: the app then stays on its own page and says so, and this one goes on flat. @type {{ lost: (error: unknown) => void }} */
 export const without = { lost() {} }
+/** Told when the canvas has new buffers. They are empty, and the app may be about to rest: it changes the quality once all is still, without another picture. */
+export const renewed = { draw() {} }
 
 /** @type {typeof createAppStage} */
 export async function createStage(canvas, how) {
@@ -24,7 +26,9 @@ export async function createStage(canvas, how) {
     resize(level) {
       ready = true
       making.level = level
-      return resize(level)
+      const done = resize(level)
+      setTimeout(() => renewed.draw())
+      return done
     },
     /** @type {typeof draw} */
     draw(cases, view, turned) {
