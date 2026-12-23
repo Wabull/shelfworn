@@ -8,6 +8,8 @@ import { flacFile, JPEG } from './made.mjs'
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'only on the disposable GitHub Actions runner')
 assert.ok(process.env.LOCALAPPDATA && process.env.RUNNER_TEMP)
 const [program, phase] = process.argv.slice(2)
+/** The candidate's version. */
+const ours = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version
 assert.ok(program && ['before', 'after', 'yes', 'mouse', 'offline', 'missing'].includes(phase))
 const data = join(process.env.LOCALAPPDATA, 'Shelfworn')
 const music = join(process.env.RUNNER_TEMP, 'shelfworn-upgrade-music')
@@ -50,7 +52,7 @@ let previous = null
 try {
   const { page } = app
   const config = await page.evaluate(async () => (await fetch('/api/config')).json())
-  assert.equal(config.about.version, phase === 'before' ? '0.1.0' : '0.2.0')
+  assert.equal(config.about.version, phase === 'before' ? '0.1.0' : ours)
   if (phase === 'before') {
     await afterNavigation(() => page.evaluate(async (folders) => {
       /** @param {string} path @param {object} body */
