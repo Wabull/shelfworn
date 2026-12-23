@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Vector3 } from 'three'
-import { albumAt, lensAt, lensFor, only, poseAt as poseOf, poseBetween as between, reachOf, viewOf } from '../src/layouts.js'
+import { albumAt, lensAt, lensFor, only, poseAt as poseOf, poseBetween as between, reachOf, readIn, viewOf } from '../src/layouts.js'
 import { VIEWS as ALL } from '../src/views/index.js'
 import { along } from '../src/views/pose.js'
 
@@ -105,4 +105,14 @@ test('in a narrow window the lens opens until as much fits from side to side', (
   assert.equal(lensFor(42.7, 1.78, 0.97), 42.7, 'a wide one stays as it was')
   const wide = (/** @type {number} */ fov, /** @type {number} */ aspect) => Math.tan((fov * Math.PI) / 360) * aspect
   near(wide(lensFor(42.7, 0.5, 0.97), 0.5), wide(42.7, 0.97), 1e-9, 'as much as one just wide enough')
+})
+
+test('lyrics framing stacks vertically in portrait windows and stays side-by-side in wide windows', () => {
+  const portrait = readIn(360 / 800)
+  assert.equal(portrait.stacked, true)
+  assert.ok(portrait.y > 0 && portrait.pivot === 0)
+  const landscape = readIn(800 / 360)
+  assert.equal(landscape.stacked, false)
+  assert.equal(landscape.y, 0)
+  assert.ok(landscape.pivot > 0)
 })

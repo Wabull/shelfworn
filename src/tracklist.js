@@ -134,3 +134,27 @@ export function rowAt({ rows }, lengths, at) {
   if (!at) return -1
   return rows.findIndex((r, i) => at.x > r.x - 0.3 && at.x < r.x + Math.min(r.width, lengths[i]) + 0.3 && at.y >= r.y && at.y < r.y + r.height)
 }
+
+/**
+ * Touch hit-test for the track list: accepts the full column width (not just where short text ends)
+ * and snaps slight vertical misses inside the column to the nearest row within 0.65 row heights.
+ * @param {Layout} layout @param {{ x: number, y: number } | null} at
+ */
+export function rowAtTouch({ rows }, at) {
+  if (!at || !rows.length) return -1
+  const padX = 0.4
+  const exact = rows.findIndex((r) => at.x >= r.x - padX && at.x <= r.x + r.width + padX && at.y >= r.y && at.y < r.y + r.height)
+  if (exact >= 0) return exact
+  let best = -1
+  let bestDist = Infinity
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]
+    if (at.x < r.x - padX || at.x > r.x + r.width + padX) continue
+    const dy = at.y < r.y ? r.y - at.y : at.y >= r.y + r.height ? at.y - (r.y + r.height) : 0
+    if (dy <= r.height * 0.65 && dy < bestDist) {
+      bestDist = dy
+      best = i
+    }
+  }
+  return best
+}

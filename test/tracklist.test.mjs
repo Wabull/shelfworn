@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { listLayout, onItsSide, PRINT, rowAt } from '../src/tracklist.js'
+import { listLayout, onItsSide, PRINT, rowAt, rowAtTouch } from '../src/tracklist.js'
 
 test('every line has its own place on the lid, however many tracks there are', () => {
   for (let n = 1; n <= 99; n++) {
@@ -22,6 +22,18 @@ test('a touch finds the line under it, only as far as its words go', () => {
   assert.equal(rowAt(layout, lengths, { x: first.x + 4, y: first.y + 0.1 }), -1)
   assert.equal(rowAt(layout, lengths, { x: 1, y: 0 }), -1)
   assert.equal(rowAt(layout, lengths, null), -1)
+})
+
+test('touch hit-testing covers the full column width and snaps slight vertical misses to the nearest track', () => {
+  const layout = listLayout(14)
+  const last = layout.rows[13]
+  // Touching the empty space far to the right of a short title still selects that row.
+  assert.equal(rowAtTouch(layout, { x: last.x + last.width - 0.1, y: last.y + last.height / 2 }), 13)
+  // Touching slightly below the last track snaps to track 13 instead of returning -1.
+  assert.equal(rowAtTouch(layout, { x: last.x + 2, y: last.y + last.height + last.height * 0.4 }), 13)
+  // Far outside the list returns -1.
+  assert.equal(rowAtTouch(layout, { x: 0.1, y: 0.1 }), -1)
+  assert.equal(rowAtTouch(layout, null), -1)
 })
 
 test('on its side the list is read a quarter turn round, and all of it is on the lid', () => {
