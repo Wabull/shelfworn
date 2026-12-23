@@ -136,7 +136,7 @@ try {
   assert.ok(flown.goal >= slow.goal + (values.gpu ? 3 : 1), `thrown from ${slow.goal}, it stopped at ${flown.goal}`)
   await wait(900)
   const [a, b] = [await page.touchscreen.touchStart(170, 420), await page.touchscreen.touchStart(220, 420)]
-  for (let i = 1; i <= 10; i++) {
+  for (let i = 1; i <= 12; i++) {
     await a.move(170 - i * 6, 420)
     await b.move(220 + i * 6, 420)
     await wait(16)
@@ -144,6 +144,7 @@ try {
   await a.end()
   await b.end()
   const close = await until((s) => s.zoom > 1.3, 'two fingers bring it closer')
+  assert.ok(close.zoom <= 3.5, 'the phone pinch went past its stop')
   assert.equal(close.out, false, 'two fingers took a disc out')
   await pressBack()
   await until((s) => s.zoom === 1, 'Back leaves the zoom')
