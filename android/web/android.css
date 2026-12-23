@@ -1,0 +1,12 @@
+/* Inside the Android app: src/ draws to the edges, and what is read or touched keeps clear of the bars and the camera. */
+:root { --top: 0px; --right: 0px; --bottom: 0px; --left: 0px; }
+html { -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
+#path, #browse, #browser { display: none; }
+#add { justify-content: center; }
+#views, #close-up { bottom: calc(var(--bottom) + 2.2vh); left: calc(50% + (var(--left) - var(--right)) / 2); }
+#fresh { right: calc(var(--right) + 2.4vh); bottom: calc(var(--bottom) + 2.9vh); }
+#note { bottom: calc(var(--bottom) + 11.5vh); width: max-content; max-width: calc(100vw - var(--left) - var(--right) - 2rem); text-align: center; border-radius: 1.4em; }
+:is(#more, #menu) { --from-top: calc(var(--top) + 1.4vh); }
+#more { right: calc(var(--right) + 2.6vh); }
+#menu { right: calc(var(--right) + 2.6vh); max-height: calc(97.4vh - var(--from-top) - var(--bottom)); }
+dialog:not(#menu) { max-width: calc(100vw - var(--left) - var(--right) - 1rem); max-height: calc(100vh - var(--top) - var(--bottom) - 1rem); overflow-y: auto; }

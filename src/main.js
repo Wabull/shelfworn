@@ -41,7 +41,7 @@ const query = new URLSearchParams(location.search)
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
 const canvas = /** @type {HTMLCanvasElement} */ ($('stage'))
 const answer = async (/** @type {string} */ what) => (await fetch(what)).json()
-const config = /** @type {Promise<{ output: string, away: boolean, library: boolean, lyrics?: boolean, about?: { version: string, windows: string } }>} */ (answer('/api/config'))
+const config = /** @type {Promise<{ output: string, away: boolean, library: boolean, lyrics?: boolean, about?: { version: string, windows?: string, android?: string } }>} */ (answer('/api/config'))
 /** How the collection is; null away from the PC, where its folders cannot be touched. */
 const library = config.then((c) => (c.library ? libraryNow() : null))
 const [albums, { output, away, lyrics: canRead = false }, atFirst] = /** @type {[Album[], Awaited<typeof config>, Awaited<typeof library>]} */ (await Promise.all([answer(`/api/albums?n=${query.get('n') ?? 'all'}`), config, library]))
@@ -1460,7 +1460,7 @@ const buttons = away ? headset(player, (id) => {
   return album && { ...album, cover: album.hasCover ? `/api/cover/${id}?size=512` : null }
 }) : null
 
-if (output !== 'aimp') player.volume(sound.level) // AIMP has its own
+if (!player.ownsVolume) player.volume(sound.level)
 
 /** With a case close up, its album; anywhere else whatever was sounding, or else the album in front. */
 function playOrPause() {
@@ -1771,6 +1771,13 @@ const browse = (/** @type {1 | -1} */ by) => {
   else if (c) choose(state.goal + by)
   else state.goal = Math.round(state.goal) + by
 }
+/** One step back: out of the zoom, then the lid, then to the shelf. @returns {boolean} whether there was one */
+function stepBack() {
+  if (state.chosen?.opening && zoom.toZ <= 1) toggleLid()
+  else if (state.chosen || zoom.toZ > 1) KEY.Escape.act()
+  else return false
+  return true
+}
 const turn = (/** @type {number} */ yaw, /** @type {number} */ pitch) => {
   pinHere()
   if (state.chosen) Object.assign(state.chosen, yaw ? { dyaw: yaw } : { dpitch: pitch })
@@ -1853,8 +1860,7 @@ const menu = createMenu($('more'), /** @type {HTMLDialogElement} */ ($('menu')),
     keyboard.used = true
     if (action === 'choose') enter()
     else if (action === 'back') {
-      if (state.chosen?.opening && zoom.toZ <= 1) toggleLid()
-      else KEY.Escape.act()
+      stepBack()
     }
     else if (action === 'left' || action === 'right') browse(action === 'left' ? -1 : 1)
     else if (action === 'up' || action === 'down') {
@@ -2128,7 +2134,7 @@ $('to-music').addEventListener('click', () => {
 Object.assign(window, {
   cds: {
     state, albums, frames, stage, glass, report, skins, show, choose, leave, toggleLid, wake, bringClose,
-    turnTouches, toggleLyrics, lyrics,
+    turnTouches, toggleLyrics, lyrics, stepBack,
     freeze(/** @type {boolean} */ on) {
       frozen = on
       if (!on) wake()

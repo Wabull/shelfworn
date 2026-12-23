@@ -83,4 +83,14 @@ JSON text, through `WebViewCompat.addWebMessageListener` with the name `android`
 | `insets` | the room the system's bars and the camera take, in CSS pixels |
 | `back` | the Back button or its gesture. The page goes one step back, or asks to `leave` |
 
+### What the page counts on
+
+- `node android/web/build.mjs <folder>` makes the page in a folder: Gradle runs it for the APK's assets, after `npm ci`. `/` is its `index.html`. Each file goes with its type (`text/html`, `text/javascript`, `text/css`, `model/gltf-binary`, `font/woff2`, `image/svg+xml`): a module with another one does not run. The page brings its own content policy.
+- The version is the one in `package.json`.
+- JavaScript, DOM storage and sound without a touch are on. The page draws under the system's bars, and keeps clear of them by `insets`.
+- Turning the phone, or another size, does not start the page again. If Android closes the page and keeps the music, the page asks `hello` when it is back.
+- When the app comes back to the front, `now` is sent again.
+- A song is known by its `id` and its disc's: both come back in `now` as they went.
+- It needs a WebView of version 111 or later. With an older one the app says so, in the phone's language, and offers to update it.
+
 What the native half does by itself, and does not ask the page: audio focus (it pauses for a call and lowers for a notification), pausing when the headset is unplugged, the media notification, the lock screen and the buttons of a headset, going on from song to song with no gap, and all of it with the page asleep.

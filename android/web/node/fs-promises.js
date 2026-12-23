@@ -7,7 +7,7 @@ const isOurs = (/** @type {string} */ path) => path.startsWith(`${DATA}/`)
 const HEAD = 64 * 1024 // what server/library/tags.mjs reads at once from the start of a file
 const FRESH = 3000 // milliseconds a folder's listing answers for its files: a scan asks about each just after it
 
-/** @typedef {import('../bridge').Stat} Stat */
+/** @typedef {import('../bridge.js').Stat} Stat */
 /**
  * Where the bytes are. `head`: the start of a file, and how long the whole of it is.
  * @typedef {{

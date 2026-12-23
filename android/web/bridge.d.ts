@@ -14,8 +14,6 @@ export type Listing = { entries: (Stat & { name: string })[] }
 export type Song = {
   id: string
   title: string
-  /** The track's own artist where it is not the album's */
-  artist: string
   path: string
   seconds: number
   /** Seconds: its part of a file that holds a whole disc; `to` is missing in the last */
