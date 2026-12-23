@@ -27,7 +27,7 @@ const ok = (/** @type {string} */ text) => {
   said.push(text)
   console.log(`ok  ${((performance.now() - began) / 1000).toFixed(0)} s  ${text}`)
 }
-const adb = async (/** @type {string[]} */ ...how) => (await run(ADB, how, { maxBuffer: 1 << 26, encoding: 'buffer' })).stdout
+const adb = async (/** @type {string[]} */ ...how) => (await run(ADB, how, { timeout: 240000, maxBuffer: 1 << 26, encoding: 'buffer' })).stdout
 const shell = async (/** @type {string} */ what) => String(await adb('shell', what))
 /** @template T @param {() => Promise<T | false | null | undefined>} what @param {string} name @returns {Promise<T>} */
 async function until(what, name, ms = 30000) {

@@ -53,7 +53,7 @@ const OTHERS = [
   ['B-Side, its tag reader and its rules to work out the discs', 'server/library/LICENSE'],
   ['FidelityFX Super Resolution 1, its idea to stretch', 'licenses/fsr1.txt'],
   ['Schibsted Grotesk', 'public/font/OFL.txt'],
-  ['AndroidX, Media3, Kotlin and what they bring (Copyright The Android Open Source Project, JetBrains s.r.o. and contributors)', 'licenses/apache-2.0.txt']
+  ['AndroidX, Media3, Guava, Kotlin and what they bring (Copyright The Android Open Source Project, The Guava Authors, JetBrains s.r.o. and contributors)', 'licenses/apache-2.0.txt']
 ]
 async function licences() {
   const text = async (/** @type {string} */ file) => (await readFile(join(ROOT, file), 'utf8')).replace(/\r/g, '').trim()

@@ -94,3 +94,15 @@ JSON text, through `WebViewCompat.addWebMessageListener` with the name `android`
 - It needs a WebView of version 111 or later. With an older one the app says so, in the phone's language, and offers to update it.
 
 What the native half does by itself, and does not ask the page: audio focus (it pauses for a call and lowers for a notification), pausing when the headset is unplugged, the media notification, the lock screen and the buttons of a headset, going on from song to song with no gap, and all of it with the page asleep.
+
+## Fingers
+
+`src/touch-gestures.js` says what fingers do, for any page that is touched and not only this one; a mouse, a pen, the keys and a gamepad do not go through it. Back goes one step at a time: it closes what is open over the page, then takes the zoom out, shuts the lid, puts the disc back on the shelf, and leaves with the music on. With no folder chosen yet, it leaves.
+
+## What it does not do yet
+
+- **Serpent.** It has to hear the sound inside the page, and here the sound is Android's.
+- **Every format of the PC.** It plays what the telephone has a decoder for. Apple Lossless is missing on many and AIFF on all; those tracks are on the shelf, crossed out, and the open case says why.
+- **Folders in the cloud.** Android's picker can offer them. Shelfworn cannot tell a file that is not on the telephone yet from one that is, and reading its tags may bring it down.
+- **Starting the music from the notification** once Android has closed the app for good. It opens at the shelf, with nothing playing.
+- **Its own volume.** The control in the menu moves the telephone's.

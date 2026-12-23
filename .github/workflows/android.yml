@@ -50,6 +50,7 @@ jobs:
           echo no | avdmanager create avd --name telephone --package "$DEVICE" --device pixel_6
           mkdir -p shots
           nohup "$ANDROID_HOME/emulator/emulator" -avd telephone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 3 > shots/emulator.txt 2>&1 &
+          sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg > /dev/null
       - name: Build, lint and test
         working-directory: android
@@ -61,6 +62,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Wait for the telephone
+        id: ready
         timeout-minutes: 8
         run: |
           adb=$ANDROID_HOME/platform-tools/adb
@@ -73,7 +75,7 @@ jobs:
         working-directory: android
         run: ./gradlew --console=plain :app:connectedDebugAndroidTest
       - name: The app itself, from the first folder to the screen off
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: node tools/android-device.mjs android/app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ always() }}

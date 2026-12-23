@@ -18,7 +18,7 @@ Shelfworn is free software, under the [GPL, version 3 or later](../LICENSE) (`GP
 | [puppeteer-core](https://github.com/puppeteer/puppeteer) | Apache-2.0 | the tools; not in the installer |
 | [esbuild](https://github.com/evanw/esbuild) | MIT | building the web page of the project; not in the installer |
 | [buffer](https://github.com/feross/buffer), with [base64-js](https://github.com/beatgammit/base64-js) (MIT) and [ieee754](https://github.com/feross/ieee754) (BSD-3-Clause) | MIT | reading the collection inside the Android app; not in the installer |
-| [AndroidX](https://github.com/androidx/androidx), with [Media3](https://github.com/androidx/media), [Kotlin](https://github.com/JetBrains/kotlin) and what they bring | [Apache-2.0](../licenses/apache-2.0.txt) | the Android app: its window, its page and its sound; not in the installer |
+| [AndroidX](https://github.com/androidx/androidx), with [Media3](https://github.com/androidx/media), [Guava](https://github.com/google/guava), [Kotlin](https://github.com/JetBrains/kotlin) and what they bring | [Apache-2.0](../licenses/apache-2.0.txt) | the Android app: its window, its page and its sound; not in the installer |
 | [Gradle](https://github.com/gradle/gradle), with the Android Gradle Plugin | Apache-2.0 | building the Android app; only Gradle’s own starter is kept here |
 | [TypeScript](https://github.com/microsoft/TypeScript) | Apache-2.0 | types |
 | [ESLint](https://github.com/eslint/eslint), globals, @types | MIT | style |
