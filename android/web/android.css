@@ -1,5 +1,5 @@
 /* Inside the Android app: src/ draws to the edges, and what is read or touched keeps clear of the bars and the camera. */
-:root { --top: 0px; --right: 0px; --bottom: 0px; --left: 0px; }
+:root { --top: var(--android-inset-top, 0px); --right: var(--android-inset-right, 0px); --bottom: var(--android-inset-bottom, 0px); --left: var(--android-inset-left, 0px); }
 html { -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
 #path, #browse, #browser { display: none; }
 #add { justify-content: center; }

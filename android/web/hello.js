@@ -19,7 +19,7 @@ answerHere('/api/library/folders', async (how) => {
 
 /** The room the bars and the camera take. @param {import('./bridge.js').Insets} insets */
 function keepClear(insets) {
-  for (const side of /** @type {const} */ (['top', 'right', 'bottom', 'left'])) document.documentElement.style.setProperty(`--${side}`, `${insets[side]}px`)
+  for (const side of /** @type {const} */ (['top', 'right', 'bottom', 'left'])) document.documentElement.style.setProperty(`--android-inset-${side}`, `${insets[side]}px`)
 }
 keepClear(hello.insets)
 listen((told) => told.event === 'insets' && keepClear(told))

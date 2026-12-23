@@ -4,7 +4,7 @@
 //
 //   node tools/android-device.mjs <app.apk> [--discs 500]
 import assert from 'node:assert/strict'
-import { execFile, spawn } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -38,6 +38,8 @@ async function until(what, name, ms = 30000) {
   }
   throw new Error(`Waited ${ms / 1000} s for ${name}${last ? `: ${last}` : ''}`)
 }
+/** Films the screen by itself, for as long as Android lets one film be, which is three minutes. @param {string} name @param {number} seconds */
+const film = (name, seconds) => void run(ADB, ['shell', `screenrecord --time-limit ${seconds} --bit-rate 3000000 /sdcard/${name}.mp4`]).catch(() => {})
 const shot = async (/** @type {string} */ name) => writeFile(join(SHOTS, `${name}.png`), await adb('exec-out', 'screencap', '-p'))
 
 // --- The page, through the WebView's own door for developers, which only a debug build opens ---------------
@@ -129,8 +131,6 @@ const audible = async () => {
 await rm(SHOTS, { recursive: true, force: true })
 await mkdir(SHOTS, { recursive: true })
 const root = await mkdtemp(join(tmpdir(), 'shelfworn-device-'))
-/** @type {import('node:child_process').ChildProcess | null} */
-let film = null
 try {
   // --- A collection: one disc long enough to listen to, one of each format, and many short ones ---------------
   const music = join(root, 'Shelfworn')
@@ -168,7 +168,7 @@ try {
   const asks = await shell(`dumpsys package ${APP}`)
   for (const permission of ['MANAGE_EXTERNAL_STORAGE', 'READ_EXTERNAL_STORAGE', 'READ_MEDIA_AUDIO', 'WRITE_EXTERNAL_STORAGE']) assert.ok(!asks.includes(`android.permission.${permission}`), `it asks for ${permission}`)
   await shell('settings put system accelerometer_rotation 0; settings put system user_rotation 0; svc power stayon true; input keyevent 224; wm dismiss-keyguard; cmd media_session volume --stream 3 --set 3; logcat -c')
-  film = spawn(ADB, ['shell', 'screenrecord --time-limit 170 --bit-rate 3000000 /sdcard/film.mp4'], { stdio: 'ignore' })
+  film('film-1-first', 60)
   const start = () => shell(`am start -W -n $(cmd package resolve-activity --brief ${APP} | tail -n 1)`)
   await start()
   await connect()
@@ -216,6 +216,7 @@ try {
   await shot('04-shelf')
 
   // --- The hand --------------------------------------------------------------------------------------------
+  film('film-2-disc', 170)
   const from = (await state()).goal
   const { wide, high } = await page(() => ({ wide: innerWidth * devicePixelRatio, high: innerHeight * devicePixelRatio }))
   await shell(`input swipe ${wide * 0.9} ${high * 0.5} ${wide * 0.2} ${high * 0.5} 250`)
@@ -350,11 +351,9 @@ try {
   throw error
 } finally {
   await writeFile(join(SHOTS, 'tried.txt'), `${said.join('\n')}\n`)
-  if (film?.exitCode === null) {
-    await shell('pkill -INT screenrecord').catch(() => {})
-    await wait(2000)
-  }
-  await adb('pull', '/sdcard/film.mp4', join(SHOTS, 'film.mp4')).catch(() => {})
+  await shell('pkill -INT screenrecord').catch(() => {})
+  await wait(2000)
+  for (const name of ['film-1-first', 'film-2-disc']) await adb('pull', `/sdcard/${name}.mp4`, join(SHOTS, `${name}.mp4`)).catch(() => {})
   await writeFile(join(SHOTS, 'logcat.txt'), await adb('logcat', '-d').catch(() => ''))
   line?.close()
   await rm(root, { recursive: true, force: true }).catch(() => {})

@@ -17,8 +17,13 @@ Shelfworn is free software, under the [GPL, version 3 or later](../LICENSE) (`GP
 | [electron-builder](https://github.com/electron-userland/electron-builder), with [NSIS](https://nsis.sourceforge.io) | MIT, zlib | making the installer |
 | [puppeteer-core](https://github.com/puppeteer/puppeteer) | Apache-2.0 | the tools; not in the installer |
 | [esbuild](https://github.com/evanw/esbuild) | MIT | building the web page of the project; not in the installer |
+| [buffer](https://github.com/feross/buffer), with [base64-js](https://github.com/beatgammit/base64-js) (MIT) and [ieee754](https://github.com/feross/ieee754) (BSD-3-Clause) | MIT | reading the collection inside the Android app; not in the installer |
+| [AndroidX](https://github.com/androidx/androidx), with [Media3](https://github.com/androidx/media), [Kotlin](https://github.com/JetBrains/kotlin) and what they bring | [Apache-2.0](../licenses/apache-2.0.txt) | the Android app: its window, its page and its sound; not in the installer |
+| [Gradle](https://github.com/gradle/gradle), with the Android Gradle Plugin | Apache-2.0 | building the Android app; only Gradle’s own starter is kept here |
 | [TypeScript](https://github.com/microsoft/TypeScript) | Apache-2.0 | types |
 | [ESLint](https://github.com/eslint/eslint), globals, @types | MIT | style |
 | [Blender](https://www.blender.org) | GPL (the program, not what it makes) | making the model |
+
+The Android app carries these texts with it: *Menu*, *Help*, *Licences*.
 
 The model, the materials, the lights and the worn textures are its own, made by code. The letters on the spines are fonts Windows already has, and are not distributed. The idea and the composition follow a video by [yi.xiang](https://x.com/yixiang6688/status/2127591909258584370); no picture nor file of theirs was used. The names that are looked for come from MusicBrainz (CC0). The covers belong to their owners: they are brought to each person’s PC, and none is in here nor in the installer.
