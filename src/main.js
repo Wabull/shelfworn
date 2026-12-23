@@ -1670,11 +1670,12 @@ addEventListener('keydown', (e) => {
 })
 const greeting = remember('seen') ? undefined : FIRST
 void signature?.over.then(() => hud.come(greeting)) // there is nothing to find under the signature
-// On a phone a line says how to bring them, while they are away, until it has been done once.
-$('hint').hidden = !handheld || !albums.length || remember('hint') === 'seen'
+// On a phone a line says how to bring them, while they are away, until it has been done once. The site's page has none.
+const hint = document.getElementById('hint')
+if (hint) hint.hidden = !handheld || !albums.length || remember('hint') === 'seen'
 function hintSeen() {
-  if ($('hint').hidden) return
-  $('hint').hidden = true
+  if (!hint || hint.hidden) return
+  hint.hidden = true
   remember('hint', 'seen')
 }
 remember('seen', '1')
