@@ -5,10 +5,10 @@ import { createEar } from './ear.js'
 
 /** @typedef {{ id: string, title: string, seconds: number, codec?: string, trouble?: string | null, from?: number, to?: number }} Track `trouble`: why it cannot sound */
 /**
- * What the reel has been given: `starts` is where each track begins on it, and from which of its
- * samples; `played` counts samples; `at` is the second of the first track that was asked for.
+ * Track starts and the needle are signed frame numbers relative to the selected song.
+ * `at` is the requested time in seconds, while the first seek is still in flight.
  * `lost`: its disk went and nothing more will come, so to go on it has to be read again.
- * @typedef {{ albumId: string, tracks: Track[], first: number, at: number, starts: { at: number, index: number, from: number, seconds?: number }[], played: number, rate: number, scratching: boolean, sounding: boolean, paused: boolean, lost?: boolean }} Tape
+ * @typedef {{ albumId: string, tracks: Track[], first: number, at: number, starts: { at: number, index: number, seconds: number }[], played: number, rate: number, scratching: boolean, sounding: boolean, paused: boolean, lost?: boolean }} Tape
  */
 
 const FADE = 0.012 // so stopping and starting never click
@@ -27,8 +27,18 @@ export function directPlayer({ changed, trouble }, { far = false }) {
   /** @type {Tape | null} */
   let tape = null
   /** Where the track that sounds starts on the tape, and which one it is. @param {Tape} t */
-  const current = (t) => t.starts.findLast((s) => s.at <= t.played) ?? { at: 0, index: t.first, from: 0, seconds: t.tracks[t.first].seconds }
-  const tell = () => changed({ playing: Boolean(tape?.sounding && !tape.paused), albumId: tape?.albumId ?? null, trackId: tape ? tape.tracks[current(tape).index].id : null })
+  const current = (t) => t.starts.findLast((s) => s.at <= t.played) ?? { at: 0, index: t.first, seconds: t.tracks[t.first].seconds }
+  const tell = () => {
+    const track = tape && tape.tracks[current(tape).index]
+    const playing = Boolean(tape?.sounding && !tape.paused)
+    changed({ playing, albumId: tape?.albumId ?? null, trackId: track?.id ?? null })
+    // The remote player has its own headset integration. On PC publish each
+    // transition directly, including a previous title reached while reversing.
+    if (!far && navigator.mediaSession) {
+      navigator.mediaSession.metadata = track ? new MediaMetadata({ title: track.title }) : null
+      navigator.mediaSession.playbackState = playing ? 'playing' : tape ? 'paused' : 'none'
+    }
+  }
 
   /** An output that runs at the music's own rate, so nothing is resampled here. @param {number} rate */
   async function outputAt(rate) {
@@ -48,7 +58,7 @@ export function directPlayer({ changed, trouble }, { far = false }) {
       tape.played = data.played
       tape.rate = data.rate
       tape.scratching = data.scratching
-      const sounding = (data.played > 0 || data.scratching) && !data.done && !data.starved
+      const sounding = !data.done && !data.starved
       if (data.done) tape = null
       if (!tape || sounding !== tape.sounding || current(tape).index !== before) {
         if (tape) tape.sounding = sounding
@@ -71,9 +81,14 @@ export function directPlayer({ changed, trouble }, { far = false }) {
   feeder.addEventListener('message', async (/** @type {MessageEvent<import('./feeder.js').Told>} */ { data }) => {
     if (data.session !== session || !tape) return
     if (data.rate) await outputAt(data.rate)
-    if (data.start) tape.starts.push(data.start)
-    if (data.begin) {
-      Object.assign(tape, { starts: [], played: 0, scratching: false, rate: 1 })
+    if (data.start) {
+      const before = current(tape).index
+      tape.starts.push(data.start)
+      tape.starts.sort((a, b) => a.at - b.at)
+      if (current(tape).index !== before) tell()
+    }
+    if (data.begin !== undefined) {
+      Object.assign(tape, { starts: [], played: data.begin, scratching: false, rate: 1 })
       held = false
       if (tape.paused) return
       await out?.context.resume()
@@ -108,7 +123,11 @@ export function directPlayer({ changed, trouble }, { far = false }) {
     if (!tape) return null
     const now = current(tape)
     const began = tape.starts.length > 0 && out
-    return { at: began ? (now.from + tape.played - now.at) / began.context.sampleRate : tape.at, of: now.seconds ?? tape.tracks[now.index].seconds, rate: tape.paused ? 0 : tape.rate, scratching: tape.scratching }
+    return {
+      at: began ? (tape.played - now.at) / began.context.sampleRate : tape.at,
+      of: now.seconds, rate: tape.paused ? 0 : tape.rate, scratching: tape.scratching,
+      tapeAt: began ? tape.played / began.context.sampleRate : tape.at, session
+    }
   }
 
   let held = false

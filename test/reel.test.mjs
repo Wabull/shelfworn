@@ -17,7 +17,7 @@ const { Reel } = await import('../src/players/reel.js')
 
 function player() {
   const reel = new Reel()
-  const send = (/** @type {object} */ data) => reel.port.onmessage?.(new MessageEvent('message', { data: { session: 1, ...data } }))
+  const send = (/** @type {object} */ data) => reel.port.onmessage?.(new MessageEvent('message', { data: { session: 1, ...('sound' in data ? { at: reel.written } : {}), ...data } }))
   send({ start: 1, ahead: 2 })
   const out = [new Float32Array(block), new Float32Array(block)]
   function render(n = 1) {
@@ -46,13 +46,15 @@ function tone() {
 
 test('untouched PCM is bit-exact across track marks, decoder bursts and ring wrap', () => {
   const { reel, send, render } = player()
-  const all = Float32Array.from({ length: hz * 25 }, (_, i) => Math.sin(i * 314.159))
-  for (const [a, b] of [[0, 137], [137, hz * 23 + 31], [hz * 23 + 31, all.length]]) {
-    send({ track: a })
+  const all = Float32Array.from({ length: hz * 28 }, (_, i) => Math.sin(i * 314.159))
+  for (const [a, b] of [[0, 137], [137, hz * 23 + 31]]) {
     send({ sound: [all.subarray(a, b)] })
   }
-  send({ end: true })
   for (let i = 0; i < all.length; i += block) {
+    if (i === hz * 12) {
+      send({ sound: [all.subarray(hz * 23 + 31)] })
+      send({ end: true })
+    }
     for (const side of render()) assert.deepEqual(side, all.subarray(i, i + block))
   }
   assert.equal(reel.played, all.length)
@@ -114,18 +116,30 @@ test('grab, reversal and release are continuous and resume at the new position',
   assert.equal(render()[0][0], Math.fround(Math.sin(first * 2 * Math.PI / period)))
 })
 
-test('a held hand stops at both track edges and can back away from either', () => {
+test('a hard backspin crosses two seams, then releases right on the start of a song', () => {
   const { reel, send, move, render } = player()
-  send({ sound: [new Float32Array(hz * 3).fill(0.5)] })
-  send({ track: hz })
-  send({ track: hz * 2 })
-  render(500)
+  const tone = (/** @type {number} */ at, /** @type {number} */ n) => Float32Array.from({ length: n }, (_, i) => 0.4 * Math.sin(2 * Math.PI * (at + i) / period))
+  send({ sound: [tone(0, hz)] })
+  send({ at: -hz, sound: [tone(-hz, hz)] })
+  send({ at: -2 * hz, sound: [tone(-2 * hz, hz)] })
+  render(120)
   send({ grab: true })
-  for (const speed of [-4, 4, -4]) {
-    for (let n = 0; n < 50; n++) move(speed)
-    assert.ok(render(24)[0].every((v) => v === 0))
-    assert.ok(Math.abs(reel.played - (speed < 0 ? hz : hz * 2 - 1)) < 0.01)
+  for (let n = 0; n < 25; n++) {
+    const [output] = move(-8)
+    if (n < 3) continue
+    assert.ok(Math.abs(output[block - 1] - 0.4 * Math.sin(2 * Math.PI * (reel.played + 8) / period)) < 0.01)
+    assert.ok(Math.abs(reel.rate + 8) < 0.01)
   }
+  render(24)
+  assert.ok(Math.abs(reel.played + 1.28 * hz) < 0.01)
+  for (let n = 0; n < 40; n++) move(4)
+  render(24)
+  assert.equal(reel.played, 0)
+  send({ release: true })
+  render(300)
+  assert.equal(reel.rate, 1)
+  assert.ok(Math.abs(reel.played - 0.725 * hz) < 5)
+  assert.deepEqual(render()[0], tone(reel.played - block, block))
 })
 
 test('a final move and a lift in the same callback still impart momentum', () => {
@@ -140,11 +154,13 @@ test('a final move and a lift in the same callback still impart momentum', () =>
 
 test('a wrapped reel stops on retained audio, then resumes without stale samples', () => {
   const { reel, send, render, move } = player()
-  const music = new Float32Array(hz * 25).fill(0.4)
+  const music = new Float32Array(hz * 28).fill(0.4)
   music.fill(-0.9, 0, hz * 2)
-  send({ sound: [music] })
+  send({ sound: [music.subarray(0, 22 * hz)] })
+  render(20 * hz / block)
+  send({ sound: [music.subarray(22 * hz)] })
   send({ end: true })
-  render(22 * hz / block)
+  render(2 * hz / block)
   send({ grab: true })
   send({ deltaSeconds: -30, atMilliseconds: 0 })
   render(3 * hz / block)
@@ -160,6 +176,25 @@ test('a wrapped reel stops on retained audio, then resumes without stale samples
   send({ release: true })
   render(10)
   assert.equal(reel.ending, false)
+})
+
+test('outrunning a late refill fades to silence, then resumes from adjacent PCM', () => {
+  const { reel, send, move, render } = player()
+  send({ sound: [new Float32Array(hz).fill(0.5)] })
+  render(40)
+  send({ grab: true })
+  send({ deltaSeconds: -0.2, atMilliseconds: 0 })
+  let v = 0.5
+  for (let n = 0; n < 32; n++) for (const x of render()[0]) {
+    assert.ok(Math.abs(v - x) < 0.01)
+    v = x
+  }
+  assert.equal(v, 0)
+  assert.ok(Math.abs(reel.played) < 0.01)
+  send({ at: -hz, sound: [new Float32Array(hz).fill(-0.5)] })
+  move(-4)
+  assert.ok(move(-4)[0].every((v) => v < -0.49))
+  assert.ok(reel.played < 0)
 })
 
 test('worklet CPU benchmark at 48 kHz stereo', (t) => {

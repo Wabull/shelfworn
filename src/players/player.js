@@ -12,7 +12,7 @@ import { directPlayer } from './direct.js'
  *   resume: () => Promise<void>,
  *   skip: (by: 1 | -1) => Promise<void>,
  *   volume: (level: number) => void,
- *   position: () => { at: number, of: number, rate?: number, scratching?: boolean } | null,
+ *   position: () => { at: number, of: number, rate?: number, scratching?: boolean, tapeAt?: number, session?: number } | null,
  *   grab?: () => boolean,
  *   turn?: (deltaSeconds: number, atMilliseconds: number) => void,
  *   release?: () => void,

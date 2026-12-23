@@ -17,7 +17,7 @@ export function bindScratch(canvas, player, now, hooks) {
   const table = createTurntable({ deck: { turn: player.turn, release: player.release } })
   /** @type {PointerEvent | null} */
   let held = null
-  let track = now.trackId
+  let session = /** @type {number | undefined} */ (undefined)
   let start = 0
   let moved = false
   let previous = NaN
@@ -56,7 +56,7 @@ export function bindScratch(canvas, player, now, hooks) {
       canvas.setPointerCapture(e.pointerId)
       canvas.classList.add('dragging')
       hooks.stop()
-      track = now.trackId
+      session = player.position()?.session
       held = e
       start = e.timeStamp
       moved = false
@@ -85,7 +85,7 @@ export function bindScratch(canvas, player, now, hooks) {
         if (e.pointerId !== held?.pointerId) return
         e.stopImmediatePropagation()
         drop()
-        if (event === 'pointerup' && !moved && e.timeStamp - start < 160 && now.trackId === track) void player.pause()
+        if (event === 'pointerup' && !moved && e.timeStamp - start < 160 && player.position()?.session === session) void player.pause()
       }, true)
     }
     window.addEventListener('blur', drop)
@@ -94,19 +94,19 @@ export function bindScratch(canvas, player, now, hooks) {
 
   return {
     // During contact and the glide, use the reel's travelled distance. A frame dropped
-    // by the renderer cannot change the angle, nor can the hand push past a track edge.
+    // by the renderer or a change of song cannot change the angle.
     /** @param {{ spin: number, whirl: number }} disc @param {number} dt */
     follow(disc, dt) {
-      if (!sounding() || (held && track !== now.trackId)) {
+      const place = sounding() && player.position()
+      if (!place || (held && session !== place.session)) {
         drop()
         previous = NaN
         return false
       }
-      const place = player.position()
-      if (!place) return false
-      const live = place.scratching && track === now.trackId
-      const distance = live ? (Number.isNaN(previous) ? 0 : place.at - previous) : held ? 0 : dt
-      previous = live ? place.at : NaN
+      const live = place.scratching && session === place.session
+      const at = place.tapeAt ?? place.at
+      const distance = live ? (Number.isNaN(previous) ? 0 : at - previous) : held ? 0 : dt
+      previous = live ? at : NaN
       disc.spin = (disc.spin + secondsToRadians(distance) % TURN + TURN) % TURN
       disc.whirl = NOMINAL_SPEED * (live ? place.rate ?? 1 : held ? 0 : 1)
       return true
