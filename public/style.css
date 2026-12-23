@@ -242,3 +242,43 @@ body.controller-connected #choose { display: none; }
 #first-languages[hidden] { display: none; }
 #first-languages button[aria-pressed="true"] { text-decoration: underline; text-decoration-color: var(--pink); text-decoration-thickness: 0.2em; text-underline-offset: 0.3em; }
 @media (prefers-reduced-motion: reduce) { #menu :is(.main, .appearance, .video, .menu-help):not([hidden]) { animation: none; } }
+
+/* Phone and touch P0 layout fixes (desktop mouse/keyboard/gamepad stays unchanged). */
+:root {
+  --safe-top: max(var(--android-inset-top, 0px), env(safe-area-inset-top, 0px));
+  --safe-right: max(var(--android-inset-right, 0px), env(safe-area-inset-right, 0px));
+  --safe-bottom: max(var(--android-inset-bottom, 0px), env(safe-area-inset-bottom, 0px));
+  --safe-left: max(var(--android-inset-left, 0px), env(safe-area-inset-left, 0px));
+  --pad-top: max(12px, var(--safe-top));
+  --pad-right: max(12px, var(--safe-right));
+  --pad-bottom: max(14px, var(--safe-bottom));
+  --pad-left: max(12px, var(--safe-left));
+}
+#lyrics.stacked {
+  left: max(20px, var(--pad-left));
+  right: max(20px, var(--pad-right));
+  top: 42dvh;
+  bottom: calc(var(--pad-bottom) + 72px);
+  height: auto;
+  overflow: hidden;
+  font: 600 clamp(17px, 4.6vw, 20px) / 1.45 var(--letters);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 15%, #000 85%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 15%, #000 85%, transparent 100%);
+}
+#lyrics.stacked p.seek-line { min-height: 48px; padding: 10px 4px; display: flex; align-items: center; }
+@media (pointer: coarse) {
+  #lyrics.on.unsynced { pointer-events: auto; touch-action: none; }
+}
+@media (pointer: coarse), (max-width: 520px) {
+  #menu .appearance .line { flex-wrap: wrap; gap: 4px 10px; }
+  #menu .appearance .line .wide { flex: 1 0 100%; }
+  #menu .appearance .line input[type="range"] { flex: 1 1 180px; }
+  #add { gap: 10px; }
+  #choose, #browse { flex: 1 1 120px; min-height: 48px; }
+  #path { flex: 1 0 100%; min-height: 48px; padding: 12px 16px; }
+}
+@media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
+  #music { padding: 14px 20px 0; max-height: calc(100dvh - var(--pad-top) - var(--pad-bottom)); scrollbar-width: thin; }
+  #music .logo { width: 2em; height: 2em; margin-bottom: 0.3em; }
+  #music > .row { position: sticky; bottom: 0; margin: 12px -20px 0; padding: 10px 20px calc(10px + var(--safe-bottom)); background: rgb(17 14 21 / 0.97); }
+}
