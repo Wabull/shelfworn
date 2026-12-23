@@ -39,28 +39,44 @@ try {
   // Start cold on song three, pause after a seek, then pull through both preceding songs.
   await page.evaluate(() => /** @type {any} */ (window).cds.player.play('a', '2'))
   await until(true)
-  await page.evaluate(() => /** @type {any} */ (window).cds.player.pause())
-  await page.evaluate(() => /** @type {any} */ (window).cds.player.seek(0.55))
-  await wait(350)
-  await page.evaluate(() => /** @type {any} */ (window).cds.player.resume())
-  await until(true)
-  await wait(180)
   const history = await page.evaluate(async () => {
     const { player, now, lyrics } = /** @type {any} */ (window).cds
-    const pause = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms))
+    const report = () => [now.trackId, lyrics.now()?.lines[0], navigator.mediaSession.metadata?.title]
+    // The worklet catches up to the hand first, then the page fetches the words.
+    const settled = async (/** @type {() => boolean} */ ready) => {
+      const end = performance.now() + 12000
+      while (!ready() || lyrics.asking()) {
+        if (performance.now() > end) throw new Error(`Player did not settle: ${JSON.stringify([player.position(), report()])}`)
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+    }
+    await player.pause()
+    await player.seek(0.55)
+    await player.resume()
+    await settled(() => now.playing && player.position()?.tapeAt > 0.55)
     await player.pause()
     await player.resume()
-    await pause(70)
-    const report = () => [now.trackId, lyrics.now()?.lines[0], navigator.mediaSession.metadata?.title]
+    if (!player.grab()) throw new Error('Could not hold the disc after resuming')
+    // A turn before the preceding songs have decoded stops at the buffer edge.
+    const { node, context } = player.output()
+    let oldest = Infinity
+    const read = (/** @type {MessageEvent} */ { data }) => {
+      if (data.session === player.position()?.session) oldest = data.oldest / context.sampleRate
+    }
+    node.port.addEventListener('message', read)
+    await settled(() => oldest <= -2.4 && player.position()?.scratching && player.position().rate === 0)
+    node.port.removeEventListener('message', read)
     const tracks = [report()]
-    player.grab()
-    for (const delta of [-player.position().tapeAt - 0.4, -2, 1.8]) {
-      player.turn(delta, performance.now())
-      await pause(500)
+    for (const target of [-0.4, -2.4, -0.6]) {
+      player.turn(target - player.position().tapeAt, performance.now())
+      await settled(() => {
+        const p = player.position()
+        return p?.scratching && p.rate === 0 && Math.abs(p.tapeAt - target) < 0.0001
+      })
       tracks.push(report())
     }
     player.release()
-    await pause(300)
+    await settled(() => now.playing && player.position()?.tapeAt > -0.4)
     tracks.push(report())
     return tracks
   })

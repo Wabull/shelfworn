@@ -119,6 +119,27 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+  # Put the very same installer over the last desktop release, on another clean PC.
+  upgrade:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: Shelfworn-Setup, path: dist }
+      - shell: bash
+        working-directory: dist
+        run: sha256sum -c Shelfworn-Setup.exe.sha256
+      - name: Upgrade from the published 0.2.0 and scratch across songs
+        shell: powershell
+        run: |
+          [Environment]::CurrentDirectory = $PWD
+          & tools\upgrade.ps1 (Resolve-Path dist\Shelfworn-Setup.exe).Path -From 0.2.0
   # The page in a browser without a graphics card, with made-up discs.
   page:
     runs-on: windows-latest
@@ -141,7 +162,7 @@ jobs:
           retention-days: 1
   draft:
     if: github.ref_type == 'tag'
-    needs: [windows, page]
+    needs: [windows, page, upgrade]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
