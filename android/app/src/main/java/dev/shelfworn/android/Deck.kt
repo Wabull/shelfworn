@@ -515,7 +515,8 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
                 val piece = ear.piece() ?: return null
                 // The player's clock starts anywhere: what it says it plays is near enough to look around it.
                 val near = (there() ?: return null) - (heard - piece.time) / 1e6 * music.rate
-                searching = search.submit(Callable { piece.time to find(piece, music, near) })
+                val doubt = 0.5 + 2 * reader!!.doubt(player.currentMediaItemIndex)
+                searching = search.submit(Callable { piece.time to find(piece, music, near, doubt) })
                 return null
             }
             if (!under.isDone) return null
@@ -530,13 +531,13 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
         return middle
     }
     /** The frame of the tape the piece begins at. */
-    private fun find(piece: PlayerEar.Piece, music: PcmWindow, near: Double): Double {
+    private fun find(piece: PlayerEar.Piece, music: PcmWindow, near: Double, doubt: Double): Double {
         val mono = if (piece.rate == music.rate) piece.mono else {
             val both = ShortArray(piece.mono.size * 2) { (piece.mono[it / 2] * 32767).toInt().coerceIn(-32768, 32767).toShort() }
             Resampler(piece.rate, music.rate, 0).give(both, piece.mono.size).let { all -> FloatArray(all.size / 2) { all[it * 2] / 32768f } }
         }
-        val from = max(music.from, (near - DOUBT * music.rate).toLong())
-        val to = min(music.to, (near + DOUBT * music.rate).toLong() + mono.size)
+        val from = max(music.from, (near - doubt * music.rate).toLong())
+        val to = min(music.to, (near + doubt * music.rate).toLong() + mono.size)
         val found = if (to - from <= mono.size) null else Alignment.find(mono, music.mono(from, (to - from).toInt()))
         likeness = found?.likeness ?: 0.0
         return if (found != null && found.likeness > 0.8) from + found.at.toDouble() else near
@@ -544,7 +545,5 @@ class Deck(private val context: Context, private val player: ExoPlayer, private 
     companion object {
         /** Seconds one takes to give way to the other. */
         const val MIX = 0.04
-        /** Seconds the player may be from where it says it is. */
-        private const val DOUBT = 0.75
     }
 }

@@ -9,7 +9,10 @@ export function createScratch(playing, at) {
   let held = false
   /** What the app said last of the disc, from the grab until the music is as before. @type {{ at: number, rate: number, since: number, tape: number } | null} */
   let disc = null
+  /** Another each time the disc is taken from the hand by something else. */
+  let session = 0
   const over = () => {
+    if (held) session++
     held = false
     disc = null
   }
@@ -36,11 +39,11 @@ export function createScratch(playing, at) {
       if (held) tell('release').catch(over)
       held = false
     },
-    /** Where the disc is while it is not simply playing, as it is heard. */
+    /** Where the disc is, as it is heard, while it is not simply playing. */
     place() {
-      if (!disc) return null
+      if (!disc) return { session }
       const since = (disc.rate * Math.min(FRESH, performance.now() - disc.since)) / 1000
-      return { at: Math.max(0, disc.at + since), travel: disc.tape + since, rate: disc.rate, scratching: true }
+      return { at: Math.max(0, disc.at + since), tapeAt: disc.tape + since, rate: disc.rate, scratching: true, session }
     }
   }
 }

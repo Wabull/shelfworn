@@ -94,6 +94,6 @@ export function createPlayer(_kind, { changed, heard, trouble }) {
     skip: (by) => tell('skip', { by }).then(() => {}, fails),
     volume: (level) => void tell('volume', { level }).catch(() => {}),
     seek: (at) => tell('seek', { at }).then(() => {}, fails),
-    position: () => (now.trackId ? { at: at(), rate: now.playing ? 1 : 0, scratching: false, travel: NaN, ...place(), of: now.of } : null)
+    position: () => (now.trackId ? { at: at(), rate: now.playing ? 1 : 0, scratching: false, ...place(), of: now.of } : null)
   }
 }

@@ -37,7 +37,18 @@ object Tones {
         return if (count == 0) 0.0 else count * rate / (last - first)
     }
     /** The place in the song, out of what is heard on both sides. */
-    fun place(left: FloatArray, right: FloatArray, rate: Int): Double = (pitch(right, rate) / (pitch(left, rate) / NOTE) - FIRST) / CLIMB
+    fun place(left: FloatArray, right: FloatArray): Double {
+        // The note on the left is the clock: a hand is not even, and both sides are heard as uneven as it is.
+        val clock = crossings(left)
+        val notes = crossings(right)
+        fun time(at: Double): Double {
+            val i = (clock.binarySearch(at).let { if (it < 0) -it - 2 else it }).coerceIn(0, clock.size - 2)
+            return (i + (at - clock[i]) / (clock[i + 1] - clock[i])) / 2 / NOTE
+        }
+        val inside = notes.filter { it >= clock.first() && it <= clock.last() }
+        return ((inside.size - 1) / 2.0 / (time(inside.last()) - time(inside.first())) - FIRST) / CLIMB
+    }
+    private fun crossings(sound: FloatArray) = (1 until sound.size).filter { (sound[it - 1] < 0) != (sound[it] < 0) }.map { it - 1 + sound[it - 1] / (sound[it - 1] - sound[it]).toDouble() }
 
     /**
      * How much the worst click has of what no note of these has: what changes from one sample to the next. A cut of height h
@@ -71,7 +82,7 @@ class Bench(val voice: Voice, val rate: Int = 48000, private val block: Int = 19
         var next = said + every
         var odd = 1
         while (clock < end) {
-            if (clock >= next + odd * jitter) {
+            while (clock >= next + odd * jitter) {
                 val by = speed((next - start) / 1000) * (next - said) / 1000
                 voice.turn(by, next)
                 turned += by

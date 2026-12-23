@@ -105,7 +105,7 @@ class AlbumReaderTest {
                 // Not the very last of it: there the hand has stopped already.
                 val end = left.size - 1440
                 val n = 9600
-                assertEquals("the place in what is heard, at $speed", said - speed * (1440 + n / 2) / 48000, Tones.place(left.copyOfRange(end - n, end), right.copyOfRange(end - n, end), 48000), 0.02 * abs(speed) + 0.03)
+                assertEquals("the place in what is heard, at $speed", said - speed * (1440 + n / 2) / 48000, Tones.place(left.copyOfRange(end - n, end), right.copyOfRange(end - n, end)), 0.02 * abs(speed) + 0.03)
                 val now = disc.where()
                 val song = cuts.indexOfLast { it <= said }
                 assertEquals("the song at $said", song, now.index)

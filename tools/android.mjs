@@ -176,6 +176,8 @@ try {
 
   // The disc itself, which the finger that holds it turns. Each place is given the time to be drawn: the page hears of one for each picture.
   await until(() => phone.reached, 'the app knows that the disc can be reached')
+  // Whatever the system this runs on asks for: with less motion there is no tick.
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }])
   await page.evaluate(() => {
     const w = /** @type {any} */ (window)
     w.ticks = []

@@ -140,9 +140,37 @@ class Voice(private val outRate: Int) {
     private val catch = 1 - exp(-1 / (CATCH * outRate))
     private val nudging = 1 - exp(-1 / (0.05 * outRate))
 
-    private fun obey(low: Double, high: Double) {
+    /**
+     * What was ordered, and the frame it is for. In a long block come several moves of the hand at once: each keeps its distance
+     * from the one before, also over the end of the block, or the disc would jump and stop. One that comes too late for that
+     * leaves some room for the next ones, so that it does not happen again. None waits longer than two blocks.
+     */
+    private class Due(val order: Order, val frame: Long)
+    private val late = ArrayDeque<Due>()
+    private var clock = 0L
+    private var moved = 0L
+    private var movedAt = Double.NaN
+
+    private fun hear(frames: Int) {
         while (true) {
-            when (val order = orders.poll() ?: return) {
+            val order = orders.poll() ?: break
+            var frame = late.lastOrNull()?.frame ?: clock
+            if (order == Grab) movedAt = Double.NaN
+            if (order is Turn) {
+                if (frames > LONG) {
+                    val due = if (movedAt.isNaN()) -1L else moved + ((order.at - movedAt) * outRate / 1000).toLong()
+                    frame = max(frame, min(if (due < clock) clock + frames / 4 else due, clock + 2L * frames))
+                }
+                moved = frame
+                movedAt = order.at
+            }
+            late.addLast(Due(order, frame))
+        }
+    }
+    private fun obey(frame: Long, low: Double, high: Double) {
+        while (true) {
+            if ((late.firstOrNull() ?: return).frame > frame) return
+            when (val order = late.removeFirst().order) {
                 is Start -> {
                     window = order.window
                     step = order.window.rate.toDouble() / outRate
@@ -188,17 +216,20 @@ class Voice(private val outRate: Int) {
     fun render(out: FloatArray, frames: Int) {
         // Read once: what is there now stays there for all of this block.
         val before = window
-        obey(before?.let { (it.from + EDGE).toDouble() } ?: 0.0, before?.let { (it.to - EDGE).toDouble() } ?: -1.0)
+        hear(frames)
+        obey(clock, before?.let { (it.from + EDGE).toDouble() } ?: 0.0, before?.let { (it.to - EDGE).toDouble() } ?: -1.0)
         val music = window
         if (music == null || (level == 0f && levelTo == 0f)) {
             out.fill(0f, 0, frames * 2)
             silent = true
+            clock += frames
             return
         }
         silent = false
         val low = (music.from + EDGE).toDouble()
         val high = max(low, (music.to - EDGE).toDouble())
         for (i in 0 until frames) {
+            if (late.isNotEmpty()) obey(clock + i, low, high)
             read(music, place, speed * step, open * level / 32768, out, i * 2)
             var extra = 0.0
             if (held || tail > 0) {
@@ -208,18 +239,19 @@ class Voice(private val outRate: Int) {
                 if (abs(speed) < 1e-6 && cursor == target) speed = 0.0
             } else if (!free) {
                 speed += (1 - speed) * (if (speed < CAUGHT_BACK || speed > CAUGHT_ON) coast else catch)
-                if (place + speed * step < low) speed = 0.0
+                if (speed < 0) speed = max(speed, (low - place) * follow / step)
                 if (abs(1 - speed) < 0.0005) { speed = 1.0; free = true }
             } else if (owed != 0.0) {
                 extra = (owed * nudging).coerceIn(-NUDGE * step, NUDGE * step)
                 if (abs(owed) < 0.02) { extra = owed; owed = 0.0 } else owed -= extra
             }
-            val stopping = abs(speed) < 0.02 || (speed > 0 && high - place <= speed * step / shutting)
+            val stopping = abs(speed) < 0.02 || (if (speed < 0) place - low else high - place) <= abs(speed) * step / shutting
             open = (open + if (stopping) -shutting else shutting).coerceIn(0.0, 1.0)
             place = (place + speed * step + extra).coerceIn(low, high)
             if (place >= leaving) { levelTo = 0f; leaving = Double.POSITIVE_INFINITY }
             if (level != levelTo) level = if (level < levelTo) min(levelTo, level + levelStep) else max(levelTo, level - levelStep)
         }
+        clock += frames
         position = place
         rate = speed
         steady = free && owed == 0.0
@@ -256,6 +288,8 @@ class Voice(private val outRate: Int) {
         const val RADIUS = 12
         private const val FINE = 512
         const val EDGE = 1024L
+        /** Frames of a block that is longer than the time between two moves of a hand. */
+        private const val LONG = 512
         private val SINC = DoubleArray(RADIUS * FINE + 2) { i -> val x = PI * i / FINE; if (i == 0) 1.0 else sin(x) / x }
         /** Up to RADIUS each way, from a table. */
         fun sinc(x: Double): Double {

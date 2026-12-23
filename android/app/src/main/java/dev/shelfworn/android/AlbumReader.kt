@@ -33,8 +33,8 @@ class AlbumReader(val songs: List<Song>, index: Int, seconds: Double, private va
     /** The songs there are in the window, in their order. */
     @Volatile private var parts = emptyList<Part>()
     @Volatile private var bad = emptySet<Int>()
-    private var ahead: Reading? = null
-    private var behind: Reading? = null
+    @Volatile private var ahead: Reading? = null
+    @Volatile private var behind: Reading? = null
 
     /** The player is here. */
     fun follow(index: Int, seconds: Double) { asked = Asked(null, Place(index, seconds)) }
@@ -55,6 +55,9 @@ class AlbumReader(val songs: List<Song>, index: Int, seconds: Double, private va
     }
     /** Frames to the end of the last song, as far as is known. */
     fun left(frame: Long) = parts.lastOrNull()?.let { if (after(it.index) == null && it.to != Long.MAX_VALUE) it.to - frame else null } ?: Long.MAX_VALUE
+
+    /** Seconds a place in this song may be off. */
+    fun doubt(index: Int) = (ahead?.takeIf { it.index == index } ?: behind?.takeIf { it.index == index })?.source?.doubt ?: 0.5
 
     private fun after(index: Int): Int? = (index + 1 until songs.size).firstOrNull { it !in bad }
     private fun before(index: Int): Int? = (index - 1 downTo 0).firstOrNull { it !in bad }

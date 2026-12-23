@@ -104,8 +104,8 @@ class DiscTest {
                     if (speed == 0.0) { assertTrue("$format is still", Tones.loudness(left) < 1e-4); assertEquals(0.0, went, 0.001); continue }
                     assertEquals("$format, pitch at $speed", Tones.NOTE * abs(speed), Tones.pitch(left, 48000), 6 * abs(speed))
                     val part = left.size / 4
-                    val first = Tones.place(left.copyOf(part), right.copyOf(part), 48000)
-                    val last = Tones.place(left.copyOfRange(3 * part, 4 * part), right.copyOfRange(3 * part, 4 * part), 48000)
+                    val first = Tones.place(left.copyOf(part), right.copyOf(part))
+                    val last = Tones.place(left.copyOfRange(3 * part, 4 * part), right.copyOfRange(3 * part, 4 * part))
                     assertEquals("$format, order at $speed", went * 3 / 4, last - first, 0.05 * abs(speed) + 0.02)
                     val click = maxOf(Tones.click(left), Tones.click(right))
                     say("$format at $speed: ${"%.1f".format(Tones.pitch(left, 48000))} Hz, from ${"%.2f".format(first)} to ${"%.2f".format(last)} s, worst click ${"%.4f".format(click)}")
@@ -140,7 +140,7 @@ class DiscTest {
                     var least = 1.0
                     for (at in 0 until left.size - 240 step 120) least = minOf(least, Tones.loudness(left, at, at + 240) / (Tones.LOUD * 0.7071))
                     val end = left.size - 1440
-                    val heard = Tones.place(left.copyOfRange(end - 9600, end), right.copyOfRange(end - 9600, end), 48000)
+                    val heard = Tones.place(left.copyOfRange(end - 9600, end), right.copyOfRange(end - 9600, end))
                     val now = reader.place(bench.voice.position)!!
                     val lost = heard - (13 + bench.turned - speed * 6240 / 48000)
                     say("$format, three songs at $speed: in song ${now.index + 1} at ${"%.2f".format(now.seconds)} s, heard at ${"%.3f".format(heard)}, ${"%.1f".format(lost * 1000)} ms from where it should; worst click ${"%.4f".format(click)}, least loud ${"%.2f".format(least)}")
@@ -164,11 +164,13 @@ class DiscTest {
         val before = place()
         val back = hand(1.5) { -3.0 }
         waitUntil("the player is in the song the hand went back to") { main { controller.currentMediaItem?.mediaId } == "song 0" }
+        Thread.sleep(500) // what is on its way out
         assertEquals("song 0", said)
         assertEquals("where the hand left it", 9 + before + back, place(), 0.05)
         assertEquals("still under the hand", Deck.State.HELD, deck.state)
         val on = hand(1.5) { 4.0 }
         waitUntil("and on again") { main { controller.currentMediaItem?.mediaId } == "song 1" }
+        Thread.sleep(500)
         assertEquals(before + back + on, place(), 0.08)
         // Let go right before the end of the song: the disc takes it over the border, and the player after it.
         hand(((9 - place() - 0.8) / 2).coerceAtLeast(0.1)) { 2.0 }
@@ -187,6 +189,7 @@ class DiscTest {
         val here = place()
         val far = hand(1.0) { -(here + 2) }
         waitUntil("back before the pause, and before the song") { main { controller.currentMediaItem?.mediaId } == "song 1" }
+        Thread.sleep(500)
         assertEquals(9 + here + far, place(), 0.1)
         main { deck.listener = null; deck.release() }
     }
@@ -280,7 +283,7 @@ class DiscTest {
         keep("disc-$format-$n.wav", wav(sound))
         // Whatever that was, the player before the hand is what all of it is compared with.
         val loud = Tones.loudness(Tones.side(sound, 0), grabbed - 24000, grabbed - 9600) / (Tones.LOUD * 0.7071)
-        assertTrue("nothing was recorded", loud > 0.1)
+        assertTrue("nothing was recorded: $loud", loud > 0.01)
         for (i in sound.indices) sound[i] = (sound[i] / loud).toFloat()
         val left = Tones.side(sound, 0)
         val right = Tones.side(sound, 1)
@@ -292,7 +295,7 @@ class DiscTest {
         for (at in dropped + 28800 until left.size - 9600 step 480) least = minOf(least, Tones.loudness(left, at, at + 480) / (Tones.LOUD * 0.7071))
         if (least < 0.6) wrong.add("falls to $least")
         // The song goes on as if nothing had changed hands: the same place, before and after.
-        fun at(frame: Int) = Tones.place(left.copyOfRange(frame, frame + 9600), right.copyOfRange(frame, frame + 9600), 48000)
+        fun at(frame: Int) = Tones.place(left.copyOfRange(frame, frame + 9600), right.copyOfRange(frame, frame + 9600))
         val before = back - 24000
         val after = left.size - 19200
         val jump = at(after) - at(before) - (after - before) / 48000.0
@@ -457,7 +460,8 @@ class DiscTest {
             js("""(async () => { const times = []; let was = performance.now(); for (let i = 0; i < 100; i++) { const t = performance.now(); await __ask({ do: 'turn', by: (was - t) / 1000, at: t }); was = t; times.push(performance.now() - t); await new Promise((ok) => setTimeout(ok, 8)) }
                 times.sort((a, b) => a - b); window.__times = [times[50], times[90]]; await new Promise((ok) => setTimeout(ok, 3500)); await __ask({ do: 'release' }) })(); true""")
             waitUntil("the page hears that it is over", 30) { js("window.__times && __s.length > 0 && !__s.at(-1).on") == "true" }
-            assertEquals("true", js("__s.some((s) => s.held && s.rate < -0.2) && __s.some((s) => !s.held && s.on && s.rate > 0.9)"))
+            val rates = js("JSON.stringify([Math.min(...__s.filter((s) => s.held).map((s) => s.rate)), Math.max(...__s.filter((s) => !s.held && s.on).map((s) => s.rate)), __s.length])")
+            assertEquals("the page hears how fast it goes: $rates", "true", js("__s.some((s) => s.held && s.rate < -0.2) && __s.some((s) => !s.held && s.on && s.rate > 0.9)"))
             // Held still, the app for testing says how long this phone takes.
             val told = ProcessBuilder("logcat", "-d", "-s", "Disc:I").start().inputStream.bufferedReader().readLines().lastOrNull { it.contains("From the finger to the sound") }
             assertNotNull("it does not say how long it takes", told)

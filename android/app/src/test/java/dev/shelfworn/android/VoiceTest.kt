@@ -22,8 +22,8 @@ class VoiceTest {
             val right = it.side(1, from)
             assertEquals("pitch at $speed", Tones.NOTE * abs(speed), Tones.pitch(left, 48000), 5 * abs(speed))
             val half = left.size / 2
-            val before = Tones.place(left.copyOf(half), right.copyOf(half), 48000)
-            val after = Tones.place(left.copyOfRange(half, left.size), right.copyOfRange(half, right.size), 48000)
+            val before = Tones.place(left.copyOf(half), right.copyOf(half))
+            val after = Tones.place(left.copyOfRange(half, left.size), right.copyOfRange(half, right.size))
             assertEquals("order at $speed", 0.3 * speed, after - before, 0.04 * abs(speed) + 0.02)
         }
     }
@@ -70,6 +70,18 @@ class VoiceTest {
             }
         }
         assertTrue(blocks > 1500)
+    }
+    /** Some ways out take the sound in long pieces, with several moves of the hand in each. */
+    @Test fun turnsEvenlyInLongBlocks() {
+        val voice = Voice(48000)
+        voice.start(Tones.window(44100, 30), 15.0 * 44100)
+        val it = Bench(voice, 48000, 1088)
+        it.wait(0.0)
+        it.hand(1.2) { -1.0 }
+        val left = it.side(0, 9600)
+        // A note is always as long as the one before, and never falls silent.
+        for (at in 0 until left.size - 480 step 240) assertEquals("at $at", Tones.NOTE, Tones.pitch(left.copyOfRange(at, at + 480), 48000), 60.0)
+        assertTrue(Tones.click(left) < 0.02)
     }
     @Test fun doesNotClick() {
         val it = bench()
