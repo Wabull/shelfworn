@@ -122,9 +122,10 @@ async function feed({ id, from = 0, to }, index, at, mine, tape) {
   if (!tape.begun) {
     tape.begun = true
     sent = played = 0
-    port.postMessage({ start: mine })
+    port.postMessage({ start: mine, ahead })
     tell({ session: mine, begin: true })
   }
+  port.postMessage({ session: mine, track: sent })
   tell({ session: mine, start: { at: sent, index, from: first - begins, ...(Number.isFinite(ends) ? { seconds: (ends - begins) / rate } : {}) } })
   /** Puts on the tape what of this was asked for. @param {number} length @param {(skip: number, count: number) => Float32Array<ArrayBuffer>[]} take */
   const give = (length, take) => {
