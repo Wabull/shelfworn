@@ -45,17 +45,19 @@ const vinyl = () => `<circle cx="44" cy="50" r="41" fill="#0d0a10" stroke="#5c51
   <g class="turn"><circle cx="44" cy="50" r="15" fill="${PINK}"/><path d="M34 45.5l19-2.4.5 4-19 2.4z" fill="${CREAM}"/><path d="M36 55h14" stroke="${INK}" stroke-width="1.6"/></g><circle cx="44" cy="50" r="2" fill="${NIGHT}"/>
   <path d="M87 13v34L70 66" fill="none" stroke="${CREAM}" stroke-width="3" stroke-linejoin="round"/><path d="M72.5 59.5l4.5 4-8 9-4.5-4z" fill="${CREAM}"/><circle cx="87" cy="13" r="6.5" fill="#5c5168" stroke="${CREAM}" stroke-width="2"/>`
 
+const android = () => `<rect x="24" y="3" width="48" height="90" rx="7" fill="#5c5168"/><rect x="24" y="3" width="48" height="90" rx="7" fill="none" stroke="#7d7089"/><rect x="28" y="9" width="40" height="76" rx="2" fill="${NIGHT}"/><path d="M43 89h10" stroke="${CREAM}" stroke-width="1.6" stroke-linecap="round"/>
+  <defs>${sheen('d-android')}</defs><g class="turn"><g transform="translate(48 47) scale(.42) translate(-48 -48)">${smooth('d-android')}</g></g>`
+
 /** Further on: only the outline of each thing, and what tells it apart. */
 const outline = (/** @type {string} */ edge, /** @type {string} */ inside) => `<g fill="none" stroke="#857a8e" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><g stroke-dasharray="3.5 3.5">${edge}</g>${inside}</g>`
 
 /** @type {Record<string, () => string>} */
 const DRAWINGS = {
-  cds, looks, cassettes, vinyl,
+  cds, looks, cassettes, vinyl, android,
   video: () => outline('<rect x="9" y="5" width="46" height="62" rx="3"/>', '<path d="M15 5v62M28 27l15 9-15 9z"/>'),
   books: () => outline('<path d="M14 8h36a3 3 0 0 1 3 3v56H14a5 5 0 0 1-5-5V13a5 5 0 0 1 5-5z"/>', '<path d="M9 62a5 5 0 0 1 5-5h39M23 21h20M23 28h13"/>'),
   comics: () => outline('<rect x="8" y="9" width="48" height="58" rx="1.5"/>', '<path d="M8 41h48M34 41l-5 26"/><path d="M20 17h24a5 5 0 0 1 5 5v5a5 5 0 0 1-5 5H33l-6 5v-5h-7a5 5 0 0 1-5-5v-5a5 5 0 0 1 5-5z"/>'),
-  games: () => outline('<path d="M19 33h26c9 0 13 10 14 21 1 9-3 13-7 13-5 0-7-9-11-9H23c-4 0-6 9-11 9-4 0-8-4-7-13 1-11 5-21 14-21z"/>', '<path d="M20 40v10M15 45h10"/><circle cx="42" cy="48" r="1.8"/><circle cx="48" cy="42" r="1.8"/>'),
-  android: () => outline('<rect x="16" y="5" width="32" height="62" rx="5"/>', '<path d="M28 61h8"/><circle cx="32" cy="32" r="10"/><circle cx="32" cy="32" r="2.5"/>')
+  games: () => outline('<path d="M19 33h26c9 0 13 10 14 21 1 9-3 13-7 13-5 0-7-9-11-9H23c-4 0-6 9-11 9-4 0-8-4-7-13 1-11 5-21 14-21z"/>', '<path d="M20 40v10M15 45h10"/><circle cx="42" cy="48" r="1.8"/><circle cx="48" cy="42" r="1.8"/>')
 }
 /** @param {string} id @param {string} box */
 export function drawing(id, box) {

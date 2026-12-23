@@ -17,7 +17,7 @@ const DIST = join(WEB, 'dist')
 const SITE = 'https://shelfworn.dev'
 
 /** Where the engine asks for one of these, it gets the page's own, which wraps it. */
-const SEAMS = { './stage.js': 'stage.js', './players/player.js': 'player.js', './players/headset.js': 'headset.js', './quality.js': 'quality.js', './library.js': 'library.js', './views/index.js': 'views.js', './words.js': 'words.js', './signature.js': 'signature.js', './touches.js': 'touches.js' }
+const SEAMS = { './stage.js': 'stage.js', './players/player.js': 'player.js', './players/headset.js': 'headset.js', './quality.js': 'quality.js', './library.js': 'library.js', './views/index.js': 'views.js', './layouts.js': 'layouts.js', './words.js': 'words.js', './signature.js': 'signature.js', './touches.js': 'touches.js' }
 /** @type {import('esbuild').Plugin} */
 const seams = {
   name: 'seams',
@@ -147,15 +147,15 @@ const named = (/** @type {RegExp} */ what) => `/${made.map(([file]) => file.spli
 /** Both pages have their own address, metadata and real text before JavaScript runs. */
 const template = readdress(await readFile(join(WEB, 'index.html'), 'utf8')).replaceAll('{{here}}', SITE)
 const languages = {
-  en: { path: '/', title: 'Shelfworn — A physical media launcher', description: 'Shelfworn is a free physical media launcher for Windows. Browse your music collection as CD cases and play the files on your PC.', locale: 'en_US', alternate_locale: 'es_AR', noscript_title: 'Shelfworn — A physical media launcher', noscript_description: 'Shelfworn is free software for Windows that lets you browse your own music files as CD cases and play them from your PC.', noscript_download: 'Download Shelfworn for Windows', noscript_javascript: 'The interactive collection on this page needs JavaScript.', artists: 'other people' },
-  es: { path: '/es/', title: 'Shelfworn — Un lanzador de medios físicos', description: 'Shelfworn es un lanzador gratuito de medios físicos para Windows. Explorá tu música en cajas de CD y reproducí los archivos de tu PC.', locale: 'es_AR', alternate_locale: 'en_US', noscript_title: 'Shelfworn — Un lanzador de medios físicos', noscript_description: 'Shelfworn es software libre para Windows que te permite explorar tu música en cajas de CD y reproducir los archivos de tu PC.', noscript_download: 'Descargar Shelfworn para Windows', noscript_javascript: 'La colección interactiva de esta página necesita JavaScript.', artists: 'otras personas' }
+  en: { path: '/', title: 'Shelfworn — A physical media launcher', description: 'Shelfworn is a free physical media launcher for Windows, with a preview for Android. Browse your music files as CD cases and play them.', locale: 'en_US', alternate_locale: 'es_AR', noscript_title: 'Shelfworn — A physical media launcher', noscript_description: 'Shelfworn is free software for Windows, with a preview for Android, that lets you browse your own music files as CD cases and play them.', noscript_javascript: 'The interactive collection on this page needs JavaScript.', artists: 'other people' },
+  es: { path: '/es/', title: 'Shelfworn — Un lanzador de medios físicos', description: 'Shelfworn es un lanzador gratuito de medios físicos para Windows, con una versión preliminar para Android. Explorá tus archivos de música en cajas de CD y reproducilos.', locale: 'es_AR', alternate_locale: 'en_US', noscript_title: 'Shelfworn — Un lanzador de medios físicos', noscript_description: 'Shelfworn es software libre para Windows, con una versión preliminar para Android, que te permite explorar tus archivos de música en cajas de CD y reproducirlos.', noscript_javascript: 'La colección interactiva de esta página necesita JavaScript.', artists: 'otras personas' }
 }
 const support = await read('support.json')
 /** @param {'en' | 'es'} lang */
 function page(lang) {
   const words = languages[lang]
-  const data = { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Shelfworn', operatingSystem: 'Windows', applicationCategory: 'MultimediaApplication', description: words.description, url: `${SITE}${words.path}`, downloadUrl: support.links.windows, sameAs: support.links.source, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } }
-  const values = { ...words, lang, url: `${SITE}${words.path}`, structured_data: JSON.stringify(data).replaceAll('<', '\\u003c'), app: named(/^app\..*\.js$/), site: named(/^site\..*\.css$/) }
+  const data = { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Shelfworn', operatingSystem: 'Windows 10, Windows 11, Android 8 or newer', applicationCategory: 'MultimediaApplication', description: words.description, url: `${SITE}${words.path}`, downloadUrl: [support.links.windows, support.links.android].filter(Boolean), sameAs: support.links.source, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } }
+  const values = { ...SAYS[lang], ...support.links, ...words, lang, url: `${SITE}${words.path}`, structured_data: JSON.stringify(data).replaceAll('<', '\\u003c'), app: named(/^app\..*\.js$/), site: named(/^site\..*\.css$/) }
   return template.replace(/{{(\w+)}}/g, (_, key) => String(/** @type {Record<string, string>} */ (values)[key] ?? (() => { throw new Error(`Unknown page value: ${key}`) })()))
     .replace(/(<(\w+)[^>]* data-say="(\w+)"[^>]*>)[^<]*(<\/\2>)/g, (_, opens, _tag, key, closes) => opens + SAYS[lang][/** @type {keyof typeof SAYS.en} */ (key)].replace('{artists}', words.artists) + closes)
 }

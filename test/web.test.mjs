@@ -7,6 +7,7 @@ import { standing } from '../web/app/frame.js'
 import { NEEDS } from '../web/app/engine/framing.js'
 import { VIEWS } from '../web/app/engine/views.js'
 import { AIM, gainOf, USUAL, volumeFor } from '../web/app/loudness.js'
+import { versionIn } from '../web/app/pages.js'
 import { SAYS } from '../web/app/words.js'
 import { HEADERS } from '../web/tools/serve.mjs'
 
@@ -96,15 +97,18 @@ test('no link but to an address', () => {
   for (const to of [support.sponsors, ...Object.values(support.links)]) assert.ok(to === null || to.startsWith('https://'), to)
 })
 
-test('download offers the Windows installer, the source link, the unsigned notice, and Android without a date', async () => {
+test('download offers Windows and Android, each with what it needs and how it is installed, and the source', async () => {
   assert.equal(support.links.windows, 'https://github.com/icacerescai/shelfworn/releases/latest/download/Shelfworn-Setup.exe')
   assert.equal(support.links.source, 'https://github.com/icacerescai/shelfworn')
-  assert.equal(support.links.android, null)
+  assert.match(support.links.android, /^https:\/\/github\.com\/icacerescai\/shelfworn\/releases\/(download\/v[\d.]+-android|latest\/download)\/Shelfworn-Android\.apk$/)
   for (const [language, says] of Object.entries(SAYS)) {
     assert.doesNotMatch(`${says.download_title} ${says.download_why}`, /empty|vacía/i, language)
-    assert.match(says.download_why, /Windows 10.*11.*64/i, language)
+    assert.match(says.download_title, /Windows (and|y) Android/, language)
+    assert.doesNotMatch(JSON.stringify(says), /\d\.\d\.\d/, `${language}: a version written in the words gets old by itself`)
+    assert.match(says.windows_needs, /10.*11.*64/, language)
+    assert.match(says.android_needs, /^8 /, language)
+    assert.match(says.android_note, /(preview|preliminar).*(few real phones|pocos teléfonos reales).*(allow|permití)/i, language)
     assert.match(says.unsigned_note, /signed|firma/i, language)
-    assert.match(says.on_the_way, /no date|sin fecha/i, language)
   }
   assert.match(SAYS.en.signing, /apply for code signing again later/i)
   assert.match(SAYS.es.signing, /volver a solicitar la firma/i)
@@ -112,6 +116,11 @@ test('download offers the Windows installer, the source link, the unsigned notic
   const html = await read('index.html')
   assert.ok(html.includes('<div id="keys"></div>'), 'keys dialog holds grouped sections')
   assert.doesNotMatch(html, /tray is still empty/i)
+})
+
+test('the version said is the one of the address, and none when it is always the latest', () => {
+  assert.equal(versionIn('https://github.com/icacerescai/shelfworn/releases/download/v0.2.1-android/Shelfworn-Android.apk'), '0.2.1')
+  assert.equal(versionIn('https://github.com/icacerescai/shelfworn/releases/latest/download/Shelfworn-Android.apk'), '')
 })
 
 test('the headers written down for the home server are the ones the checks run with', async () => {

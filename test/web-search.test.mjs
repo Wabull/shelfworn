@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { serve } from '../web/tools/serve.mjs'
 
+const { links } = JSON.parse(await readFile(new URL('../web/data/support.json', import.meta.url), 'utf8'))
+
 test('built search pages expose localized content, metadata and crawlable links', async () => {
   execFileSync(process.execPath, ['web/build.mjs'], { cwd: new URL('..', import.meta.url) })
   const server = serve()
@@ -31,11 +33,11 @@ test('built search pages expose localized content, metadata and crawlable links'
       const structured = JSON.parse(/<script type="application\/ld\+json">([^<]+)<\/script>/.exec(html)?.[1] ?? '')
       assert.equal(structured['@type'], 'SoftwareApplication')
       assert.equal(structured.name, 'Shelfworn')
-      assert.equal(structured.operatingSystem, 'Windows')
+      assert.equal(structured.operatingSystem, 'Windows 10, Windows 11, Android 8 or newer')
       assert.equal(structured.offers.price, '0')
       assert.equal(structured.url, url)
       assert.equal(structured.sameAs, 'https://github.com/icacerescai/shelfworn')
-      assert.equal(structured.downloadUrl, 'https://github.com/icacerescai/shelfworn/releases/latest/download/Shelfworn-Setup.exe')
+      assert.deepEqual(structured.downloadUrl, [links.windows, links.android])
       const image = /property="og:image" content="https:\/\/shelfworn\.dev([^"]+)"/.exec(html)?.[1]
       assert.ok(image)
       assert.ok((await readFile(new URL(`../web/dist${image}`, import.meta.url))).length > 0)
