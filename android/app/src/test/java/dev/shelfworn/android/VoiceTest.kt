@@ -86,6 +86,16 @@ class VoiceTest {
         assertEquals(0.012, (it.voice.position - before) / 44100 - (it.frames() - from) / 48000.0, 0.0001)
         assertEquals(Tones.NOTE, Tones.pitch(it.side(0, from), 48000), 16.0)
     }
+    @Test fun oneThatIsThrownGoesOnByItselfForAWhile() {
+        val it = bench()
+        it.hand(0.3) { -2.5 }
+        it.voice.release()
+        val start = it.now
+        while (it.voice.rate < 0) it.wait(0.0)
+        assertEquals(346.0, it.now - start, 20.0)
+        while (!it.voice.steady) it.wait(0.0)
+        assertTrue(it.now - start < 900)
+    }
     @Test fun stopsAtTheEndsOfWhatThereIs() {
         val it = bench(at = 0.3)
         it.hand(0.5) { -2.0 }

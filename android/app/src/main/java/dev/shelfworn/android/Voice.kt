@@ -126,6 +126,7 @@ class Voice(private val outRate: Int) {
     private var owed = 0.0
     private val follow = 1 - exp(-1 / (FOLLOW * outRate))
     private val motor = 1 - exp(-1 / (MOTOR * outRate))
+    private val coast = 1 - exp(-1 / (COAST * outRate))
     private val nudging = 1 - exp(-1 / (0.05 * outRate))
 
     private fun obey() {
@@ -149,7 +150,7 @@ class Voice(private val outRate: Int) {
                     by += order.by
                     turned = true
                 }
-                Release -> { held = false; owed = 0.0; turned = false; by = 0.0; since = 0.0 }
+                Release -> { held = false; speed = speed.coerceIn(-THROWN, THROWN); owed = 0.0; turned = false; by = 0.0; since = 0.0 }
                 is Nudge -> owed = order.by * outRate * step
                 is Fade -> { levelTo = order.to; levelStep = (1 / (order.seconds * outRate)).toFloat() }
             }
@@ -199,7 +200,7 @@ class Voice(private val outRate: Int) {
                 place += follow * (soft - place)
                 speed = (place - before) / step
             } else {
-                speed += motor * (1 - speed)
+                speed += (if (speed > CAUGHT_BACK && speed < CAUGHT_ON) motor else coast) * (1 - speed)
                 if (abs(1 - speed) < 0.002) speed = 1.0
                 var move = speed * step
                 if (owed != 0.0) {
@@ -247,7 +248,13 @@ class Voice(private val outRate: Int) {
     }
 
     companion object {
-        const val MOTOR = 0.12          // seconds the motor takes to bring the disc back, to a third of the way
+        // The disc is drawn with these same numbers: one that was thrown slides over the platter first, and then is caught by it.
+        /** Seconds the platter takes to bring it back, to a third of the way. */
+        const val MOTOR = 0.075
+        private const val COAST = 0.32
+        private const val CAUGHT_BACK = -0.25
+        private const val CAUGHT_ON = 1.6
+        private const val THROWN = 8.0
         private const val FOLLOW = 0.003
         private const val SLACK = 1.3
         private const val FADE_IN = 0.006

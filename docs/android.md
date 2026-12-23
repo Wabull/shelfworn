@@ -71,6 +71,10 @@ JSON text, through `WebViewCompat.addWebMessageListener` with the name `android`
 | `pause`, `resume` | |
 | `skip` | the next song, or the one before; back goes first to the start of the song, after three seconds of it |
 | `seek` | to a second of the song |
+| `ready` | the disc can be reached by a hand, or no longer: the music around it is kept decoded meanwhile. A grab works without it, but the disc takes longer to stop |
+| `grab` | a hand is on the disc, which stops under it. `failed` if nothing plays |
+| `turn` | the hand moved it: `by` seconds of music, signed, at the moment `at` of the page. A whole turn is 1.8 |
+| `release` | the disc goes back to normal speed from where it is, and the music goes on |
 | `volume` | the telephone's own music volume, from 0 to 1 |
 | `open` | an `https` address, in the person's browser |
 | `leave` | to the home screen, with the music as it was |
@@ -79,6 +83,7 @@ JSON text, through `WebViewCompat.addWebMessageListener` with the name `android`
 | --- | --- |
 | `now` | what sounds, or whether it does, changed, or it moved to another second. The page counts the time in between |
 | `trouble` | a song could not be played: it goes on with the next one. When its storage went (`away`) it stays there, paused |
+| `scratch` | thirty times a second, from the grab until the music is as before: where the disc is, as it is heard, and how fast it goes, signed. The last one has `on: false`, whoever ended it |
 | `volume` | it was changed with the telephone's buttons |
 | `insets` | the room the system's bars and the camera take, in CSS pixels |
 | `back` | the Back button or its gesture. The page goes one step back, or asks to `leave` |
@@ -94,6 +99,28 @@ JSON text, through `WebViewCompat.addWebMessageListener` with the name `android`
 - It needs a WebView of version 111 or later. With an older one the app says so, in the phone's language, and offers to update it.
 
 What the native half does by itself, and does not ask the page: audio focus (it pauses for a call and lowers for a notification), pausing when the headset is unplugged, the media notification, the lock screen and the buttons of a headset, going on from song to song with no gap, and all of it with the page asleep.
+
+## The disc under a hand
+
+The page says what the hand does (`grab`, `turn`, `release`), and the app makes the sound. The page does not do it yet: this is the half that sounds.
+
+Two ways were compared in December 2026.
+
+| | The app makes it | The page's Web Audio takes over meanwhile |
+| --- | --- | --- |
+| From the finger to the sound | one message to the app, and then the shortest way out Android gives to Java | no message, but the WebView's own way out |
+| Memory | a window of 4 MB, whatever the length of the song | the whole song decoded, 85 MB for four minutes and over a gigabyte for a disc in one file; or decoders and readers of each format written again in JavaScript |
+| Handing over | both sounds are the app's: it knows what each is playing at each moment | two programs that only talk by messages, each with a delay the other does not know |
+| A call, a headset pulled out | the player hears of it, and the disc with it | the app would have to tell the page, which may be asleep, to be quiet |
+| Formats | those of Android's decoders, as in the player | those of the WebView, which are others |
+
+**The first one was chosen**, with `AudioTrack` and not Oboe: Oboe is a library in C++ and needs its tools to build, and would take off some milliseconds at most where a phone has a faster way than `AudioTrack` gets.
+
+- `SongReader.kt` keeps the music decoded some seconds each way in a `PcmWindow`. What comes next follows on; what came before is read in pieces, and joined where the two sound the same, because in some files a place is only a guess.
+- `Voice.kt` is the needle: it follows the hand over that window, and has no Android in it. A disc that is still makes no sound, and one that turns round goes through silence, as with a real needle: that is why it does not click.
+- `Deck.kt` puts it together. The player goes on in silence under the hand, so a call, another app, the headset and the notification go on being its business, and whatever stops it stops the disc, with the player left where the disc was. After the release the player is brought to where the disc is, still in silence; it is measured how far it is from the disc, by comparing the music itself, and when both sound the same at the same moment one gives way to the other. Until then the disc goes on making the sound, so there is no hurry and no gap.
+
+With the screen off or another app in front, the disc is let go by itself.
 
 ## Fingers
 
