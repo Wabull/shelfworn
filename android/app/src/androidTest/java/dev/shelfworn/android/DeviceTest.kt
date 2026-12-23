@@ -1,0 +1,155 @@
+package dev.shelfworn.android
+
+import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.ActivityInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.view.KeyEvent
+import android.webkit.WebView
+import androidx.media3.common.MediaItem
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+@RunWith(AndroidJUnit4::class)
+class DeviceTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+
+    private fun waitUntil(condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 15000
+        while (System.currentTimeMillis() < deadline) {
+            if (condition()) return
+            Thread.sleep(100)
+        }
+        fail("Timed out waiting for device state")
+    }
+    private fun main(block: () -> Unit) = instrumentation.runOnMainSync(block)
+
+    @Test fun selectedTreeListsAndReadsRangesButRejectsOtherPaths() {
+        val prefs = context.getSharedPreferences("folders", Context.MODE_PRIVATE)
+        val old = prefs.getString("roots", "{}")
+        prefs.edit().putString("roots", "{}").commit()
+        val device = UiDevice.getInstance(instrumentation)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                var web: WebView? = null
+                scenario.onActivity { web = it.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as WebView }
+                fun js(script: String): String {
+                    val latch = CountDownLatch(1); var result = ""
+                    main { web!!.evaluateJavascript(script) { result = it; latch.countDown() } }
+                    assertTrue(latch.await(10, TimeUnit.SECONDS)); return result
+                }
+                waitUntil { js("typeof android === 'object' && typeof android.onmessage === 'function'") == "true" }
+                js("android.postMessage(JSON.stringify({id:918273,do:'choose'})); true")
+                var root = device.wait(Until.findObject(By.text("Shelfworn test")), 3000)
+                if (root == null) {
+                    val menu = device.findObject(By.descContains("Show roots")) ?: device.findObject(By.descContains("Browse"))
+                    assertNotNull("The document picker did not offer its roots", menu)
+                    menu!!.click()
+                    root = device.wait(Until.findObject(By.text("Shelfworn test")), 10000)
+                }
+                assertNotNull("The test document provider was not listed", root)
+                root!!.click()
+                val select = device.wait(Until.findObject(By.text(java.util.regex.Pattern.compile("(?i)use this folder"))), 10000)
+                assertNotNull("The picker did not offer the folder", select)
+                select!!.click()
+                device.wait(Until.findObject(By.text(java.util.regex.Pattern.compile("(?i)allow"))), 3000)?.click()
+                waitUntil { JSONObject(prefs.getString("roots", "{}")!!).length() == 1 }
+                val roots = JSONObject(prefs.getString("roots", "{}")!!)
+                val path = roots.keys().next()
+                val tree = Uri.parse(roots.getString(path))
+                assertTrue(context.contentResolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission })
+                val files = MusicFiles(context)
+                val entries = files.list(path)
+                assertEquals(1, entries.length())
+                assertEquals("track.wav", entries.getJSONObject(0).getString("name"))
+                val (bytes, length) = files.read("$path/track.wav", 17, 77)
+                assertEquals(TestDocuments.wav().size.toLong(), length)
+                assertArrayEquals(TestDocuments.wav().copyOfRange(17, 94), bytes)
+                try { files.resolve("$path/../private"); fail("Traversal was accepted") } catch (_: SecurityException) { }
+                try { files.resolve("/another/folder"); fail("Unselected path was accepted") } catch (_: SecurityException) { }
+                files.keep(emptySet())
+                assertFalse(context.contentResolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission })
+            }
+        } finally { prefs.edit().putString("roots", old).commit() }
+    }
+
+    @Test fun playbackSurvivesScreenOffAndRespondsToFocusAndMediaButtons() {
+        val wav = File(context.cacheDir, "instrumented-tone.wav").apply { writeBytes(TestDocuments.wav()) }
+        val future = MediaController.Builder(context, SessionToken(context, ComponentName(context, PlaybackService::class.java))).buildAsync()
+        val controller = future.get(15, TimeUnit.SECONDS)
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val device = UiDevice.getInstance(instrumentation)
+        var focus: AudioFocusRequest? = null
+        try {
+            main { controller.setMediaItem(MediaItem.fromUri(Uri.fromFile(wav))); controller.prepare(); controller.play() }
+            waitUntil { var playing = false; main { playing = controller.isPlaying }; playing }
+            val notification = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            waitUntil { notification.activeNotifications.isNotEmpty() }
+            var before = 0L
+            main { before = controller.currentPosition }
+            device.sleep()
+            Thread.sleep(1200)
+            var after = 0L
+            main { after = controller.currentPosition }
+            assertTrue("Playback did not advance with the screen off", after > before + 500)
+            focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
+                .setOnAudioFocusChangeListener({ }, Handler(Looper.getMainLooper())).build()
+            assertEquals(AudioManager.AUDIOFOCUS_REQUEST_GRANTED, audio.requestAudioFocus(focus))
+            waitUntil { var playing = true; main { playing = controller.isPlaying }; !playing }
+            audio.abandonAudioFocusRequest(focus)
+            focus = null
+            main { controller.play() }
+            waitUntil { var playing = false; main { playing = controller.isPlaying }; playing }
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE))
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE))
+            waitUntil { var playing = true; main { playing = controller.isPlaying }; !playing }
+        } finally {
+            focus?.let { audio.abandonAudioFocusRequest(it) }
+            device.wakeUp()
+            main { controller.stop(); controller.release() }
+            wav.delete()
+        }
+    }
+
+    @Test fun rotationKeepsPageAndBackIsDelivered() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            var web: WebView? = null
+            scenario.onActivity { web = it.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as WebView }
+            fun js(script: String): String {
+                val latch = CountDownLatch(1)
+                var value = ""
+                main { web!!.evaluateJavascript(script) { value = it; latch.countDown() } }
+                assertTrue(latch.await(10, TimeUnit.SECONDS))
+                return value
+            }
+            waitUntil { js("typeof android === 'object' && typeof android.onmessage === 'function'") == "true" }
+            js("window.__testMarker=41; window.__backSeen=false; window.__oldHandler=android.onmessage; android.onmessage=(m)=>{if(JSON.parse(m.data).event==='back')window.__backSeen=true;window.__oldHandler(m)}; true")
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            Thread.sleep(1000)
+            assertEquals("41", js("window.__testMarker"))
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            waitUntil { js("window.__backSeen") == "true" }
+        }
+    }
+}
