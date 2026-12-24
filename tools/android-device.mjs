@@ -266,6 +266,65 @@ try {
   await shell(`input swipe ${wide * 0.9} ${high * 0.5} ${wide * 0.2} ${high * 0.5} 250`)
   await until(async () => (await state()).goal !== from && Number.isInteger((await state()).goal), 'the shelf goes along')
   ok('a finger goes along the shelf')
+  // Faster than their prints can be made: cases are there all the same.
+  await page(() => {
+    const w = /** @type {any} */ (window)
+    const { stage } = w.cds
+    const { draw } = stage
+    w.pictures = []
+    stage.draw = (/** @type {any[]} */ ...how) => {
+      draw(...how)
+      w.pictures.push({ t: performance.now(), cases: how[0].length, own: w.cds.shown() })
+    }
+    /** How each finger left: its moves, and how far from where it came. */
+    w.fingers = []
+    let finger = { x: 0, moves: 0 }
+    const over = new AbortController()
+    for (const what of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+      document.getElementById('stage')?.addEventListener(what, (e) => {
+        const { clientX: x } = /** @type {PointerEvent} */ (e)
+        if (what === 'pointerdown') finger = { x, moves: 0 }
+        else if (what === 'pointermove') finger.moves++
+        else w.fingers.push({ how: what, moves: finger.moves, far: Math.round(Math.abs(x - finger.x)) })
+      }, { capture: true, signal: over.signal })
+    }
+    w.endSwipes = () => {
+      stage.draw = draw
+      over.abort()
+      return w.pictures
+    }
+  })
+  const before = (await state()).goal
+  // Through the page's door: `input swipe` this short comes with no moves here, which is a tap.
+  const middleOfIt = high / 2 / scale
+  const touch = (/** @type {string} */ type, /** @type {number[]} */ ...xs) => line?.send(JSON.stringify({ id: ++last, method: 'Input.dispatchTouchEvent', params: { type, touchPoints: xs.map((x) => ({ x: (x * wide) / scale, y: middleOfIt })) } }))
+  for (let i = 0; i < 16; i++) {
+    touch('touchStart', 0.9)
+    for (let k = 1; k <= 6; k++) {
+      touch('touchMove', 0.9 - k * 0.13)
+      await wait(8)
+    }
+    touch('touchEnd')
+    await wait(110)
+  }
+  await shot('04-swiped')
+  const left = await page('performance.now()')
+  await until(async () => (await state()).shown, 'the prints of where it came to', 60000)
+  await wait(500)
+  const pictures = /** @type {{ t: number, cases: number, own: boolean }[]} */ (await page('endSwipes()'))
+  const lasts = pictures.map(({ t }, i) => Math.min(1000, (pictures[i + 1]?.t ?? t) - t))
+  const empty = pictures.filter(({ cases }) => cases === 0).length
+  const inOrder = [...lasts].sort((a, b) => a - b)
+  const { goal: came, out } = await state()
+  const passed = came - before
+  const fingers = /** @type {{ how: string, moves: number, far: number }[]} */ (await page('fingers'))
+  const unmoved = fingers.filter(({ moves }) => !moves)
+  console.log(`    ${fingers.length} fingers left, ${fingers.filter(({ how }) => how === 'pointercancel').length} of them taken away, ${unmoved.length} with no move before, ${unmoved.map(({ far }) => far).join(' ')} from where they came`)
+  const swiped = `${passed} discs went by in ${pictures.length} pictures, ${empty} of them with none, for ${pictures.reduce((sum, { cases }, i) => sum + (cases ? 0 : lasts[i]), 0).toFixed(0)} ms; a picture ${inOrder[inOrder.length >> 1]?.toFixed(0)} ms, 95% under ${inOrder[Math.floor(inOrder.length * 0.95)]?.toFixed(0)}; own prints ${((pictures.find(({ t, own }) => own && t > left)?.t ?? left) - left).toFixed(0)} ms after`
+  assert.ok(!out, `a swipe took a case out: ${swiped}`)
+  assert.ok(passed > 20, `it did not go far: ${swiped}`)
+  assert.equal(empty, 0, `the shelf went black under fast swipes: ${swiped}`)
+  ok(`under fast swipes, ${swiped}`)
   await page(() => /** @type {any} */ (window).cds.show('shelf'))
   await page(() => Object.assign(/** @type {any} */ (window).cds.state, { goal: 0 }))
   await page('cds.wake()')
