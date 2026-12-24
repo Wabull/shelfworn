@@ -1,0 +1,16 @@
+{
+  "manifestVersion": 2,
+  "id": "shelfworn",
+  "name": "Shelfworn Now Playing",
+  "description": "Shows the media session Windows publishes for your current player.",
+  "version": "0.1.0",
+  "engines": { "orca": ">=1.4.320" },
+  "execution": "trusted-worker",
+  "main": "worker/main.mjs",
+  "capabilities": [],
+  "contributes": {
+    "panels": [
+      { "id": "now-playing", "title": "Now Playing", "icon": "play", "entry": "panel/index.html", "ui": "html", "whenHidden": "close" }
+    ]
+  }
+}

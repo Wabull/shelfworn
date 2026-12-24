@@ -1,0 +1,602 @@
+// The materials. All light is made here: a black room with a few bright panels (`room`), which the
+// plastic, the disc and the paper read by direction, so every bevel catches the same lights.
+
+/**
+ * The room as it is seen in each direction: how lit the panels are, and the lamps. Each smaller copy
+ * of the map is for directions twice as spread: `uWide`, how far those inside one pixel are.
+ */
+export const ROOM = {
+  vertexShader: /* glsl */ `
+uniform mat3 uFace;
+varying vec3 vWay;
+void main() { vWay = uFace * vec3(position.xy, 1.0); gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+  fragmentShader: /* glsl */ `
+varying vec3 vWay;
+uniform float uWide;
+float band(float x, float from, float to, float soft) {
+  return smoothstep(from - soft, from + soft, x) - smoothstep(to - soft, to + soft, x);
+}
+// What a ray leaving in direction d sees: small, strong lights in a black room. The viewer stands
+// on +z. "wide" is how far the directions inside one pixel spread: a bevel thinner than a pixel
+// sees an average of the room, not one lucky point of it.
+float room(vec3 d, float wide) {
+  float az = atan(d.x, d.z);
+  float a = wide * 1.4;
+  float l = 0.0;
+  l += 3.2 * band(d.y, 0.40, 0.58, 0.03 + wide) * band(az, -1.15, 0.55, 0.12 + a);    // panel above, in front
+  l += 3.4 * band(d.y, -0.86, -0.72, 0.03 + wide) * band(az, -1.7, 1.1, 0.2 + a);     // floor strip
+  l += 3.0 * band(az, 1.10, 1.24, 0.03 + a) * band(d.y, -0.5, 0.75, 0.1 + wide);      // strip on the right
+  l += 2.6 * band(az, -1.60, -1.48, 0.03 + a) * band(d.y, -0.6, 0.6, 0.1 + wide);     // strip on the left
+  return l;
+}
+// Two lamps behind the cases. Only the top and bottom walls send them to the viewer: through the
+// spine or along a lid they would burn the picture out.
+float lamps(vec3 d, float wide) {
+  float back = atan(d.x, -d.z);
+  float a = wide * 1.4;
+  float below = 5.0 * band(d.y, -0.935, -0.872, 0.012 + wide) * band(back, -0.6, 2.4, 0.15 + a);
+  return (below + (3.6 * band(back, -0.05, 0.17, 0.012 + a) + 2.6 * band(back, 0.42, 0.58, 0.02 + a)) * band(d.y, -0.6, 0.6, 0.05 + wide));
+}
+void main() { vec3 d = normalize(vWay); gl_FragColor = vec4(room(d, uWide), lamps(d, uWide), 0.0, 1.0); }`
+}
+
+/** How much an edge is its ribbon's and not the plastic's, by how far it turns in a pixel: all of it up to some six pixels wide, where the plastic would still draw it in crumbs. @param {string} wide */
+const THIN = (wide) => `smoothstep(0.1, 0.25, ${wide})`
+/** Pixels a ribbon is wide at least: at one, what it lights still goes up and down a little as it falls between two rows. */
+const LEAST = '1.5'
+/** How much of an edge's width its light takes, once there are pixels for it. */
+const LIT = '0.35'
+
+const VERTEX = /* glsl */ `
+attribute float edged;
+attribute float slit;    // how far from it the piece it shuts against is
+uniform vec2 uSize;
+varying float vEdged;   // how much what turns here is an edge drawn as a ribbon
+varying vec3 vLocal;
+centroid varying vec3 vNormalLocal;
+centroid varying vec3 vNormalWorld;
+varying vec3 vTurns;
+varying vec3 vWorld;
+varying vec2 vUv;
+varying vec3 vEye;
+void main() {
+  vLocal = position;
+  vUv = uv;
+  vNormalLocal = normal;
+  vTurns = vNormalWorld = normalize(mat3(modelMatrix) * normal);
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  // A slit thinner than a pixel is a row of dots: from that far, it is shut.
+  float seen = projectionMatrix[1][1] * uSize.y * 0.5 / (projectionMatrix * viewMatrix * world).w; // pixels a centimetre takes
+  world.xyz -= mat3(modelMatrix)[2] * slit * (1.0 - smoothstep(1.2, 2.4, slit * seen));
+  vEdged = edged * ${THIN('1.57 / (0.11 * seen)')};
+  vWorld = world.xyz;
+  vEye = (cameraPosition - vWorld) * mat3(modelMatrix); // the viewer's side, along the case's own axes
+  gl_Position = projectionMatrix * viewMatrix * world;
+}`
+
+const COMMON = /* glsl */ `
+varying vec3 vLocal;
+// Where the piece really is in a pixel: at the pixel's middle, a bevel that only touches it would be facing anywhere, and shine.
+centroid varying vec3 vNormalLocal;
+centroid varying vec3 vNormalWorld;
+varying vec3 vTurns;    // the normal at the pixel's middle: only to know how much it turns from one to the next
+varying vec3 vWorld;
+varying vec2 vUv;
+varying vec3 vEye;
+uniform float uClose;   // 0 in the four views, 1 with one case close up
+
+// How much of [from, to] a soft window around x sees. Widening it keeps the total light.
+float band(float x, float from, float to, float soft) {
+  return smoothstep(from - soft, from + soft, x) - smoothstep(to - soft, to + soft, x);
+}
+// The lights of the room, worked out beforehand for every direction: see ROOM.
+uniform samplerCube uRoom;
+vec2 lights(vec3 d, float wide) { return textureLod(uRoom, d, log2(wide * 100.0 + 1.0)).rg; }
+float room(vec3 d, float wide) { return lights(d, wide).r; }
+float lamps(vec3 d, float wide) { return (1.0 - 0.92 * uClose) * lights(d, wide).g; }
+vec3 toEye() { return normalize(cameraPosition - vWorld); }
+`
+
+/** Cover on the disc, its data side, its rim, and paper: the parts light does not go through. */
+export const SOLID = {
+  vertexShader: VERTEX,
+  print: COMMON + /* glsl */ `
+uniform sampler2D uPrint;
+uniform vec2 uDisc;
+uniform float uRadius;
+uniform float uSpin;
+void main() {
+  vec3 n = normalize(vNormalWorld);
+  vec3 v = toEye();
+  vec2 p = (vLocal.xy - uDisc) / uRadius;
+  float r = length(p);
+  float c = cos(uSpin), s = sin(uSpin);
+  vec2 q = mat2(c, s, -s, c) * p; // to the right, as a disc turns in a player
+  vec3 ink = texture2D(uPrint, vec2(q.x, -q.y) * 0.5 + 0.5).rgb;
+  float facing = max(dot(n, v), 0.0);
+  // A lacquered print: a wide soft sheen that slides as the disc tilts.
+  float sheen = room(normalize(reflect(-v, n) + vec3(0.0, 0.08, 0.0)), 0.25) * (0.01 + 0.25 * pow(1.0 - facing, 4.0));
+  vec3 col = ink * mix(0.98, 0.80, uClose) * (0.86 + 0.14 * facing) + sheen;
+  // The moulded lip at the rim and the faint ring around the clear centre.
+  col *= 1.0 - 0.35 * smoothstep(0.988, 1.0, r);
+  col += 0.12 * band(r, 0.302, 0.306, 0.0015);
+  gl_FragColor = vec4(col, 1.0);
+}`,
+  mirror: COMMON + /* glsl */ `
+uniform vec2 uDisc;
+uniform float uRadius;
+uniform float uSpin;
+uniform float uShine;   // 1 all the colours of the track, 0.5 one lamp's, 0 none
+// Colour of one wavelength, in micrometres.
+vec3 spectrum(float w) {
+  vec3 x = vec3((w - 0.610) / 0.052, (w - 0.545) / 0.045, (w - 0.455) / 0.036);
+  vec3 c = max(vec3(0.0), 1.0 - x * x);
+  c.r += 0.35 * max(0.0, 1.0 - pow((w - 0.425) / 0.028, 2.0));
+  return c;
+}
+// The track is a grating 1.6 micrometres wide: it sends each colour back at its own angle.
+vec3 grating(vec3 l, vec3 v, vec3 radial, vec3 around, vec3 n, float strength) {
+  vec3 h = l + v;
+  // Light only comes back where the track does not turn it aside, which draws a wedge of the disc.
+  float w = dot(normalize(h), around);
+  float wedge = exp(-w * w * 16.0);
+  float path = abs(dot(h, radial)) * 1.6;
+  vec3 c = vec3(0.0);
+  for (int k = 1; k <= 2; k++) c += spectrum(path / float(k)) / (0.7 + 0.5 * float(k));
+  float white = exp(-path * path * 22.0) * 0.55;
+  return (c + white) * wedge * strength * step(0.0, dot(n, l));
+}
+void main() {
+  vec3 n = normalize(vNormalWorld);
+  vec3 v = toEye();
+  vec2 p = (vLocal.xy - uDisc) / uRadius;
+  float r = length(p);
+  // The case's own x and y axes in the world, read from how the surface lies on screen.
+  vec3 px = dFdx(vWorld), py = dFdy(vWorld);
+  vec2 qx = dFdx(vLocal.xy), qy = dFdy(vLocal.xy);
+  float det = qx.x * qy.y - qx.y * qy.x;
+  vec3 ax = normalize((px * qy.y - py * qx.y) / det);
+  vec3 ay = normalize((py * qx.x - px * qy.x) / det);
+  vec2 u = p / max(r, 1e-4);
+  vec3 radial = normalize(ax * u.x + ay * u.y);
+  vec3 around = normalize(ay * u.x - ax * u.y);
+  float facing = max(dot(n, v), 0.0);
+  // Seen from the disc's centre, so the colours fan out in straight wedges.
+  vec3 c0 = vWorld - (ax * p.x + ay * p.y) * uRadius;
+  vec3 far = normalize(cameraPosition - c0);
+  vec3 base = mix(vec3(0.030, 0.031, 0.036), vec3(0.108, 0.118, 0.134), uClose);
+  base += mix(0.02, 0.10, uClose) * pow(abs(dot(radial, normalize(vec3(0.75, 0.2, 0.4)))), 6.0);
+  vec3 col = base * (0.6 + 0.4 * facing);
+  float shine = mix(0.25, 1.0, uClose);
+  // The video settings: none of the colours, or the nearer lamp's only, or both. A whole setting at once, so the card skips them.
+  if (uShine > 0.0) col += shine * grating(normalize(vec3(0.35, -0.75, 0.75)), far, radial, around, n, 0.62);
+  if (uShine > 0.75) col += shine * grating(normalize(vec3(-0.62, 0.62, 0.65)), far, radial, around, n, 0.34);
+  // Data starts after the mirror band, where the pressing plant writes a code in bars.
+  float inner = 1.0 - smoothstep(0.342, 0.346, r);
+  vec3 ring = vec3(mix(0.02, 0.055, uClose));
+  float a = (atan(p.y, p.x) + uSpin) * 57.2958;
+  float bars = step(0.45, fract(sin(floor(a / 1.15) * 12.9898) * 43758.5453)) * band(r, 0.298, 0.326, 0.002);
+  ring += bars * mix(0.05, 0.22, uClose);
+  col = mix(col, ring, inner);
+  col *= 1.0 - 0.5 * smoothstep(0.985, 1.0, r);
+  gl_FragColor = vec4(col, 1.0);
+}`,
+  edge: COMMON + /* glsl */ `
+void main() {
+  vec3 n = normalize(vNormalWorld);
+  vec3 v = toEye();
+  if (!gl_FrontFacing) n = -n;
+  float wide = min(1.2, length(fwidth(vTurns)));
+  float l = room(reflect(-v, n), wide) * 0.28 + room(refract(-v, n, 0.67), wide) * 0.08;
+  gl_FragColor = vec4(vec3(0.05) + vec3(0.92, 0.96, 1.0) * l * mix(0.55, 0.35, uClose), 1.0);
+}`,
+  paper: COMMON + /* glsl */ `
+uniform sampler2D uLabel;
+uniform float uBlank;
+uniform float uWide;
+uniform float uCard;     // the paper that is not printed is the black card of the classic skin
+void main() {
+  float across = (vUv.x - 0.5) * uWide + 0.5;
+  vec4 t = texture2D(uLabel, vec2(across < 0.0 || across > 1.0 ? 0.02 : across, vUv.y));
+  if (t.a < 0.5) discard;
+  vec3 n = normalize(vNormalWorld);
+  if (!gl_FrontFacing) n = -n;
+  vec3 bare = mix(vec3(0.86, 0.82, 0.75), vec3(0.012, 0.0115, 0.011), uCard);
+  bool printed = gl_FrontFacing && (uBlank < 0.5 || uBlank > 1.5);
+  vec3 col = uBlank > 1.5 && gl_FrontFacing ? texture2D(uLabel, vec2(0.02, vUv.y)).rgb : printed ? t.rgb : bare;
+  float light = 0.62 + 0.42 * max(dot(n, normalize(vec3(-0.25, 0.35, 0.9))), 0.0);
+  if (!printed) light *= smoothstep(-0.1, 0.75, dot(n, toEye()));
+  if (!gl_FrontFacing) light *= 0.3; // the inside of the folded strip
+  gl_FragColor = vec4(col * light * mix(1.0, 0.80, uClose), 1.0);
+}`,
+  // The sidebar displays the intact booklet image on either side of the lid.
+  front: COMMON + /* glsl */ `
+uniform sampler2D uFront;
+uniform float uBookletRoll;
+void main() {
+  vec3 n = normalize(vNormalWorld);
+  if (!gl_FrontFacing) n = -n;
+  vec2 bookletUv = gl_FrontFacing ? vUv : vec2(1.0 - vUv.x, vUv.y);
+  float c = cos(uBookletRoll);
+  float s = sin(uBookletRoll);
+  vec2 center = bookletUv - vec2(0.5);
+  vec2 upright = vec2(c * center.x + s * center.y, c * center.y - s * center.x);
+  upright = upright * (abs(c) + abs(s)) + vec2(0.5);
+  bool inBooklet = all(greaterThanEqual(upright, vec2(0.0))) && all(lessThanEqual(upright, vec2(1.0)));
+  vec3 col = inBooklet ? texture2D(uFront, upright).rgb : vec3(0.008, 0.010, 0.013);
+  float light = 0.74 + 0.30 * max(dot(n, normalize(vec3(-0.25, 0.35, 0.9))), 0.0);
+  gl_FragColor = vec4(col * light * mix(1.0, 0.86, uClose), 1.0);
+}`,
+  // The classic case's tray card, as it is seen from behind through the clear back.
+  card: COMMON + /* glsl */ `
+void main() {
+  vec3 n = normalize(vNormalWorld);
+  float light = 0.7 + 0.3 * max(dot(n, normalize(vec3(0.25, 0.35, -0.9))), 0.0);
+  gl_FragColor = vec4(vec3(0.014, 0.0135, 0.013) * light * mix(1.0, 0.86, uClose), 1.0);
+}`,
+  // The track list: ink on the inside of the lid, drawn after the plastic it lies on.
+  list: COMMON + /* glsl */ `
+uniform sampler2D uList;
+uniform vec4 uRows[3];   // lines of the list: left, top, width, height
+uniform float uLit[3];   // how lit each one is: the one that sounds, the one before it, the one under the hand
+uniform vec3 uVivid;
+uniform float uInk;
+uniform float uMark;     // a fine rule under the third line, for a hand on the keyboard
+float lit(int i) {
+  vec2 p = (vUv - uRows[i].xy) / uRows[i].zw;
+  return uLit[i] * step(0.0, p.x) * step(p.x, 1.0) * step(0.0, p.y) * step(p.y, 1.0);
+}
+void main() {
+  vec3 mask = texture2D(uList, vUv).rgb;
+  float sounds = max(lit(0), lit(1));
+  vec3 n = normalize(vNormalWorld);
+  if (!gl_FrontFacing) n = -n;
+  float light = 0.62 + 0.42 * max(dot(n, normalize(vec3(-0.25, 0.35, 0.9))), 0.0);
+  vec3 faded = vec3(0.80, 0.77, 0.70) * mix(1.0, 0.7, mask.b) * (1.0 + 0.55 * lit(2));
+  vec3 col = mix(faded, uVivid * mix(1.0, 0.75, mask.b), sounds) * light;
+  if (!gl_FrontFacing) col *= 0.35; // the back of the ink
+  float cover = pow(mix(mask.g, mask.r, sounds), 1.2);
+  vec2 p = (vUv - uRows[2].xy) / uRows[2].zw;
+  float rule = uMark * step(0.0, p.x) * step(p.x, 1.0) * (1.0 - smoothstep(0.5, 1.5, abs(p.y - 0.93) / fwidth(p.y)));
+  gl_FragColor = vec4(mix(col, vec3(0.60, 0.575, 0.52), rule * (1.0 - cover)), max(cover, rule * 0.45) * uInk);
+}`,
+  // Two marks round the disc that come and go: how far the track is, and the volume.
+  gauge: COMMON + /* glsl */ `
+uniform vec2 uDisc;
+uniform float uRoll;     // how far the case lies on its side: the top stays the top
+uniform float uRing;     // the track's radius
+uniform vec4 uGauge;     // the track's share gone by, how much that shows, the volume, how much that shows
+float line(float r, float at, float width) {
+  float px = fwidth(r);
+  return 1.0 - smoothstep(max(width, 0.55 * px), max(width, 0.55 * px) + px, abs(r - at));
+}
+void main() {
+  float c = cos(uRoll), s = sin(uRoll);
+  vec2 p = mat2(c, s, -s, c) * (vLocal.xy - uDisc);
+  float r = length(p);
+  float gone = atan(-p.x, -p.y) / 6.2831853 + 0.5; // from the top, to the right
+  float track = line(r, uRing, 0.014) * (gone < uGauge.x ? 0.85 : 0.13);
+  // A bead where the track is: what a hand takes to move it.
+  float turn = uGauge.x * 6.2831853, off = length(p - uRing * vec2(sin(turn), cos(turn)));
+  track = max(track, 1.0 - smoothstep(0.1, 0.1 + fwidth(r), off)) * uGauge.y;
+  float a = atan(p.y, p.x) / 0.96 + 0.5; // a short arc on the right, full at its top
+  float volume = line(r, 6.03, 0.026) * step(0.0, a) * step(a, 1.0) * (a < uGauge.z ? 0.9 : 0.2) * uGauge.w;
+  gl_FragColor = vec4(vec3(0.80, 0.78, 0.72), max(track, volume));
+}`
+}
+
+/**
+ * The plastic, drawn twice per piece: first `LINES`, added on top of what is there, so the far
+ * bevels show; then the surface itself, which bends what lies behind it (a copy of the picture so
+ * far) and adds its reflections. `FACE`: for the large flat faces, most of a case's pixels, where
+ * nearly all of it comes to nothing; they have no lines.
+ */
+export const GLASS = {
+  vertexShader: VERTEX,
+  fragmentShader: COMMON + /* glsl */ `
+varying float vEdged;
+uniform sampler2D uBehind;
+uniform sampler2D uHairlines;
+uniform vec2 uSize;
+uniform vec2 uDisc;
+uniform float uBend;    // how far the picture behind shifts, in picture heights
+uniform float uTint;
+uniform float uDim;     // how much the top and bottom walls hold back: a row of them seen from above would burn out
+uniform float uFocus;   // the case a hand on the keyboard is on
+uniform float uBooklet; // a printed booklet under this lid
+void main() {
+  vec3 n = normalize(vNormalWorld);
+  vec3 local = normalize(vNormalLocal);
+  if (!gl_FrontFacing) { n = -n; local = -local; }
+#ifndef FACE
+  vec3 turns = vTurns;
+  float hub = 1.0 - smoothstep(0.80, 0.86, length(vLocal.xy - uDisc));
+  vec3 crooked = sin(vLocal.yzx * vec3(9.0, 14.0, 11.0) + vLocal.zxy * 12.0) * 0.6 * hub * (1.0 - smoothstep(0.9, 1.0, abs(local.z)));
+  n = normalize(n + crooked);
+  turns += crooked;
+#endif
+  vec3 v = toEye();
+  float facing = clamp(dot(n, v), 0.0, 1.0);
+  float fresnel = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
+  // Flat walls let you read what is under them; bevels and curves act as prisms.
+#ifdef FACE
+  const float wide = 0.0, thin = 0.0, flatness = 1.0, plate = 1.0;
+#else
+  float wide = min(1.2, length(fwidth(turns)));
+  float thin = smoothstep(0.15, 0.7, wide);
+  // A part whose edges have ribbons: one too thin to be seen as a shape is here only the end of the flat side by it.
+  float given = vEdged * (1.0 - smoothstep(0.985, 0.9995, max(abs(local.x), max(abs(local.y), abs(local.z)))));
+  float flatness = smoothstep(0.965, 0.998, max(abs(local.x), max(abs(local.y), abs(local.z))));
+  flatness = mix(flatness, 0.25, thin);
+  float plate = smoothstep(0.94, 0.999, abs(local.z)) * (1.0 - thin);
+  flatness = mix(flatness, 1.0, given);
+  plate = mix(plate, 1.0, given);
+#endif
+  vec3 refl = reflect(-v, n);
+  vec3 bent = refract(-v, n, 0.67);
+#ifdef LINES
+  float curve = 1.0 - flatness;
+  float l = room(refl, wide) * (0.10 + fresnel) + room(bent, wide) * 0.09;
+  float wall = (1.0 - plate) * flatness;
+  // The hub is dark plastic with a few splinters of light.
+  l *= mix(1.0, 0.3, hub);
+  l = l * (curve * 2.8 + wall * 0.04) + curve * 0.5 * pow(1.0 - facing, 4.0);
+  l += lamps(refl, wide) * fresnel * wall * smoothstep(0.9, 0.99, abs(local.y));
+  l = l * (1.0 + 0.9 * uFocus) + uFocus * (0.16 * curve + 0.10 * thin) * (1.0 - hub);
+  l *= 1.0 - uDim * smoothstep(0.9, 0.99, abs(local.y)) * (1.0 - thin);
+  l *= 1.0 - given;
+  gl_FragColor = vec4(vec3(0.95, 0.98, 1.0) * l * mix(1.0, 0.45, uClose), 1.0);
+#else
+#ifndef PLAIN
+  vec2 at = gl_FragCoord.xy / uSize;
+  vec2 shift = -(mat3(viewMatrix) * n).xy * uBend * mix(1.0, 2.6, (1.0 - flatness) * (1.0 - thin));
+  shift.x *= uSize.y / uSize.x;
+  // There is no picture past its edge: near it, plastic bends in what there is.
+  vec2 edge = mix(at, 1.0 - at, step(0.0, shift));
+  shift *= min(vec2(1.0), edge / (2.0 * abs(shift) + 1e-5));
+  float split = 0.02 * (1.0 - plate);
+  vec3 behind = vec3(
+    texture2D(uBehind, at + shift * (1.0 - split)).r,
+    texture2D(uBehind, at + shift).g,
+    texture2D(uBehind, at + shift * (1.0 + split)).b);
+#endif
+#ifdef FACE
+  vec3 glow = vec3(0.96, 0.985, 1.0) * room(refl, wide) * fresnel;
+  float through = 1.0 - uTint;
+  vec3 col = glow * mix(1.0, 0.30, uClose);
+#else
+  // Side walls are long paths through plastic: they carry the light of the room more than the view.
+  float side = 1.0 - plate;
+  float shelfLight = smoothstep(0.9, 0.99, abs(local.y));
+  // What would be multiplied by nothing is not worked out: on a flat face, most of it.
+  vec3 glow = vec3(0.96, 0.985, 1.0) * ((side > 0.0 ? (room(bent, wide) * 0.05 + 0.006) * side : 0.0) + (room(refl, wide) + (shelfLight > 0.0 ? lamps(refl, wide) * shelfLight : 0.0)) * (fresnel + 0.10 * (1.0 - flatness)));
+  glow *= 1.0 - uDim * smoothstep(0.9, 0.99, abs(local.y)) * (1.0 - thin);
+  glow *= 1.0 - given; // what it catches is in its ribbon
+  // How much of what is behind comes through, and the light of its own.
+  float through = (1.0 - uTint) * mix(1.0, mix(0.55, 0.22, smoothstep(0.3, 0.9, abs(local.y)) * (1.0 - thin)), side);
+  vec3 col = glow * mix(1.0, 0.30, uClose);
+  // The rounded ends of the spine look through to the lamps instead of bending the label into a smear.
+  float end = smoothstep(0.12, 0.45, abs(local.y)) * smoothstep(0.2, 0.5, abs(local.x)) * (1.0 - thin) * smoothstep(0.80, 0.96, abs(normalize(vEye).x));
+  through = mix(through, 0.12, end);
+  if (end > 0.0) col = mix(col, vec3(lamps(-v, wide) * 0.30), end);
+#endif
+  // The plastic's own veil: a broad, weak reflection of the lit room in front of it.
+  float across0 = smoothstep(-9.0, 9.0, vLocal.x * 0.7 + vLocal.y * 0.7);
+  float veil = mix(0.032, 0.0085, uClose) * (0.7 + 0.9 * (1.0 - facing)) * mix(0.75, 1.75, across0);
+  col += plate * vec3(1.0, 0.95, 0.88) * veil;
+  // The clear lid catches a soft reflection over a booklet without tinting its ink.
+  col += plate * uBooklet * vec3(0.96, 0.98, 1.0) * room(refl, 0.35) * 0.025;
+  // Hairlines only light up when the light runs across them.
+  vec3 hair = texture2D(uHairlines, vLocal.xy / 9.0 + 0.31).rgb;
+  if (plate * hair.b > 0.0) {
+    vec2 across = hair.rg * 2.0 - 1.0;
+    vec3 leaned = normalize(n + 0.32 * vec3(across, 0.0));
+    float caught = room(reflect(-v, leaned), 0.15) + 0.10;
+    col += plate * hair.b * caught * mix(0.16, 0.10, uClose);
+  }
+#ifdef PLAIN
+  gl_FragColor = vec4(col, through);
+#else
+  gl_FragColor = vec4(behind * through + col, 1.0);
+#endif
+#endif
+}`
+}
+
+/**
+ * The rounded edges of a case as ribbons along them, added on top like LINES: see bevels.js. One is as wide as the edge
+ * is seen, and never less than a pixel, softly to nothing on each side: wherever it falls on the pixels, as much of it
+ * lights them. Nearer the eye, where an edge is wide enough to be seen as a shape, the plastic itself draws it.
+ */
+export const RIBBON = {
+  vertexShader: /* glsl */ `
+const float LEAST = ${LEAST}, LIT = ${LIT};
+attribute vec3 along;
+attribute float reach;
+uniform vec2 uSize;
+varying vec3 vWorld;
+varying vec3 vTurned;
+varying float vAside;   // pixels from the line
+varying float vWide;    // pixels the edge is seen wide
+void main() {
+  vec4 here = modelMatrix * vec4(position, 1.0);
+  vWorld = here.xyz;
+  vec3 way = mat3(modelMatrix) * along;
+  vTurned = normalize(mat3(modelMatrix) * normal);
+  mat4 see = projectionMatrix * viewMatrix;
+  vec4 at = see * here;
+  vec4 on = see * vec4(way, 0.0);
+  // Where the line goes on the screen, and across it.
+  vec2 goes = (on.xy * at.w - at.xy * on.w) * uSize;
+  goes = dot(goes, goes) > 1e-12 ? normalize(goes) : vec2(1.0, 0.0);
+  vec2 aside = vec2(-goes.y, goes.x);
+  float r = abs(reach);
+  // From where one flat side ends to where the other starts.
+  vec4 over = see * vec4(cross(way, vTurned) * r * 1.414, 0.0);
+  vec2 chord = (over.xy * at.w - at.xy * over.w) / (at.w * at.w) * uSize * 0.5;
+  vWide = max(abs(dot(chord, aside)), r * 0.3 * projectionMatrix[1][1] * uSize.y * 0.5 / at.w);
+  vAside = sign(reach) * (max(vWide * LIT, LEAST) * 0.5 + 1.5);
+  gl_Position = at + vec4(aside * vAside / uSize * 2.0 * at.w, 0.0, 0.0);
+}`,
+  fragmentShader: COMMON + /* glsl */ `
+const float LEAST = ${LEAST}, LIT = ${LIT};
+varying vec3 vTurned;
+varying float vAside;
+varying float vWide;
+uniform float uFocus;
+void main() {
+  float thin = ${THIN('1.57 / vWide')}; // an edge is a quarter of a turn
+  vec3 v = toEye();
+  vec3 n = normalize(vTurned);
+  if (dot(n, v) < 0.0) n = -n;
+  float facing = dot(n, v);
+  float fresnel = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
+  float l = room(reflect(-v, n), 1.2) * (0.10 + fresnel) + room(refract(-v, n, 0.67), 1.2) * 0.09;
+  l = l * 4.9 + 0.05 + 0.375 * pow(1.0 - facing, 4.0);
+  l = l * (1.0 + 0.9 * uFocus) + uFocus * 0.22;
+  float wide = max(vWide * LIT, LEAST);
+  float here = clamp(wide * 0.5 + 0.5 - abs(vAside), 0.0, 1.0) * min(1.0, vWide / wide);
+  gl_FragColor = vec4(vec3(0.95, 0.98, 1.0) * l * thin * here * mix(1.0, 0.45, uClose), 1.0);
+}`
+}
+
+const FULL = /* glsl */ `
+varying vec2 vUv;
+void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`
+
+export const BEFORE = {
+  vertexShader: FULL,
+  fragmentShader: /* glsl */ `
+uniform sampler2D uBefore;
+uniform vec2 uSize;
+uniform float uGone;
+void main() { gl_FragColor = vec4(texture2D(uBefore, gl_FragCoord.xy / uSize).rgb, uGone); }`
+}
+
+export const BLUR = {
+  vertexShader: FULL,
+  fragmentShader: /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D uFrom;
+uniform vec2 uStep;
+void main() {
+  vec3 c = texture2D(uFrom, vUv).rgb * 0.1964826;
+  c += (texture2D(uFrom, vUv + uStep * 1.4117647).rgb + texture2D(uFrom, vUv - uStep * 1.4117647).rgb) * 0.2969069;
+  c += (texture2D(uFrom, vUv + uStep * 3.2941176).rgb + texture2D(uFrom, vUv - uStep * 3.2941176).rgb) * 0.0944704;
+  c += (texture2D(uFrom, vUv + uStep * 5.1764706).rgb + texture2D(uFrom, vUv - uStep * 5.1764706).rgb) * 0.0103814;
+  gl_FragColor = vec4(c, 1.0);
+}`
+}
+
+/** Half a step of noise on the screen's own pixels, so a dark gradient does not band. */
+const GRAIN = /* glsl */ `
+float grain() { return (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0; }`
+
+/** Last pass: the edges of the picture go soft and milky, over a near-black room with a blue heart. */
+export const FINISH = {
+  vertexShader: FULL,
+  fragmentShader: /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D uSharp;
+uniform sampler2D uSoft;
+uniform vec2 uTexel;
+uniform float uFade;
+uniform float uMist;
+uniform vec3 uZoom;      // how much closer, and how far the picture has moved
+${GRAIN}
+vec3 toScreen(vec3 c) {
+  vec3 rolled = 0.75 + 0.25 * (1.0 - exp(-(c - 0.75) * 2.2));
+  c = mix(c, rolled, step(0.75, c));
+  return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+void main() {
+#ifdef PHONE
+  // Never more pixels than the canvas has, so one look is enough.
+  vec3 sharp = texture2D(uSharp, vUv).rgb;
+  vec3 soft = uMist > 0.0 ? texture2D(uSoft, vUv).rgb : vec3(0.0);
+#else
+  vec2 o = uTexel * 0.5;
+  vec3 sharp = 0.25 * (texture2D(uSharp, vUv + o).rgb + texture2D(uSharp, vUv - o).rgb
+    + texture2D(uSharp, vUv + vec2(o.x, -o.y)).rgb + texture2D(uSharp, vUv + vec2(-o.x, o.y)).rgb);
+  vec3 soft = texture2D(uSoft, vUv).rgb;
+#endif
+  vec2 whole = (vUv * 2.0 - 1.0 - uZoom.yz) / uZoom.x; // this point in the picture without the zoom
+  float d = length(whole * vec2(0.80, 1.0));
+  float mist = uMist * smoothstep(0.86, 1.22, d);
+  // Mostly inside the case's own outline: the room around it stays black.
+  soft *= mix(0.3, 1.0, smoothstep(0.0, 0.02, dot(sharp, vec3(0.333))));
+  float cover = smoothstep(0.0, 0.05, dot(soft, vec3(0.333)));
+  vec3 col = mix(sharp, soft, mist);
+  col = mix(col, col * 0.85 + 0.05, mist * cover);
+  col *= uFade;
+  vec2 q = (whole * 0.5 + 0.5 - vec2(0.5, 0.54)) / vec2(0.42, 0.36);
+  col += vec3(0.00004, 0.00010, 0.0017) * exp(-dot(q, q) * 1.6);
+  gl_FragColor = vec4(toScreen(col) + grain(), 1.0);
+}`
+}
+
+/**
+ * The finished picture on a screen with more pixels than were drawn. Each pixel looks at the twelve round
+ * it, finds which way the edge there runs, and mixes them along it and not across: a thin line stays a
+ * line, without steps. It is never past the four nearest, so no edge gets a halo and nothing glitters when
+ * it moves. It works on the colours as the eye has them. The way of doing it is AMD's: the EASU pass of
+ * FidelityFX Super Resolution 1, whose licence is in licenses/fsr1.txt.
+ */
+export const STRETCH = {
+  vertexShader: FULL,
+  fragmentShader: /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D uFrom;
+uniform vec2 uDrawn;     // the pixels that were drawn
+uniform float uEdge;     // how much of the edge that stretching takes is given back
+uniform bool uSimply;    // only mixed, for a card that is waking
+${GRAIN}
+vec2 way = vec2(0.0);
+float sure = 0.0;
+// What a drawn pixel says of the edge, from the light of the ones above, left, right and below, with its share w.
+void ask(float w, float above, float left, float here, float right, float below) {
+  vec2 rise = vec2(right - left, below - above);
+  vec2 most = max(abs(vec2(right, below) - here), abs(here - vec2(left, above)));
+  vec2 k = clamp(abs(rise) / max(most, 1e-5), 0.0, 1.0);
+  way += rise * w;
+  sure += dot(k, k) * w;
+}
+float light(vec3 c) { return dot(c, vec3(0.5, 1.0, 0.5)); }
+void main() {
+  if (uSimply) {
+    gl_FragColor = vec4(texture2D(uFrom, vUv).rgb + grain(), 1.0);
+    return;
+  }
+  vec2 p = vUv * uDrawn - 0.5;
+  vec2 f = fract(p);
+  ivec2 at = ivec2(floor(p)), last = ivec2(uDrawn) - 1;
+  // Four by four, without the corners.
+  #define LOOK(x, y) texelFetch(uFrom, clamp(at + ivec2(x, y), ivec2(0), last), 0).rgb
+  vec3 b = LOOK(0, -1), c = LOOK(1, -1);
+  vec3 e = LOOK(-1, 0), g0 = LOOK(0, 0), g1 = LOOK(1, 0), h = LOOK(2, 0);
+  vec3 i = LOOK(-1, 1), g2 = LOOK(0, 1), g3 = LOOK(1, 1), l = LOOK(2, 1);
+  vec3 n = LOOK(0, 2), o = LOOK(1, 2);
+  float l0 = light(g0), l1 = light(g1), l2 = light(g2), l3 = light(g3);
+  ask((1.0 - f.x) * (1.0 - f.y), light(b), light(e), l0, l1, l2);
+  ask(f.x * (1.0 - f.y), light(c), l0, l1, light(h), l3);
+  ask((1.0 - f.x) * f.y, l0, light(i), l2, l3, light(n));
+  ask(f.x * f.y, l1, l2, l3, light(l), light(o));
+  float size = dot(way, way);
+  way = size < 3e-5 ? vec2(1.0, 0.0) : way / sqrt(size);
+  sure *= 0.5;
+  sure *= sure;
+  // The surer the edge, the longer the mix along it and the narrower across.
+  vec2 reach = vec2(1.0 + (1.0 / max(abs(way.x), abs(way.y)) - 1.0) * sure, 1.0 - 0.5 * sure);
+  float lobe = 0.5 - 0.29 * sure;
+  vec4 sum = vec4(0.0);
+  #define MIX(colour, right, up) { vec2 d = vec2(right, up) - f; d = vec2(dot(d, way), dot(d, vec2(-way.y, way.x))) * reach; \
+    float r = min(dot(d, d), 1.0 / lobe), inner = 0.4 * r - 1.0, outer = lobe * r - 1.0; \
+    sum += vec4(colour, 1.0) * (1.5625 * inner * inner - 0.5625) * outer * outer; }
+  MIX(b, 0.0, -1.0) MIX(c, 1.0, -1.0) MIX(e, -1.0, 0.0) MIX(g0, 0.0, 0.0) MIX(g1, 1.0, 0.0) MIX(h, 2.0, 0.0)
+  MIX(i, -1.0, 1.0) MIX(g2, 0.0, 1.0) MIX(g3, 1.0, 1.0) MIX(l, 2.0, 1.0) MIX(n, 0.0, 2.0) MIX(o, 1.0, 2.0)
+  vec3 col = sum.rgb / sum.a;
+  col += uEdge * (col - mix(mix(g0, g1, f.x), mix(g2, g3, f.x), f.y));
+  col = clamp(col, min(min(g0, g1), min(g2, g3)), max(max(g0, g1), max(g2, g3)));
+  gl_FragColor = vec4(col + grain(), 1.0);
+}`
+}

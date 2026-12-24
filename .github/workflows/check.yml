@@ -7,7 +7,132 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      orca: ${{ steps.paths.outputs.orca }}
+      standalone: ${{ steps.paths.outputs.standalone }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /.github/workflows/check.yml
+      - id: paths
+        name: Classify the exact pull request revisions
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          merge_base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          paths=$(mktemp)
+          trap 'rm -f "$paths"' EXIT
+          git diff --no-renames --name-only -z "$merge_base" "$HEAD_SHA" -- > "$paths"
+          # Use digit flags so job conditions compare strings without case ambiguity.
+          orca=0
+          standalone=0
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              plugins/shelfworn-orca/*) orca=1 ;;
+              .github/workflows/check.yml) ;;
+              eslint.config.js)
+                # Item 993 added scoped plugin lint rules in the root config.
+                if [[ $(git rev-parse --verify "$merge_base:eslint.config.js" 2>/dev/null) != 05c0373bbc4252f956d92c33bbfca5e2d2937178 ||
+                      $(git rev-parse --verify "$HEAD_SHA:eslint.config.js" 2>/dev/null) != b05ab1ff67172102247b793d1abfcf7cf3c35ad3 ]]; then
+                  standalone=1
+                fi
+                ;;
+              *) standalone=1 ;;
+            esac
+          done < "$paths"
+          if [[ "$orca" == 0 ]]; then standalone=1; fi
+          printf 'orca=%s\nstandalone=%s\n' "$orca" "$standalone" >> "$GITHUB_OUTPUT"
+
+  orca-source:
+    name: Orca source checks
+    needs: scope
+    if: >-
+      ${{ !cancelled() && needs.scope.result == 'success' && format('{0}', needs.scope.outputs.orca) == '1' &&
+          (format('{0}', needs.scope.outputs.standalone) == '0' || format('{0}', needs.scope.outputs.standalone) == '1') }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /LICENSE
+            /eslint.config.js
+            /package.json
+            /package-lock.json
+            /licenses/fsr1.txt
+            /public/models/case.glb
+            /plugins/shelfworn-orca/
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 24 }
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        with: { dotnet-version: '10.0.405' }
+      - name: Lint and run synthetic fixtures
+        shell: pwsh
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $commit = git rev-parse HEAD
+          if ($commit -cne $env:HEAD_SHA) { throw 'Unexpected pull request head' }
+          $tree = git rev-parse 'HEAD^{tree}'
+          Write-Host "Orca source head $commit tree $tree"
+
+          $repo = (Get-Location).Path
+          $plugin = Join-Path $repo 'plugins/shelfworn-orca'
+          npm ci --ignore-scripts --no-audit --no-fund
+          node node_modules/eslint/bin/eslint.js plugins/shelfworn-orca
+          node "$plugin/panel/build.mjs" --deps-dir $repo
+
+          $scratch = Join-Path $env:RUNNER_TEMP 'shelfworn-orca-fixtures'
+          New-Item -ItemType Directory -Path "$scratch/test" -Force | Out-Null
+          Push-Location -LiteralPath $scratch
+          try {
+            Set-Content -LiteralPath './global.json' -Encoding utf8NoBOM -Value '{"sdk":{"version":"10.0.405","rollForward":"disable"}}'
+            if ((dotnet --version) -ne '10.0.405') { throw 'Unexpected .NET SDK' }
+            dotnet publish "$plugin/test/Fixtures.csproj" -c Release --self-contained true `
+              --artifacts-path "$scratch/build" --output "$scratch/bin" --disable-build-servers `
+              -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+            $env:SHELFWORN_FIXTURE_EXE = Join-Path $scratch 'bin/Shelfworn.Fixtures.exe'
+            $env:SHELFWORN_TEST_DIR = Join-Path $scratch 'test'
+            & $env:SHELFWORN_FIXTURE_EXE
+            $env:SHELFWORN_TEST_JPEG = & $env:SHELFWORN_FIXTURE_EXE jpeg
+            $testFiles = @(
+              "$plugin/test/bridge.test.mjs"
+              "$plugin/test/integration.test.mjs"
+              "$plugin/panel/tests/art-fit.test.mjs"
+              "$plugin/panel/tests/packaging.test.mjs"
+              "$plugin/panel/tests/scene-controller.test.mjs"
+              "$plugin/panel/tests/state-model.test.mjs"
+              "$plugin/panel/tests/transport.test.mjs"
+            )
+            foreach ($testFile in $testFiles) {
+              if (!(Test-Path -LiteralPath $testFile -PathType Leaf)) { throw "Missing test file: $testFile" }
+              Write-Host "Orca test: $testFile"
+            }
+            node --test --test-reporter=tap @testFiles | Tee-Object -Variable testReport
+            if (!($testReport -cmatch '^# tests [1-9][0-9]*$')) { throw 'No Node tests reported' }
+          } finally {
+            Pop-Location
+          }
+
   windows:
+    needs: scope
+    if: >-
+      ${{ !cancelled() && needs.scope.result == 'success' && format('{0}', needs.scope.outputs.standalone) == '1' &&
+          (format('{0}', needs.scope.outputs.orca) == '0' || format('{0}', needs.scope.outputs.orca) == '1') }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -40,6 +165,10 @@ jobs:
       - run: node tools/video-electron-all.mjs --software
 
   upgrade:
+    needs: scope
+    if: >-
+      ${{ !cancelled() && needs.scope.result == 'success' && format('{0}', needs.scope.outputs.standalone) == '1' &&
+          (format('{0}', needs.scope.outputs.orca) == '0' || format('{0}', needs.scope.outputs.orca) == '1') }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -68,3 +197,47 @@ jobs:
           path: ${{ runner.temp }}/shelfworn-upgrade-shots/
           if-no-files-found: ignore
           retention-days: 7
+
+  source-gate:
+    name: Source check gate
+    needs: [scope, orca-source, windows, upgrade]
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require successful work for the classified route
+        if: ${{ always() }}
+        shell: bash
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          ORCA: ${{ needs.scope.outputs.orca }}
+          STANDALONE: ${{ needs.scope.outputs.standalone }}
+          ORCA_RESULT: ${{ needs.orca-source.result }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
+          UPGRADE_RESULT: ${{ needs.upgrade.result }}
+        run: |
+          if [[ "$SCOPE_RESULT" != success ]]; then
+            echo 'Source check gate requires successful classification.'
+            exit 1
+          fi
+          case "$ORCA:$STANDALONE" in
+            1:0) expected=success:skipped:skipped ;;
+            1:1) expected=success:success:success ;;
+            0:1) expected=skipped:success:success ;;
+            *)
+              echo 'Source check gate rejected missing or invalid scope flags.'
+              exit 1
+              ;;
+          esac
+          if [[ "$ORCA_RESULT:$WINDOWS_RESULT:$UPGRADE_RESULT" != "$expected" ]]; then
+            echo "Source check gate expected job results $expected (Orca, Windows, upgrade)."
+            exit 1
+          fi
+          echo 'Required dependency results match the classified route.'
+      - name: Reject workflow cancellation
+        if: ${{ cancelled() }}
+        shell: bash
+        run: |
+          echo 'Source check gate cannot pass a cancelled workflow.'
+          exit 1
