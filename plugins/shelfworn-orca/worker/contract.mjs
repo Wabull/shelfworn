@@ -13,6 +13,9 @@ export function objectWith(value, keys) {
 export const isSourceId = value => typeof value === 'string' && /^s[a-f0-9]{32}$/u.test(value)
 export const isNativeRevision = value => typeof value === 'string' && /^(0|[1-9]\d{0,18})$/u.test(value)
 export const isPanelRevision = value => typeof value === 'string' && value.length <= 128
+export const isSelection = value => typeof value === 'string' && /^[a-f0-9]{32}$/u.test(value)
+export const controlActions = new Set(['play', 'pause', 'previous', 'next', 'seek'])
+export const controlResults = new Set(['accepted', 'rejected', 'unsupported', 'stale', 'invalid', 'busy', 'uncertain'])
 
 function text(value, maxLength) {
   return typeof value === 'string' && value.length <= maxLength && !controls.test(value)
@@ -22,8 +25,19 @@ export function emptyState(status = 'unavailable') {
   return {
     revision: '0', status, sourceId: null, manual: false, sources: [],
     title: '', artist: '', album: '', positionMs: null, durationMs: null, rate: null, sampledAtMs: null,
-    hasArt: false, artRevision: null
+    hasArt: false, artRevision: null, controls: null
   }
+}
+
+function validControls(state) {
+  const control = state.controls
+  if (!objectWith(control, ['selection', 'play', 'pause', 'previous', 'next', 'seek']) ||
+      !isSelection(control.selection) || !['play', 'pause', 'previous', 'next'].every(key => typeof control[key] === 'boolean') ||
+      (state.status === 'playing' ? control.play : control.pause)) return false
+  const seek = control.seek
+  return seek === null || (state.positionMs !== null && objectWith(seek, ['minMs', 'maxMs']) &&
+    Number.isSafeInteger(seek.minMs) && Number.isSafeInteger(seek.maxMs) &&
+    seek.minMs >= 0 && seek.minMs < seek.maxMs && seek.maxMs <= state.durationMs)
 }
 
 export function validateState(value) {
@@ -43,9 +57,9 @@ export function validateState(value) {
   if (value.status !== 'playing' && value.status !== 'paused') {
     return value.sourceId === null && !value.manual && !value.hasArt && ids.size === 0 &&
       value.title === '' && value.artist === '' && value.album === '' && value.positionMs === null &&
-      value.durationMs === null && value.rate === null && value.sampledAtMs === null
+      value.durationMs === null && value.rate === null && value.sampledAtMs === null && value.controls === null
   }
-  if (!ids.has(value.sourceId)) return false
+  if (!ids.has(value.sourceId) || !validControls(value)) return false
   if (value.positionMs === null) return value.durationMs === null && value.rate === null && value.sampledAtMs === null
   return Number.isFinite(value.positionMs) && Number.isFinite(value.durationMs) &&
     value.positionMs >= 0 && value.durationMs > 0 && value.positionMs <= value.durationMs &&

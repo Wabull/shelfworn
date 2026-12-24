@@ -5,7 +5,7 @@ import { createReadStream } from 'node:fs'
 import { lstat, readdir, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { artworkUrl, isNativeRevision, objectWith, validateState } from './contract.mjs'
+import { artworkUrl, controlResults, isNativeRevision, objectWith, validateState } from './contract.mjs'
 
 const executableName = 'Shelfworn.Media.exe'
 const maxLine = 600 * 1024
@@ -110,6 +110,11 @@ export function connectHelper(child, { state, lost }) {
     if (!Number.isSafeInteger(message?.id) || message.id <= 0 || message.id > nextId) throw staticError('unavailable')
     const request = pending.get(message.id)
     if (!request) return // An already-cancelled request.
+    if (request.method === 'control') {
+      if (!objectWith(message, ['id', 'result']) || !controlResults.has(message.result)) throw staticError('unavailable')
+      request.finish(null, message.result)
+      return
+    }
     if (request.method === 'select') {
       if (objectWith(message, ['id', 'error', 'state']) && message.error === 'unknown_source' && validateState(message.state)) {
         state(message.state)

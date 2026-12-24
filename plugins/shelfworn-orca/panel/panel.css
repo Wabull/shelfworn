@@ -148,6 +148,7 @@ body {
 .sw-source-select:focus-visible,
 .sw-stage:focus-visible,
 .sw-hinge-btn:focus-visible,
+.sw-seek:focus-visible,
 .sw-retry-btn:focus-visible {
   outline: 2px solid var(--sw-accent);
   outline-offset: 2px;
@@ -273,7 +274,41 @@ body {
   margin-top: 4px;
 }
 
-/* Subtle read-only progress timeline */
+.sw-controls {
+  display: flex;
+  gap: 5px;
+}
+
+.sw-controls button {
+  flex: 1;
+  min-height: 28px;
+  padding-inline: 4px;
+}
+
+.sw-controls button[aria-disabled="true"] {
+  color: var(--sw-muted);
+  opacity: 0.67;
+  cursor: default;
+}
+
+.sw-control-notice {
+  position: relative;
+  margin: 0;
+  color: var(--sw-muted);
+  font-size: 11.5px;
+}
+
+.sw-control-notice:empty {
+  height: 0;
+}
+
+.sw-seek {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--sw-accent);
+}
+
+/* Timeline */
 .sw-progress {
   display: flex;
   flex-direction: column;

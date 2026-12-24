@@ -120,6 +120,7 @@ export function createPanelTransport(options) {
   let artTimed = null
   /** @type {ReturnType<typeof createTimedAbort> | null} */
   let selectTimed = null
+  let controlTimed = null
   /** @type {PanelState | null} */
   let currentState = null
 
@@ -402,6 +403,34 @@ export function createPanelTransport(options) {
     }
   }
 
+  /**
+   * Submit once for a current gesture. State is still delivered through the wait loop.
+   * @param {string} selection
+   * @param {'play' | 'pause' | 'previous' | 'next' | 'seek'} action
+   * @param {number | null} positionMs
+   */
+  async function control(selection, action, positionMs = null) {
+    const controls = currentState?.controls
+    if (disposed || !request || !currentState?.sourceId || controls?.selection !== selection) return 'stale'
+    if (selectTimed || controlTimed) return 'busy'
+    if (!controls[action]) return 'unsupported'
+    if (action === 'seek' && (!Number.isSafeInteger(positionMs) ||
+        positionMs < controls.seek.minMs || positionMs > controls.seek.maxMs)) return 'invalid'
+    const timeoutMs = 4000
+    const timed = createTimedAbort(timeoutMs, setTimer, clearTimer)
+    controlTimed = timed
+    try {
+      const reply = await request('control', { sourceId: currentState.sourceId, selection, action, positionMs },
+        { signal: timed.controller.signal, timeoutMs })
+      return timed.controller.signal.aborted ? 'uncertain' : reply?.result
+    } catch {
+      return 'uncertain'
+    } finally {
+      timed.clear()
+      if (controlTimed === timed) controlTimed = null
+    }
+  }
+
   function dispose() {
     if (disposed) return
     disposed = true
@@ -411,6 +440,7 @@ export function createPanelTransport(options) {
     abortLoop()
     abortArtwork()
     abortSelect()
+    controlTimed?.cancel('cancelled')
     currentState = null
   }
 
@@ -418,6 +448,7 @@ export function createPanelTransport(options) {
     start,
     retryNow,
     selectSource,
+    control,
     dispose,
     getState: () => currentState,
     isDisposed: () => disposed

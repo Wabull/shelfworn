@@ -91,15 +91,41 @@ internal sealed class WindowsSession : ISession
             GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused => Playback.Paused,
             _ => Playback.Other
         };
-        return new(kind, status, playback?.PlaybackRate);
+        var controls = playback?.Controls;
+        var caps = controls is null ? default : new Capabilities(
+            controls.IsPlayEnabled, controls.IsPauseEnabled, controls.IsPreviousEnabled,
+            controls.IsNextEnabled, controls.IsPlaybackPositionEnabled);
+        return new(kind, status, playback?.PlaybackRate, caps);
     }
 
     public Timing? ReadTimeline(Reading reading)
     {
         var timeline = session.GetTimelineProperties();
         if (timeline is null) return null;
-        return Monitor.Project(timeline.StartTime, timeline.EndTime, timeline.Position, timeline.LastUpdatedTime,
+        var timing = Monitor.Project(timeline.StartTime, timeline.EndTime, timeline.Position, timeline.LastUpdatedTime,
             DateTimeOffset.UtcNow, reading);
+        if (timing is not Timing projected || !reading.Capabilities.Seek) return timing;
+        var start = timeline.StartTime.Ticks;
+        var min = Math.Max(start, timeline.MinSeekTime.Ticks);
+        var max = Math.Min(timeline.EndTime.Ticks, timeline.MaxSeekTime.Ticks);
+        if (start < 0 || max <= min) return timing;
+        var minMs = min == start ? 0 : (min - start - 1) / TimeSpan.TicksPerMillisecond + 1;
+        var maxMs = (max - start) / TimeSpan.TicksPerMillisecond;
+        return minMs < maxMs ? projected with { Seek = new(start, minMs, maxMs) } : timing;
+    }
+
+    public Task<bool> RunControl(ControlAction action, long? ticks, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        return action switch
+        {
+            ControlAction.Play => session.TryPlayAsync().AsTask(token),
+            ControlAction.Pause => session.TryPauseAsync().AsTask(token),
+            ControlAction.Previous => session.TrySkipPreviousAsync().AsTask(token),
+            ControlAction.Next => session.TrySkipNextAsync().AsTask(token),
+            ControlAction.Seek when ticks is long position => session.TryChangePlaybackPositionAsync(position).AsTask(token),
+            _ => Task.FromResult(false)
+        };
     }
 
     public async Task<Track?> ReadTrack(CancellationToken token)

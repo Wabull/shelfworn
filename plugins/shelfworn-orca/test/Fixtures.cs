@@ -15,6 +15,10 @@ internal static class Fixtures
         public Playback Playback { get; set; } = playback;
         public string Title { get; set; } = title;
         public double Position { get; set; } = 1200;
+        public Capabilities Capabilities { get; set; }
+        public SeekWindow? SeekWindow { get; set; }
+        public List<(ControlAction Action, long? Ticks)> Commands { get; } = [];
+        public Func<CancellationToken, Task<bool>> CommandResult { get; set; } = _ => Task.FromResult(true);
         public Func<CancellationToken, Task<Art?>> ArtReader { get; set; } = _ => Task.FromResult<Art?>(null);
         public event Action<SessionChange>? Changed;
         public int Listeners => Changed?.GetInvocationList().Length ?? 0;
@@ -24,9 +28,14 @@ internal static class Fixtures
             Position = position;
             Changed?.Invoke(SessionChange.Timeline);
         }
-        public Reading ReadPlayback() => new(kind, Playback, 1);
-        public Timing? ReadTimeline(Reading reading) => new(Position, 10_000, reading.Playback == Playback.Playing ? 1 : 0);
+        public Reading ReadPlayback() => new(kind, Playback, 1, Capabilities);
+        public Timing? ReadTimeline(Reading reading) => new(Position, 10_000, reading.Playback == Playback.Playing ? 1 : 0, SeekWindow);
         public Task<Track?> ReadTrack(CancellationToken token) => Task.FromResult<Track?>(new(Title, "Synthetic Artist", "", ArtReader));
+        public Task<bool> RunControl(ControlAction action, long? ticks, CancellationToken token)
+        {
+            Commands.Add((action, ticks));
+            return CommandResult(token);
+        }
         public void Dispose() => Changed = null;
     }
 
@@ -58,18 +67,68 @@ internal static class Fixtures
                 if (args[0] == "unavailable") throw new InvalidOperationException();
                 var player = new FakeSession("Mock player", Kind.Music, Playback.Playing, "Synthetic Track")
                 {
-                    ArtReader = token => Raster.Validate(Convert.FromBase64String(Png), token)
+                    ArtReader = token => Raster.Validate(Convert.FromBase64String(Png), token),
+                    Capabilities = new(true, true, true, false, true),
+                    SeekWindow = new(20_000_000, 500, 9500),
+                    CommandResult = _ => Task.FromResult(false)
                 };
                 return Task.FromResult<ISessions>(new FakeSessions(player));
             });
         }
         if (args.Length != 0) return 2;
         SelectionAndDisposal();
+        await SelectedControls();
         await ArtworkRace();
         await ArtworkDeadline();
         Timeline();
         await RasterChecks();
         return 0;
+    }
+
+    private static async Task SelectedControls()
+    {
+        using var first = new FakeSession("First", Kind.Music, Playback.Paused, "One")
+        {
+            Capabilities = new(true, true, true, true, true),
+            SeekWindow = new(20_000_000, 500, 9500)
+        };
+        using var second = new FakeSession("Second", Kind.Music, Playback.Paused, "Two");
+        var provider = new FakeSessions(first, second) { Current = first };
+        using var monitor = new Monitor(provider);
+        var view = monitor.Snapshot();
+        string source = view.SourceId!;
+        string target = view.Controls!.Selection;
+        Task<string> Run(ControlAction action, long? position = null) => monitor.Control(source, target, action, position, default);
+        Check(view.Controls is { Play: true, Pause: false, Seek: { MinMs: 500, MaxMs: 9500 } }, "advertised capabilities");
+        Check(first.Commands.Count == 0 && second.Commands.Count == 0, "opening and Auto never command");
+        Check(await monitor.Control(view.Sources.Single(value => value.Id != source).Id, target, ControlAction.Next, null, default) == "stale", "wrong session");
+        Check(await Run(ControlAction.Pause) == "unsupported", "pause while paused");
+        Check(await Run(ControlAction.Seek, 499) == "invalid" && await Run(ControlAction.Seek, 9501) == "invalid", "seek out of bounds");
+        Check(await Run(ControlAction.Seek, 500) == "accepted" && await Run(ControlAction.Seek, 9500) == "accepted", "seek endpoints");
+        Check(first.Commands.SequenceEqual(new[] { (ControlAction.Seek, (long?)25_000_000), (ControlAction.Seek, (long?)115_000_000) }), "seek relative time converted to native ticks");
+        first.SeekWindow = null;
+        Check(await Run(ControlAction.Seek, 1000) == "unsupported", "missing timeline before command");
+        var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        first.CommandResult = _ => pending.Task;
+        var play = Run(ControlAction.Play);
+        Check(await Run(ControlAction.Previous) == "busy", "pending fence");
+        Check(monitor.Snapshot().Status == "paused", "no optimistic state");
+        pending.SetResult(false);
+        Check(await play == "rejected", "negative acknowledgement");
+        Check(monitor.Snapshot().Status == "paused", "rejection preserves state");
+        first.CommandResult = _ => Task.FromResult(true);
+        Check(await Run(ControlAction.Play) == "accepted" && await Run(ControlAction.Previous) == "accepted" &&
+            await Run(ControlAction.Next) == "accepted", "exact discrete operations");
+        first.Playback = Playback.Playing;
+        first.Fire();
+        Check(await Run(ControlAction.Pause) == "accepted", "pause on observed transition");
+        first.Fire(media: true);
+        Check(await Run(ControlAction.Next) == "stale", "old media selection identity");
+        target = monitor.Snapshot().Controls!.Selection;
+        provider.List = [second];
+        provider.Current = second;
+        Check(await Run(ControlAction.Next) == "stale" && second.Commands.Count == 0, "vanished session without notification and no fallback");
+        Console.WriteLine("PASS native selected commands, capability and timeline recheck, bounded seek, stale and vanished targets, pending fence and rejection");
     }
 
     private static void SelectionAndDisposal()

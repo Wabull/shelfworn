@@ -20,13 +20,14 @@ const png = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DA8J8
 const dataUrl = `data:image/png;base64,${png}`
 const sourceId = 's11111111111111111111111111111111'
 const missingId = 's22222222222222222222222222222222'
+const controls = { selection: 'a'.repeat(32), play: false, pause: true, previous: true, next: false, seek: { minMs: 500, maxMs: 9000 } }
 const expectedKeys = [...Object.keys(emptyState()).filter(key => !['rate', 'sampledAtMs'].includes(key)), 'epoch', 'sequence'].sort()
 const zero = () => new AbortController().signal
 const state = (revision = '1', changes = {}) => ({
   ...emptyState(), revision, status: 'playing', title: 'Fixture <title>',
   sourceId, sources: [{ id: sourceId, label: 'Synthetic player' }],
   positionMs: 1000, durationMs: 10_000, rate: 1, sampledAtMs: Date.now(), hasArt: true,
-  artRevision: changes.hasArt === false ? null : '1', ...changes
+  artRevision: changes.hasArt === false ? null : '1', controls, ...changes
 })
 
 function host(launch, timings) {
@@ -53,7 +54,9 @@ test('state and raster inputs are bounded, typed and canonical', () => {
   for (const change of [
     { sources: [{ id: sourceId, label: '' }, { id: sourceId, label: '' }] },
     { title: 'a'.repeat(385) }, { title: 'x\u0000' }, { sourceId: missingId },
-    { rate: Infinity }, { durationMs: -1 }, { status: 'denied' }, { url: 'file://example' }
+    { rate: Infinity }, { durationMs: -1 }, { status: 'denied' }, { url: 'file://example' },
+    { controls: { ...controls, play: true } }, { controls: { ...controls, selection: 'stale' } },
+    { controls: { ...controls, seek: { minMs: 2, maxMs: 12_000 } } }
   ]) assert.equal(validateState(state('2', change)), false)
   assert.equal(artworkUrl({ mime: 'image/png', bytes: png }), dataUrl)
   const jpeg = process.env.SHELFWORN_TEST_JPEG
@@ -68,6 +71,50 @@ test('state and raster inputs are bounded, typed and canonical', () => {
   const oversized = Buffer.from(png, 'base64')
   oversized.writeUInt32BE(2049, 16)
   assert.equal(artworkUrl({ mime: 'image/png', bytes: oversized.toString('base64') }), null)
+})
+
+test('control is confined to leased selection, blocks overlap across panels and returns only an acknowledgement', async t => {
+  let events
+  let finish
+  const requests = []
+  const h = host(async (_signal, listeners) => {
+    events = listeners
+    events.state(state())
+    return { close() {}, request(method, input, signal) {
+      requests.push({ method, input, signal })
+      return new Promise(resolve => { finish = resolve })
+    } }
+  })
+  t.after(h.stop)
+  const wrong = { sourceId, selection: 'invalid', action: 'next', positionMs: null }
+  await assert.rejects(h.call('control', wrong), { code: 'not_permitted' })
+  const initial = await h.call('snapshot', {})
+  await h.call('snapshot', {}, zero(), 'other-panel')
+  const input = { sourceId, selection: initial.controls.selection, action: 'previous', positionMs: null }
+  assert.deepEqual(await h.call('control', { ...input, sourceId: missingId }), { result: 'stale' })
+  assert.deepEqual(await h.call('control', { ...input, action: 'next' }), { result: 'unsupported' })
+  assert.deepEqual(await h.call('control', { ...input, action: 'seek', positionMs: 499 }), { result: 'invalid' })
+  await assert.rejects(h.call('control', { ...input, positionMs: 10 }), { code: 'invalid_params' })
+  assert.equal(requests.length, 0)
+  const caller = new AbortController()
+  const pending = h.call('control', input, caller.signal)
+  const cancelled = assert.rejects(pending, { code: 'cancelled' })
+  await until(() => requests.length === 1, 'one exact control submitted')
+  caller.abort()
+  assert.deepEqual(await h.call('control', input, zero(), 'other-panel'), { result: 'busy' })
+  assert.equal(requests[0].signal.aborted, false)
+  assert.deepEqual(requests[0].input, { ...input, selection: controls.selection })
+  finish('rejected')
+  await cancelled
+  assert.equal((await h.call('snapshot', {})).revision, initial.revision)
+  events.state(state('2', { controls: { ...controls, selection: 'b'.repeat(32) } }))
+  assert.deepEqual(await h.call('control', input), { result: 'stale' })
+  const fresh = await h.call('snapshot', {})
+  const seek = h.call('control', { ...input, selection: fresh.controls.selection, action: 'seek', positionMs: 9000 })
+  await until(() => requests.length === 2, 'new valid seek')
+  finish('accepted')
+  assert.deepEqual(await seek, { result: 'accepted' })
+  assert.equal((await h.call('snapshot', {})).revision, fresh.revision)
 })
 
 test('fixed identity refuses tampered and unlisted files', async () => {
@@ -129,7 +176,7 @@ test('exact panel requests reject invalid input and discard late art on the new 
     }
   }, { waitMs: 50, leaseMs: 500 })
   t.after(app.stop)
-  assert.deepEqual([...app.handlers.keys()], ['snapshot', 'wait', 'artwork', 'select'])
+  assert.deepEqual([...app.handlers.keys()], ['snapshot', 'wait', 'artwork', 'select', 'control'])
   await assert.rejects(app.call('snapshot', { path: 'irrelevant' }), { code: 'invalid_params' })
   await assert.rejects(app.call('wait', { revision: 123 }), { code: 'invalid_params' })
   assert.deepEqual(await app.call('artwork', { revision: 'stale' }), { revision: 'stale', dataUrl: null })
@@ -237,8 +284,13 @@ test('ten fixture process cycles close stdin, exit normally and detach all bridg
     previousId = snapshot.sourceId
     assert.deepEqual(await app.call('artwork', { revision: snapshot.artRevision }), { revision: snapshot.artRevision, dataUrl })
     if (index === 0) {
+      const target = { sourceId: snapshot.sourceId, selection: snapshot.controls.selection }
+      assert.deepEqual(await app.call('control', { ...target, action: 'pause', positionMs: null }), { result: 'rejected' })
+      assert.deepEqual(await app.call('control', { ...target, action: 'seek', positionMs: 9500 }), { result: 'rejected' })
+      assert.equal((await app.call('snapshot', {})).revision, snapshot.revision)
       snapshot = await app.call('select', { sourceId: snapshot.sourceId, intent: 1 })
       assert.equal(snapshot.manual, true)
+      assert.deepEqual(await app.call('control', { ...target, action: 'previous', positionMs: null }), { result: 'stale' })
       snapshot = await app.call('select', { sourceId: null, intent: 2 })
       assert.equal(snapshot.manual, false)
     }

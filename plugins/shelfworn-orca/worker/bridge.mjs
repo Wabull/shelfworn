@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { randomUUID } from 'node:crypto'
-import { emptyState, isPanelRevision, objectWith } from './contract.mjs'
+import { controlActions, emptyState, isPanelRevision, isSelection, isSourceId, objectWith } from './contract.mjs'
 
 function failure(code) {
   return Object.assign(new Error(code), { code })
@@ -16,9 +16,12 @@ export function register(orca, launch, { waitMs = 15_000, leaseMs = 20_000 } = {
   let retiring = Promise.resolve()
   let disposed = false
   let terminal = false
+  let controlling = false
+  let selecting = 0
 
   function view() {
-    const { rate, sampledAtMs, ...state } = current.state
+    const { rate, sampledAtMs, controls, ...state } = current.state
+    state.controls = controls && { ...controls, selection: `${epoch}:${controls.selection}` }
     state.revision = current.revision
     state.sequence = current.sequence
     state.epoch = epoch
@@ -134,6 +137,7 @@ export function register(orca, launch, { waitMs = 15_000, leaseMs = 20_000 } = {
             (input.sourceId !== null &&
               (typeof input.sourceId !== 'string' || input.sourceId.length > 128))))) throw failure('invalid_params')
       if (signal?.aborted) throw failure('cancelled')
+      if (name === 'control' && !leases.has(panel?.id)) throw failure('not_permitted')
       const lease = acquire(panel)
       const combined = signal ? AbortSignal.any([lease.controller.signal, signal]) : lease.controller.signal
       const abort = () => end(lease)
@@ -206,19 +210,50 @@ export function register(orca, launch, { waitMs = 15_000, leaseMs = 20_000 } = {
     const record = active
     if (!record) throw failure('unavailable')
     if (sourceId !== null && !current.state.sources.some(source => source.id === sourceId)) throw failure('conflict')
-    const helper = await abortable(record.started, signal)
-    if (intent !== lease.latestIntent || signal.aborted) throw failure('cancelled')
-    if (helper && record === active && record.latest >= 0n) {
-      if (current.state.status === 'denied' || current.state.status === 'unavailable') return view()
-      try {
-        await helper.request('select', { sourceId }, signal)
-      } catch (error) {
-        if (error.code === 'unknown_source') throw failure('conflict')
-        throw error
+    selecting++
+    try {
+      const helper = await abortable(record.started, signal)
+      if (intent !== lease.latestIntent || signal.aborted) throw failure('cancelled')
+      if (helper && record === active && record.latest >= 0n) {
+        if (current.state.status === 'denied' || current.state.status === 'unavailable') return view()
+        try {
+          await helper.request('select', { sourceId }, signal)
+        } catch (error) {
+          if (error.code === 'unknown_source') throw failure('conflict')
+          throw error
+        }
       }
+      if (active !== record) throw failure('unavailable')
+      return view()
+    } finally {
+      selecting--
     }
-    if (active !== record) throw failure('unavailable')
-    return view()
+  })
+
+  handle('control', ['sourceId', 'selection', 'action', 'positionMs'], async ({ sourceId, selection, action, positionMs }, _lease, signal) => {
+    const prefix = `${epoch}:`
+    if (!isSourceId(sourceId) || typeof selection !== 'string' || !selection.startsWith(prefix) ||
+        !isSelection(selection.slice(prefix.length)) || !controlActions.has(action) ||
+        (action === 'seek' ? !Number.isSafeInteger(positionMs) : positionMs !== null)) throw failure('invalid_params')
+    if (controlling || selecting) return { result: 'busy' }
+    const record = active
+    const token = selection.slice(prefix.length)
+    controlling = true
+    try {
+      const helper = await abortable(record?.started ?? Promise.resolve(), signal)
+      const state = current.state
+      if (!helper || record !== active || state.sourceId !== sourceId || state.controls?.selection !== token) return { result: 'stale' }
+      if (selecting) return { result: 'busy' }
+      if (!state.controls[action]) return { result: 'unsupported' }
+      if (action === 'seek' && (positionMs < state.controls.seek.minMs || positionMs > state.controls.seek.maxMs)) return { result: 'invalid' }
+      signal.throwIfAborted()
+      // After submission the helper owns the outcome. An abandoned panel reply
+      // cannot release the global pending fence while another panel is open.
+      const result = await helper.request('control', { sourceId, selection: token, action, positionMs }, record.controller.signal)
+      return { result }
+    } finally {
+      controlling = false
+    }
   })
 
   return async () => {

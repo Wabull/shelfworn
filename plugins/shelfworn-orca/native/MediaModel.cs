@@ -6,14 +6,30 @@ namespace Shelfworn.Media;
 internal enum Kind { Music, Unknown, Video }
 internal enum Playback { Playing, Paused, Other }
 internal enum SessionChange { Media, Playback, Timeline }
-internal readonly record struct Reading(Kind Kind, Playback Playback, double? Rate);
-internal readonly record struct Timing(double PositionMs, double DurationMs, double Rate);
+internal enum ControlAction { Play, Pause, Previous, Next, Seek }
+internal readonly record struct Capabilities(bool Play, bool Pause, bool Previous, bool Next, bool Seek)
+{
+    public bool Allows(ControlAction action, Playback playback) => action switch
+    {
+        ControlAction.Play => Play && playback == Playback.Paused,
+        ControlAction.Pause => Pause && playback == Playback.Playing,
+        ControlAction.Previous => Previous,
+        ControlAction.Next => Next,
+        ControlAction.Seek => Seek,
+        _ => false
+    };
+}
+internal readonly record struct Reading(Kind Kind, Playback Playback, double? Rate, Capabilities Capabilities = default);
+internal readonly record struct SeekWindow(long StartTicks, long MinMs, long MaxMs);
+internal readonly record struct SeekBounds(long MinMs, long MaxMs);
+internal readonly record struct Timing(double PositionMs, double DurationMs, double Rate, SeekWindow? Seek = null);
+internal sealed record SelectedControls(string Selection, bool Play, bool Pause, bool Previous, bool Next, SeekBounds? Seek);
 internal sealed record Track(string Title, string Artist, string Album, Func<CancellationToken, Task<Art?>> Artwork);
 internal sealed record Art(string Mime, byte[] Bytes);
 internal sealed record Source(string Id, string Label);
 internal sealed record State(string Revision, string Status, string? SourceId, bool Manual, Source[] Sources,
     string Title, string Artist, string Album, double? PositionMs, double? DurationMs, double? Rate,
-    long? SampledAtMs, bool HasArt, string? ArtRevision = null);
+    long? SampledAtMs, bool HasArt, string? ArtRevision = null, SelectedControls? Controls = null);
 
 internal interface ISession : IDisposable
 {
@@ -22,6 +38,7 @@ internal interface ISession : IDisposable
     Reading ReadPlayback();
     Timing? ReadTimeline(Reading reading);
     Task<Track?> ReadTrack(CancellationToken token);
+    Task<bool> RunControl(ControlAction action, long? ticks, CancellationToken token);
 }
 
 internal interface ISessions : IDisposable
@@ -55,6 +72,8 @@ internal sealed class Monitor : IDisposable
     private long revision;
     private long artRevision;
     private Candidate? winner;
+    private string? selection;
+    private bool controlling;
     private string? manualId;
     private Track? track;
     private Art? art;
@@ -92,9 +111,53 @@ internal sealed class Monitor : IDisposable
                 Refresh();
                 if (!state.Sources.Any(source => source.Id == id)) return null;
             }
+            if (manualId != id && winner is not null) selection = Guid.NewGuid().ToString("N");
             manualId = id;
             Refresh();
             return id is null || state.SourceId == id ? state : null;
+        }
+    }
+
+    public async Task<string> Control(string sourceId, string target, ControlAction action, long? positionMs, CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(2));
+        bool submitted = false;
+        try
+        {
+            Task<bool> command;
+            lock (gate)
+            {
+                if (disposed || winner?.Id != sourceId || selection != target) return "stale";
+                if (controlling) return "busy";
+                Refresh();
+                var selected = winner;
+                if (selected?.Id != sourceId || selection != target) return "stale";
+                if (!selected.Reading.Capabilities.Allows(action, selected.Reading.Playback)) return "unsupported";
+                long? ticks = null;
+                if (action == ControlAction.Seek)
+                {
+                    if (selected.Session.ReadTimeline(selected.Reading)?.Seek is not SeekWindow window)
+                        return "unsupported";
+                    if (positionMs is not long position || position < window.MinMs || position > window.MaxMs)
+                        return "invalid";
+                    ticks = checked(window.StartTicks + position * TimeSpan.TicksPerMillisecond);
+                }
+                deadline.Token.ThrowIfCancellationRequested();
+                // Submit against this exact session while selection changes are fenced.
+                controlling = submitted = true;
+                command = selected.Session.RunControl(action, ticks, deadline.Token);
+            }
+            return await command.WaitAsync(deadline.Token) ? "accepted" : "rejected";
+        }
+        catch (OperationCanceledException) { return "uncertain"; }
+        catch (Exception) { return "rejected"; }
+        finally
+        {
+            if (submitted)
+            {
+                lock (gate) controlling = false;
+            }
         }
     }
 
@@ -154,6 +217,7 @@ internal sealed class Monitor : IDisposable
             }
             if (winnerChanged || mediaChanged)
             {
+                selection = selected is null ? null : Guid.NewGuid().ToString("N");
                 if (winnerChanged) ClearTrack();
                 else CancelRead();
                 winner = selected;
@@ -235,6 +299,7 @@ internal sealed class Monitor : IDisposable
     {
         ClearTrack();
         winner = null;
+        selection = null;
         timing = null;
         manualId = null;
         Publish(Denied(error) ? "denied" : "unavailable", null, [], null, false);
@@ -242,10 +307,19 @@ internal sealed class Monitor : IDisposable
 
     private void Publish(string status, string? id, Source[] sources, Timing? timing, bool force)
     {
+        SelectedControls? controls = null;
+        if (winner is Candidate active && selection is string selected)
+        {
+            var reading = active.Reading;
+            var caps = reading.Capabilities;
+            controls = new(selected, caps.Allows(ControlAction.Play, reading.Playback),
+                caps.Allows(ControlAction.Pause, reading.Playback), caps.Previous, caps.Next,
+                caps.Seek && timing?.Seek is SeekWindow seek ? new(seek.MinMs, seek.MaxMs) : null);
+        }
         var proposed = new State(state.Revision, status, id, manualId is not null, sources,
             Clean(track?.Title, 384), Clean(track?.Artist, 384), Clean(track?.Album, 384),
             timing?.PositionMs, timing?.DurationMs, timing?.Rate, timing is null ? null : sampledAt, art is not null,
-            art is null ? null : artRevision.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            art is null ? null : artRevision.ToString(System.Globalization.CultureInfo.InvariantCulture), controls);
         if (state.Sources.SequenceEqual(sources)) proposed = proposed with { Sources = state.Sources };
         if (!force && state == proposed) return;
         state = proposed with { Revision = (++revision).ToString(System.Globalization.CultureInfo.InvariantCulture) };

@@ -95,7 +95,8 @@ internal static class Protocol
                 var root = document.RootElement;
                 int id = root.GetProperty("id").GetInt32();
                 string? method = root.GetProperty("method").GetString();
-                if (id <= 0 || root.EnumerateObject().Count() != 3) throw new InvalidDataException();
+                if (id <= 0 || root.EnumerateObject().Count() != (method == "control" ? 6 : 3))
+                    throw new InvalidDataException();
                 switch (method)
                 {
                     case "select":
@@ -111,6 +112,28 @@ internal static class Protocol
                         if (revision is null || revision.Length is 0 or > 19 ||
                             !revision.All(char.IsAsciiDigit)) throw new InvalidDataException();
                         await Send(new { id, revision, art = active.Artwork(revision) });
+                        break;
+                    case "control":
+                        var targetId = root.GetProperty("sourceId").GetString();
+                        var selection = root.GetProperty("selection").GetString();
+                        var action = root.GetProperty("action").GetString() switch
+                        {
+                            "play" => ControlAction.Play,
+                            "pause" => ControlAction.Pause,
+                            "previous" => ControlAction.Previous,
+                            "next" => ControlAction.Next,
+                            "seek" => ControlAction.Seek,
+                            _ => throw new InvalidDataException()
+                        };
+                        var position = root.GetProperty("positionMs");
+                        if (targetId is null || targetId.Length != 33 || targetId[0] != 's' ||
+                            !Guid.TryParseExact(targetId[1..], "N", out _) || selection is null ||
+                            !Guid.TryParseExact(selection, "N", out _) ||
+                            (action == ControlAction.Seek ? position.ValueKind != JsonValueKind.Number : position.ValueKind != JsonValueKind.Null))
+                            throw new InvalidDataException();
+                        long? requested = action == ControlAction.Seek ? position.GetInt64() : null;
+                        string result = await active.Control(targetId, selection, action, requested, life.Token);
+                        await Send(new { id, result });
                         break;
                     default:
                         throw new InvalidDataException();

@@ -139,7 +139,7 @@ export function mountPanel(rootEl) {
   hingeBar.append(hingeBtn, artNote)
   stageSection.append(stageButton, hingeBar)
 
-  // Restrained metadata & status footer (sound/controls remain with the existing player)
+  // Metadata and controls for the selected player.
   const footer = document.createElement('footer')
   footer.className = 'sw-meta'
 
@@ -177,6 +177,13 @@ export function mountPanel(rootEl) {
   progressFill.className = 'sw-progress-fill'
   progressTrack.append(progressFill)
 
+  const seekInput = document.createElement('input')
+  seekInput.className = 'sw-seek'
+  seekInput.type = 'range'
+  seekInput.step = '1'
+  seekInput.hidden = true
+  seekInput.setAttribute('aria-label', 'Seek within track')
+
   const timeRow = document.createElement('div')
   timeRow.className = 'sw-time-row'
   const elapsedEl = document.createElement('span')
@@ -185,9 +192,32 @@ export function mountPanel(rootEl) {
   durationEl.className = 'sw-time'
   timeRow.append(elapsedEl, durationEl)
 
-  progressWrap.append(progressTrack, timeRow)
-  footer.append(titleEl, sublineEl, noticeEl, retryBtn, progressWrap)
+  const controlRow = document.createElement('div')
+  controlRow.className = 'sw-controls'
+  controlRow.setAttribute('role', 'group')
+  controlRow.setAttribute('aria-label', 'Selected player controls')
+  controlRow.hidden = true
+  const controlButtons = ['Previous', 'Play', 'Next'].map(label => {
+    const button = document.createElement('button')
+    button.className = 'sw-hinge-btn'
+    button.type = 'button'
+    button.textContent = label
+    return button
+  })
+  controlRow.append(...controlButtons)
+  const controlNotice = document.createElement('p')
+  controlNotice.className = 'sw-control-notice'
+  controlNotice.setAttribute('role', 'status')
+
+  progressWrap.append(progressTrack, seekInput, timeRow)
+  footer.append(titleEl, sublineEl, noticeEl, retryBtn, controlRow, progressWrap, controlNotice)
   rootEl.append(header, stageSection, footer)
+
+  let commandPending = false
+  let seekGesture = null
+  let seekResetTimer = null
+  const playbackListeners = new AbortController()
+  const playbackListenerOptions = { signal: playbackListeners.signal }
 
   // Controller & renderer state
   const controller = createSceneController()
@@ -369,6 +399,16 @@ export function mountPanel(rootEl) {
       return
     }
     progressWrap.hidden = false
+    const seek = state.controls?.seek
+    progressTrack.hidden = Boolean(seek)
+    seekInput.hidden = !seek
+    seekInput.disabled = !seek || commandPending
+    if (seek && seekGesture === null) {
+      seekInput.min = String(seek.minMs)
+      seekInput.max = String(seek.maxMs)
+      seekInput.value = String(Math.round(Math.min(seek.maxMs, Math.max(seek.minMs, proj.positionMs))))
+      seekInput.setAttribute('aria-valuetext', formatTimeMs(Number(seekInput.value)))
+    }
     const pct = Math.round(proj.fraction * 100)
     progressTrack.setAttribute('aria-valuenow', String(pct))
     progressFill.style.width = `${(proj.fraction * 100).toFixed(2)}%`
@@ -436,6 +476,14 @@ export function mountPanel(rootEl) {
     syncSourceSelector()
 
     const active = !isLoading && (state.status === 'playing' || state.status === 'paused')
+    const controls = active ? state.controls : null
+    controlRow.hidden = !controls
+    const primary = state.status === 'playing' ? 'pause' : 'play'
+    controlButtons[1].textContent = primary === 'pause' ? 'Pause' : 'Play'
+    const actions = ['previous', primary, 'next']
+    actions.forEach((action, index) => {
+      controlButtons[index].setAttribute('aria-disabled', String(commandPending || !controls?.[action]))
+    })
     if (active) {
       const title = state.title || 'Untitled track'
       titleEl.textContent = title
@@ -550,6 +598,73 @@ export function mountPanel(rootEl) {
     const val = sourceSelect.value
     void transport.selectSource(val === '' ? null : val)
   }
+  async function submitControl(action, target, positionMs = null) {
+    if (disposed || commandPending || !target || state.controls?.selection !== target) return
+    commandPending = true
+    controlNotice.textContent = ''
+    updateUI()
+    const result = await transport.control(target, action, positionMs)
+    if (disposed) return
+    commandPending = false
+    if (target === state.controls?.selection && result !== 'accepted') {
+      controlNotice.textContent = result === 'uncertain'
+        ? 'Player did not confirm the command. Check playback before trying again.'
+        : 'Player command unavailable. You can try again.'
+    }
+    updateUI()
+  }
+
+  controlButtons.forEach((button, index) => {
+    button.addEventListener('keydown', event => {
+      if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+    }, playbackListenerOptions)
+    button.addEventListener('click', event => {
+      if (!event.isTrusted || button.getAttribute('aria-disabled') === 'true') return
+      const action = index === 0 ? 'previous' : index === 2 ? 'next' : state.status === 'playing' ? 'pause' : 'play'
+      void submitControl(action, state.controls?.selection)
+    }, playbackListenerOptions)
+  })
+  seekInput.addEventListener('pointerdown', event => {
+    if (event.isTrusted) seekGesture = state.controls?.selection ?? null
+  }, playbackListenerOptions)
+  seekInput.addEventListener('keydown', event => {
+    const control = state.controls
+    const seek = control?.seek
+    if (!event.isTrusted || !seek) return
+    const step = Math.min(5000, Math.max(1, Math.round((seek.maxMs - seek.minMs) / 20)))
+    const offset = Number(seekInput.value)
+    const positions = new Map([
+      ['Home', seek.minMs], ['End', seek.maxMs],
+      ['ArrowLeft', offset - step], ['ArrowDown', offset - step],
+      ['ArrowRight', offset + step], ['ArrowUp', offset + step],
+      ['PageDown', offset - step * 4], ['PageUp', offset + step * 4]
+    ])
+    if (!positions.has(event.key)) return
+    event.preventDefault()
+    if (!event.repeat) {
+      const target = Math.min(seek.maxMs, Math.max(seek.minMs, positions.get(event.key)))
+      if (target !== offset) void submitControl('seek', control.selection, target)
+    }
+  }, playbackListenerOptions)
+  seekInput.addEventListener('change', event => {
+    if (!event.isTrusted) return
+    const target = seekGesture
+    seekGesture = null
+    if (target !== state.controls?.selection) updateProgressUI()
+    else void submitControl('seek', target, Number(seekInput.value))
+  }, playbackListenerOptions)
+  function resetSeek() {
+    clearTimeout(seekResetTimer)
+    seekResetTimer = null
+    seekGesture = null
+    updateProgressUI()
+  }
+  seekInput.addEventListener('blur', resetSeek, playbackListenerOptions)
+  seekInput.addEventListener('pointercancel', resetSeek, playbackListenerOptions)
+  seekInput.addEventListener('lostpointercapture', () => {
+    clearTimeout(seekResetTimer)
+    seekResetTimer = setTimeout(resetSeek, 0)
+  }, playbackListenerOptions)
 
   stageButton.addEventListener('click', onStageClick)
   stageButton.addEventListener('keydown', onStageKeyDown)
@@ -575,6 +690,7 @@ export function mountPanel(rootEl) {
     onState(nextState, meta) {
       if (disposed) return
       const artworkChanged = state.artRevision !== nextState.artRevision
+      if (state.controls?.selection !== nextState.controls?.selection) controlNotice.textContent = ''
       const sleeveTextChanged = state.title !== nextState.title || state.artist !== nextState.artist
       if (artworkChanged) currentCoverImage = null
       state = nextState
@@ -648,6 +764,8 @@ export function mountPanel(rootEl) {
     hingeBtn.removeEventListener('click', onHingeBtnClick)
     retryBtn.removeEventListener('click', onRetryClick)
     sourceSelect.removeEventListener('change', onSourceChange)
+    playbackListeners.abort()
+    clearTimeout(seekResetTimer)
     window.removeEventListener('pagehide', dispose)
     window.removeEventListener('beforeunload', dispose)
     transport.dispose()

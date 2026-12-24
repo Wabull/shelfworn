@@ -3,7 +3,7 @@
 Shelfworn is by Isaias Cáceres and its contributors. This plugin is based on the
 [GPL-3.0-or-later Shelfworn project](https://github.com/icacerescai/shelfworn) at
 revision `6cf475221aaa7de346e885746ddd8c64218074b0`.
-Changes dated 2026-12-23 add the Orca manifest, read-only Windows media helper,
+Changes dated 2026-12-23 add the Orca manifest, Windows media-session helper,
 Node bridge, review packaging and fabricated tests. See the base project's
 `LICENSE` and `docs/licences.md`. Preserve corresponding source, build materials,
 and notices if distributing the derivative.
@@ -16,5 +16,7 @@ its terms at [WinSDKLicenseURL](https://aka.ms/WinSDKLicenseURL). The
 
 The Windows source has no npm runtime dependencies. The integrated visual
 author's corresponding source and applicable notices must accompany the panel
-assets. The Windows package includes the integrated read-only Orca sidebar and
-its media-state helper. It contains no music, audio, or third-party covers.
+assets. The integrated Orca sidebar and Windows helper read media-session
+metadata and provide explicit user-triggered play, pause, previous, next, and
+supported seek for the selected session. The existing player owns playback.
+The package contains no music, audio, or third-party covers.

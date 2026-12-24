@@ -55,7 +55,8 @@ export function sanitizeText(value, maxLen = MAX_TEXT_LENGTH) {
  *   positionMs: number | null,
  *   durationMs: number | null,
  *   hasArt: boolean,
- *   artRevision: string | null
+ *   artRevision: string | null,
+ *   controls: {selection: string, play: boolean, pause: boolean, previous: boolean, next: boolean, seek: {minMs: number, maxMs: number} | null} | null
  * }}
  */
 export function normalizeState(raw) {
@@ -113,6 +114,20 @@ export function normalizeState(raw) {
   const positionMs = active && rawPosition !== null && durationMs !== null
     ? Math.min(rawPosition, durationMs)
     : null
+  const control = /** @type {{selection?: unknown, play?: unknown, pause?: unknown, previous?: unknown, next?: unknown, seek?: {minMs: number, maxMs: number}} | null} */ (obj.controls)
+  const seek = control?.seek
+  const controls = active && sources.some(source => source.id === sourceId) &&
+    typeof control?.selection === 'string' && control.selection.length > 0 && control.selection.length <= 128
+    ? {
+        selection: control.selection,
+        play: status === 'paused' && control.play === true,
+        pause: status === 'playing' && control.pause === true,
+        previous: control.previous === true,
+        next: control.next === true,
+        seek: seek && positionMs !== null && durationMs !== null && Number.isSafeInteger(seek.minMs) &&
+          Number.isSafeInteger(seek.maxMs) && seek.minMs >= 0 && seek.minMs < seek.maxMs && seek.maxMs <= durationMs
+          ? { minMs: seek.minMs, maxMs: seek.maxMs } : null
+      } : null
 
   return {
     revision: obj.revision.slice(0, 256),
@@ -128,7 +143,8 @@ export function normalizeState(raw) {
     positionMs,
     durationMs,
     hasArt: artRevision !== null,
-    artRevision
+    artRevision,
+    controls
   }
 }
 
@@ -152,7 +168,8 @@ export function clearedState(status = 'unavailable', revision = '') {
     positionMs: null,
     durationMs: null,
     hasArt: false,
-    artRevision: null
+    artRevision: null,
+    controls: null
   }
 }
 
