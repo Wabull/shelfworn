@@ -434,6 +434,8 @@ export async function createStage(canvas, { light: modest = () => false, phone =
   let fine = createCanvas()
   /** For the first pictures of a movement, while the card wakes. */
   let quick = light ? null : createCanvas(true)
+  /** Whether recreating `quick` failed at the current size and light mode: never retried until either changes. */
+  let quickFailed = false
   /** The one being drawn on. */
   let on = fine
   const blurred = () => new WebGLRenderTarget(1, 1, { ...picture(), depthBuffer: false })
@@ -479,6 +481,14 @@ export async function createStage(canvas, { light: modest = () => false, phone =
     if (detail !== undefined) looked.detail = detail
   }
 
+  /** Gives back the light buffer kept only for waking from rest; made again on the next movement that wants it. */
+  function shed() {
+    if (!quick) return
+    if (on === quick) on = fine
+    quick.dispose()
+    quick = null
+  }
+
   /**
    * Draws light or not from now on, as it would have from the start: the buffers are made again, of the other
    * kind, at the next `resize`. @param {boolean} next @returns {boolean} whether it changed
@@ -490,6 +500,7 @@ export async function createStage(canvas, { light: modest = () => false, phone =
     for (const t of [softA, half, softB]) t.dispose()
     fine = createCanvas()
     quick = light ? null : createCanvas(true)
+    quickFailed = false
     on = fine
     ;[softA, half, softB] = [blurred(), blurred(), blurred()]
     finish.uniforms.uSharp.value = before.uniforms.uBefore.value = fine.shown.texture
@@ -498,6 +509,7 @@ export async function createStage(canvas, { light: modest = () => false, phone =
     most = mostOf()
     made = ''
     room = 0
+    quickFailed = false
     return true
   }
 
@@ -520,6 +532,7 @@ export async function createStage(canvas, { light: modest = () => false, phone =
     const wanted = [w, h, ratio, sharp, samples, fullSize].join()
     if (lost || wanted === made) return true
     made = wanted
+    quickFailed = false
     const own = (w * h * ratio * ratio) / 1e6
     const k = fineness(own, sharp, fullSize)
     size.set(Math.round(w * ratio * k), Math.round(h * ratio * k))
@@ -557,6 +570,7 @@ export async function createStage(canvas, { light: modest = () => false, phone =
     most = mostOf()
     made = ''
     room = 0
+    quickFailed = false
     fine.again()
     quick?.again()
     lightRoom()
@@ -740,7 +754,19 @@ export async function createStage(canvas, { light: modest = () => false, phone =
     shared.uBend.value = 0.0035 * view.bend * z
     // Only what moves can be light: nobody sees it then. What stands still is always whole.
     const far = howFar(cases, view.zoom)
-    lightness = view.live && quick && !turned ? waking.next(performance.now(), far) : 0
+    lightness = view.live && !light && !quickFailed && !turned ? waking.next(performance.now(), far) : 0
+    if (lightness > 1 && !quick) {
+      quick = createCanvas(true)
+      while (gl.getError() !== gl.NO_ERROR);
+      let ok = quick.resize(size.x, size.y, 2, true)
+      for (let e = gl.getError(); e !== gl.NO_ERROR; e = gl.getError()) if (e === gl.OUT_OF_MEMORY) ok = false
+      if (!ok) {
+        quick.dispose()
+        quick = null
+        quickFailed = true
+        lightness = 0
+      }
+    }
     on = lightness > 1 && quick ? quick : fine
     shared.uBehind.value = on.copy.texture
     finish.uniforms.uSharp.value = before.uniforms.uBefore.value = on.shown.texture
@@ -1078,5 +1104,5 @@ export async function createStage(canvas, { light: modest = () => false, phone =
     return [Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1)]
   }
 
-  return { get modest() { return light }, setLight, card: name, look, lookFrom, inFrame, draw, compile, warm, send, feed, reshape, extent, planeOf, lookedAt, inPicture, pick, onDisc, discUnder, roundDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn, videoState: () => ({ ...looked, shine: shared.uShine.value, clear: fewer, light, samples: fine.samples, maxSamples: most }), /** Whether the last picture was light: one more has to come. */ light: () => lightness > 0 }
+  return { get modest() { return light }, setLight, shed, hasQuick: () => Boolean(quick), card: name, look, lookFrom, inFrame, draw, compile, warm, send, feed, reshape, extent, planeOf, lookedAt, inPicture, pick, onDisc, discUnder, roundDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn, videoState: () => ({ ...looked, shine: shared.uShine.value, clear: fewer, light, samples: fine.samples, maxSamples: most }), /** Whether the last picture was light: one more has to come. */ light: () => lightness > 0 }
 }
