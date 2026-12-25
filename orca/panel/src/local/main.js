@@ -20,6 +20,7 @@ import { createLocalBridge } from './bridge.js'
 import { createLocalFlow } from './flow.js'
 import { mountHolidayCard } from './holiday-card.js'
 import { createLocalPlayer as defaultCreateLocalPlayer } from './player.js'
+import { recall, remember } from './remember.js'
 import { bindLocalScratch } from './scratch.js'
 import {
   createLocalStage as defaultCreateLocalStage,
@@ -423,8 +424,9 @@ export async function mountLocalPanel(rootEl, {
 
   // --- State --------------------------------------------------------------------------------------
   const params = new URLSearchParams(window.location.search)
-  let currentViewId = viewOf(params.get('view') ?? '').id
-  const skinState = createSkin({ read: () => DEFAULT_SKIN, write: () => {} })
+  const left = recall()
+  let currentViewId = viewOf(params.get('view') ?? left.view ?? '').id
+  const skinState = createSkin({ read: () => left.skin ?? DEFAULT_SKIN, write: () => {} })
   const reducedQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)')
   let reducedMotion = Boolean(reducedQuery?.matches)
   const pluginApi = window.orca?.plugin
@@ -433,7 +435,7 @@ export async function mountLocalPanel(rootEl, {
 
   /** @type {{ playing: boolean, albumId: string | null, trackId: string | null }} */
   const now = { playing: false, albumId: null, trackId: null }
-  const sound = { level: 0.8, muted: false }
+  const sound = { level: left.volume ?? 0.8, muted: left.muted ?? false }
   /** @type {any} */
   let realPlayer = null
   /** @type {any} */
@@ -701,6 +703,16 @@ export async function mountLocalPanel(rootEl, {
     drawerToggleBtn.setAttribute('aria-expanded', String(drawerOpen))
   }
 
+  /** So the next visit finds the shelf as it was left. */
+  function keepChoices() {
+    remember({ view: currentViewId, order: flow.snapshot().order, skin: skinState.get(), volume: sound.level, muted: sound.muted })
+  }
+
+  function cycleSort() {
+    flow.cycleOrder()
+    keepChoices()
+  }
+
   /** @param {string} viewId */
   function selectView(viewId) {
     const resolved = viewOf(viewId).id
@@ -711,6 +723,7 @@ export async function mountLocalPanel(rootEl, {
       mix = only(currentViewId)
       mixSpeed = only()
     }
+    keepChoices()
     updateViewButtons()
     requestRender()
   }
@@ -735,6 +748,7 @@ export async function mountLocalPanel(rootEl, {
     const effective = sound.muted ? 0 : sound.level
     playerProxy.volume(effective)
     syncVolumeUi(effective)
+    keepChoices()
     if (showGauge) {
       gaugeUi.volumeUntil = performance.now() + 1800
       requestRender()
@@ -746,6 +760,7 @@ export async function mountLocalPanel(rootEl, {
     const effective = sound.muted ? 0 : sound.level
     playerProxy.volume(effective)
     syncVolumeUi(effective)
+    keepChoices()
     gaugeUi.volumeUntil = performance.now() + 1800
     requestRender()
   }
@@ -753,6 +768,7 @@ export async function mountLocalPanel(rootEl, {
   function toggleSkin() {
     const next = skinState.get() === 'translucent' ? 'classic' : 'translucent'
     skinState.set(next)
+    keepChoices()
     updateStyleButtons(flow.snapshot())
     // Rebuild cached textures cleanly without touching coverCache.
     disposeAllSkins()
@@ -1634,7 +1650,7 @@ export async function mountLocalPanel(rootEl, {
     }
     if (lower === 's') {
       event.preventDefault()
-      flow.cycleOrder()
+      cycleSort()
       return
     }
     if (!snapshot.opened && /^[1-6]$/.test(event.key)) {
@@ -1711,7 +1727,7 @@ export async function mountLocalPanel(rootEl, {
   const onFolderResetClick = () => { void handleResetFolder() }
   const onPrevAlbumClick = () => { void stepAlbum(-1) }
   const onNextAlbumClick = () => { void stepAlbum(1) }
-  const onSortClick = () => { flow.cycleOrder() }
+  const onSortClick = () => { cycleSort() }
   const onSkinClick = () => { toggleSkin() }
   const onOpenClick = () => {
     if (flow.snapshot().opened) flow.closeCase()
@@ -1782,13 +1798,15 @@ export async function mountLocalPanel(rootEl, {
     })
     realPlayer = made.player
     playerHandle = made
-    playerProxy.volume(sound.level)
+    playerProxy.volume(sound.muted ? 0 : sound.level)
   } catch (error) {
     flow.setNotice(`Audio player unavailable: ${errMsg(error)}`)
   }
 
   let ready = null
   try {
+    syncVolumeUi(sound.muted ? 0 : sound.level)
+    if (left.order) flow.setOrder(left.order)
     ready = await flow.browse()
   } catch (error) {
     flow.setNotice(`Local library could not be read: ${errMsg(error)}`)

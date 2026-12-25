@@ -679,6 +679,9 @@ test('local panel source hygiene: zero innerHTML, localStorage, external URLs, S
     assert.equal(/Shelfworn\.Media|WindowsSessions|GlobalSystemMediaTransportControls|SystemMediaTransportControls/.test(code), false, `${rel}: no SMTC path`)
     assert.equal(/globalThis\.fetch\s*=|globalThis\.Worker\s*=|prototype\.addModule\s*=/.test(code), false, `${rel}: no global replacement`)
   }
+  // The one that may keep something keeps how the shelf looks, never what is on it.
+  const keeps = await readFile(join(PANEL_DIR, 'src/local/remember.js'), 'utf8')
+  assert.equal(/innerHTML|https?:|path|title|album\b/i.test(keeps.replace(/^\/\/.*$/gm, '').replace(/^import .*$/gm, '')), false)
   const css = await readFile(join(PANEL_DIR, 'local.css'), 'utf8')
   for (const fontFile of [
     'schibsted-grotesk.woff2',
