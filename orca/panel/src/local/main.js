@@ -462,6 +462,7 @@ export async function mountLocalPanel(rootEl, {
   let listKey = ''
   /** @type {string | null} */
   let lastAlbumId = null
+  let lastAlbumIndex = -1
   /** @type {number | null} */
   let lastDiscNumber = null
   let visualGeneration = 0
@@ -531,6 +532,10 @@ export async function mountLocalPanel(rootEl, {
         turn.pitch = 0
         turn.dyaw = 0
         turn.dpitch = 0
+      }
+      // Another order moves the album to another place, and the shelf goes there with it.
+      if (albumChanged || snapshot.albumIndex !== lastAlbumIndex) {
+        lastAlbumIndex = snapshot.albumIndex
         if (snapshot.albumIndex >= 0) {
           shelfScroll.goal = snapshot.albumIndex
           if (reducedMotion || Math.abs(shelfScroll.pos - snapshot.albumIndex) > Math.max(4, snapshot.albums.length / 2)) {
@@ -538,6 +543,8 @@ export async function mountLocalPanel(rootEl, {
             shelfScroll.vel = 0
           }
         }
+      }
+      if (albumChanged) {
         disposeLidList()
         if (stage && snapshot.album && !suppressVisualSync) void syncActiveVisuals()
       } else if (discChanged) {

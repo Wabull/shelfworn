@@ -457,6 +457,12 @@ test('mountLocalPanel: multi-case 3D shelf, double.glb leaf swing, single-click 
 
   stageEl.dispatchEvent(Object.assign(new Event('keydown'), { key: 's', preventDefault() {} }))
   assert.equal(handle.getSnapshot().order, 'album')
+  stageEl.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape', preventDefault() {} }))
+  flush()
+  const middle = drawnFrames.at(-1).cases.find((/** @type {any} */ c) => c.focus > 0)
+  assert.equal(middle.album, ALBUM_B.id, 'in another order the chosen album is still the one in the middle')
+  assert.ok(Math.abs(middle.slot - handle.getSnapshot().albumIndex) % 3 === 0)
+  handle.flow.openCase()
 
   stageEl.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape', preventDefault() {} }))
   assert.equal(handle.getSnapshot().opened, false)
