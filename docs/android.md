@@ -64,7 +64,7 @@ JSON text, through `WebViewCompat.addWebMessageListener` with the name `android`
 | `do` | What it does |
 | --- | --- |
 | `hello` | says what there is: the version, Android's, the formats it can play, what sounds now, the volume, the insets. The page can start again with the music on, and learns it here |
-| `choose` | opens the system's folder picker, and keeps the permission to read. `path` is null if the person went back |
+| `choose` | opens the system's folder picker, and keeps the permission to read. `path` is null if the person went back; with `picker: false` too where the device has no picker, as on many Android TVs |
 | `keep` | the folders in use: the permission of any other is given back. The same list twice changes nothing |
 | `play` | plays these songs from `index`, at the second `at`; `paused` leaves it ready. What was playing goes |
 | `artwork` | the cover of the disc that sounds, for the notification of each of its songs: a JPEG in base64 of 512 pixels at most; it is left out if its disc is no longer the one that sounds |
@@ -87,6 +87,7 @@ JSON text, through `WebViewCompat.addWebMessageListener` with the name `android`
 | `volume` | it was changed with the telephone's buttons |
 | `insets` | the room the system's bars and the camera take, in CSS pixels |
 | `back` | the Back button or its gesture. The page goes one step back, or asks to `leave` |
+| `menu` | a remote's menu key, or its OK held down: the menu opens, or closes |
 
 ### What the page counts on
 
@@ -101,6 +102,8 @@ JSON text, through `WebViewCompat.addWebMessageListener` with the name `android`
 The media session is there for other apps to read, so nothing in it says where a song lies: each goes with its id, its names and its length, and a failure to read it is said without its words.
 
 What the native half does by itself, and does not ask the page: audio focus (it pauses for a call and lowers for a notification), pausing when the headset is unplugged, the media notification, the lock screen and the buttons of a headset, going on from song to song with no gap, and all of it with the page asleep.
+
+When an SD card or a USB drive is ejected, Android ends any app that still has a file open on it. So the service stops the player and lets go of the disc as soon as Android says the drive is going, if the songs at hand are on it. The list stays: pressing play says that the card or disk is not connected, or plays again once it is back. A drive that is pulled out without being ejected gives no notice first: there Android still ends the app, and the shelf and the chosen folder are there when it is opened again.
 
 ## The disc under a hand
 
