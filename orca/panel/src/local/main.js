@@ -961,9 +961,11 @@ export async function mountLocalPanel(rootEl, {
     playBtn.setAttribute('aria-label', playLabel)
     playBtn.title = `${playLabel} (Space)`
     setButtonIcon(playBtn, snapshot.playing ? 'pause' : 'play')
-    playBtn.disabled = !snapshot.opened || snapshot.tracks.length === 0
-    prevBtn.disabled = !snapshot.opened || snapshot.tracks.length === 0
-    nextBtn.disabled = !snapshot.opened || snapshot.tracks.length === 0
+    // Music that is on, or paused, answers to them on the shelf too.
+    const silent = !snapshot.playingTrackId
+    playBtn.disabled = silent && (!snapshot.opened || snapshot.tracks.length === 0)
+    prevBtn.disabled = silent
+    nextBtn.disabled = silent
     viewsWrap.hidden = snapshot.opened || !album
     updateViewButtons()
     updateStyleButtons(snapshot)
@@ -1580,10 +1582,13 @@ export async function mountLocalPanel(rootEl, {
       return
     }
     // 2. Single-click disc face when stopped/paused -> play or resume that disc.
-    if (stage && lastOpenPlaced && !snapshot.playing) {
+    // Also while another album, or the other disc of this one, sounds. The disc that sounds
+    // belongs to the hand on it (scratch.js), which pauses it with a tap.
+    if (stage && lastOpenPlaced) {
       const { x, y } = localXY(event)
       const which = stage.discUnder(lastOpenPlaced, x, y)
-      if (which >= 0) {
+      const sounds = snapshot.playing && snapshot.playingAlbumId === snapshot.album.id && which === snapshot.activeDiscIndex
+      if (which >= 0 && !sounds) {
         void flow.playDisc(which)
       }
     }
@@ -1640,7 +1645,13 @@ export async function mountLocalPanel(rootEl, {
     }
 
     if (!snapshot.opened) {
-      if (event.key === 'Enter' || event.key === ' ') {
+      if (event.key === ' ' && snapshot.playingTrackId) {
+        event.preventDefault()
+        void flow.playOrPause()
+      } else if (event.key === ',' || event.key === '.') {
+        event.preventDefault()
+        if (snapshot.playingTrackId) void flow.skip(event.key === '.' ? 1 : -1)
+      } else if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault()
         void openCase()
       } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {

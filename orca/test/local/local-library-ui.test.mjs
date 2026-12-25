@@ -263,16 +263,40 @@ test('flow: multi-album switching, multi-disc selection, sort order and folder s
   assert.equal(flow.snapshot().album.id, ALBUM_A.id)
   flow.setOrder('artist')
 
-  // Switching albums stops stale playback and loads multi-disc metadata
+  // Switching albums leaves the music on and loads multi-disc metadata
   flow.openCase()
   await flow.playSelected()
   flow.onPlayerChanged({ playing: true, albumId: ALBUM_A.id, trackId: TRACKS_BY_ALBUM[ALBUM_A.id][0].id })
   const switched = await flow.selectAlbum(ALBUM_B.id, { open: true })
   assert.ok(switched)
-  assert.equal(playerCalls.at(-1)?.[0], 'stop')
+  assert.equal(playerCalls.at(-1)?.[0], 'play')
+  assert.equal(switched.playingAlbumId, ALBUM_A.id)
   assert.equal(switched.discs.length, 2)
   assert.equal(flow.selectDisc(1), 1)
   assert.equal(flow.snapshot().selectedIndex, 2)
+
+  // The music pauses and goes on from another album's shelf, but play in an open case is for that case.
+  await flow.playOrPause()
+  assert.deepEqual(playerCalls.at(-1), ['pause'])
+  flow.onPlayerChanged({ playing: false, albumId: ALBUM_A.id, trackId: TRACKS_BY_ALBUM[ALBUM_A.id][1].id })
+  flow.closeCase()
+  await flow.playOrPause()
+  assert.deepEqual(playerCalls.at(-1), ['resume'])
+  flow.openCase()
+  await flow.playOrPause()
+  assert.deepEqual(playerCalls.at(-1), ['play', ALBUM_B.id, TRACKS_BY_ALBUM[ALBUM_B.id][2].id])
+
+  // Back at the album that sounds, its own track is chosen; another row does not turn resume into a restart.
+  const back = await flow.selectAlbum(ALBUM_A.id, { open: true })
+  assert.ok(back)
+  assert.equal(back.selectedIndex, 1)
+  flow.stepSelection(-1)
+  await flow.playOrPause()
+  assert.deepEqual(playerCalls.at(-1), ['resume'])
+
+  // Another folder does stop it.
+  await flow.setFolder('C:\\Other')
+  assert.deepEqual(playerCalls.at(-1), ['stop'])
 
   // pickFolder cancel leaves state untouched; pickFolder with path updates library
   const cancelled = await flow.pickFolder()
