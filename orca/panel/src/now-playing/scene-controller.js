@@ -182,6 +182,30 @@ export function computeCaseFraming({ aspect, open, fov = BASE_FOV, fillRatio = 0
   }
 }
 
+/** The disc of case.glb: its centre and radius in local centimetres, as in src/stage.js. */
+const DISC = { x: 0.73, y: 0, z: 0.16, radius: 5.65 }
+
+/**
+ * What is under a point of the stage: the disc of an open case, the case, or nothing.
+ * Pure, from the same framing the case is drawn with.
+ * @param {{ x: number, y: number, width: number, height: number, open: number }} at in CSS pixels
+ * @returns {'disc' | 'case' | ''}
+ */
+export function partUnder({ x, y, width, height, open }) {
+  const aspect = width / height
+  const framing = computeCaseFraming({ aspect, open })
+  const nx = (x / width) * 2 - 1
+  const ny = 1 - (y / height) * 2
+  const { ndcBounds: box, euler, position } = framing
+  if (nx < box.minX || nx > box.maxX || ny < box.minY || ny > box.maxY) return ''
+  if (open < 0.9) return 'case'
+  const [cx, cy, cz] = rotateCasePoint(DISC.x + framing.pivot, DISC.y, DISC.z, euler.pitch, euler.yaw, euler.roll)
+  const tall = Math.tan((framing.fov * DEG) / 2) * -(cz + position.z)
+  const dx = nx * tall * aspect - (cx + position.x)
+  const dy = ny * tall - (cy + position.y)
+  return Math.hypot(dx, dy) < DISC.radius ? 'disc' : 'case'
+}
+
 /**
  * Pure animation state machine for the hinge spring and disc spin.
  */

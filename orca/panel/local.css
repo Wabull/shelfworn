@@ -127,11 +127,11 @@ button, input, select { font: inherit; }
 
 /* --- What comes and goes ------------------------------------------------------------------------ */
 
-.sw-local-controls,
+.sw-transport,
 .sw-menu-btn { transition: opacity 0.25s; }
 
-[data-quiet="true"] :is(.sw-local-controls, .sw-menu-btn) { opacity: 0; }
-:is([data-quiet="true"], [data-coming="true"]) :is(.sw-local-controls, .sw-menu-btn) { pointer-events: none; }
+[data-quiet="true"] :is(.sw-transport, .sw-menu-btn) { opacity: 0; }
+:is([data-quiet="true"], [data-coming="true"]) :is(.sw-transport, .sw-menu-btn) { pointer-events: none; }
 
 /* Below the case. Only its buttons take the hand: the rest lets it through to the discs. */
 .sw-foot {
@@ -146,7 +146,7 @@ button, input, select { font: inherit; }
   pointer-events: none;
 }
 
-.sw-local-controls {
+.sw-transport {
   display: flex;
   align-items: center;
   max-width: 100%;
@@ -430,12 +430,12 @@ button, input, select { font: inherit; }
 
 /* A double has seven things to press: at the narrowest they still fit. */
 @media (max-width: 290px) {
-  .sw-local-controls .sw-icon-btn { width: 29px; }
+  .sw-transport .sw-icon-btn { width: 29px; }
   .sw-disc-btn { padding-inline: 6px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sw-local-controls,
+  .sw-transport,
   .sw-menu-btn,
   .sw-row-btn::after { transition: none; }
   .sw-menu { animation: none; }

@@ -3,9 +3,12 @@
 // Copyright (c) 2026 Shelfworn Orca Panel contributors. Based on Shelfworn (GPL-3.0-or-later).
 
 import { Euler, Quaternion, Vector3 } from 'three'
+import { languageFor, WORDS } from '../../../../src/words.js'
+import { setButtonIcon } from '../shared/icons.js'
+import { createQuiet } from '../shared/quiet.js'
 import { extractPixels, renderFrontBooklet, renderNeutralSleeve, renderSilverDisc, renderSpineLabel } from './art-fit.js'
 import { createFallback2D } from './fallback-2d.js'
-import { computeCaseFraming, createSceneController } from './scene-controller.js'
+import { computeCaseFraming, createSceneController, partUnder } from './scene-controller.js'
 import { createPanelStage, createSkinTexture } from './stage-now-playing.js'
 import { clearedState, formatTimeMs, MAX_ARTWORK_DIMENSION, projectPosition } from './state-model.js'
 import { createPanelTransport } from './transport.js'
@@ -65,157 +68,135 @@ function isForcedReducedMotion() {
 export function mountPanel(rootEl) {
   let disposed = false
 
-  // Build clean, static DOM structure using textContent only (no HTML string interpolation)
   rootEl.textContent = ''
   rootEl.className = 'sw-panel'
 
-  const header = document.createElement('header')
-  header.className = 'sw-header'
+  const words = WORDS[languageFor(typeof navigator !== 'undefined' ? navigator.language : 'en')]
+  /**
+   * @template {keyof HTMLElementTagNameMap} K
+   * @param {K} tag
+   * @param {string} [className]
+   * @param {string} [text]
+   * @returns {HTMLElementTagNameMap[K]}
+   */
+  const make = (tag, className, text) => {
+    const node = document.createElement(tag)
+    if (className) node.className = className
+    if (text !== undefined) node.textContent = text
+    return node
+  }
+  /** @param {string} icon @param {string} label */
+  const iconButton = (icon, label) => {
+    const button = make('button', 'sw-icon-btn')
+    button.type = 'button'
+    button.setAttribute('aria-label', label)
+    button.title = label
+    setButtonIcon(button, icon)
+    return button
+  }
 
-  const statusWrap = document.createElement('div')
-  statusWrap.className = 'sw-status'
-  statusWrap.setAttribute('role', 'status')
-  statusWrap.setAttribute('aria-live', 'polite')
+  // The case, and under it what sounds. The rest comes and goes (shared/quiet.js) or is in the menu;
+  // what went wrong is always shown.
+  const statusLabel = make('span', 'sw-unseen', 'Connecting')
+  statusLabel.setAttribute('role', 'status')
+  statusLabel.setAttribute('aria-live', 'polite')
 
-  const statusDot = document.createElement('span')
-  statusDot.className = 'sw-status-dot'
-  statusDot.dataset.state = 'loading'
-
-  const statusLabel = document.createElement('span')
-  statusLabel.className = 'sw-status-text'
-  statusLabel.textContent = 'Connecting'
-
-  statusWrap.append(statusDot, statusLabel)
-
-  const sourceWrap = document.createElement('div')
-  sourceWrap.className = 'sw-source-wrap'
-
-  const sourceSelect = document.createElement('select')
-  sourceSelect.className = 'sw-source-select'
-  sourceSelect.id = 'sw-source-select'
-  sourceSelect.setAttribute('aria-label', 'Media player source')
-  sourceSelect.disabled = true
-
-  const autoOpt = document.createElement('option')
-  autoOpt.value = ''
-  autoOpt.textContent = 'Auto'
-  sourceSelect.append(autoOpt)
-
-  sourceWrap.append(sourceSelect)
-  header.append(statusWrap, sourceWrap)
-
-  // Stage container (keyboard-operable button controlling the jewel-case hinge)
-  const stageSection = document.createElement('section')
-  stageSection.className = 'sw-stage-wrap'
-  stageSection.setAttribute('aria-label', 'Now Playing jewel case')
-
-  const stageButton = document.createElement('div')
-  stageButton.className = 'sw-stage'
+  const stageButton = make('div', 'sw-stage')
   stageButton.id = 'sw-stage'
   stageButton.tabIndex = 0
   stageButton.setAttribute('role', 'button')
   stageButton.setAttribute('aria-pressed', 'false')
-  stageButton.setAttribute('aria-label', 'Jewel case closed. Press Enter or click to open lid and reveal disc.')
 
-  const canvas = document.createElement('canvas')
-  canvas.className = 'sw-canvas'
+  const canvas = make('canvas', 'sw-canvas')
   canvas.setAttribute('aria-hidden', 'true')
   stageButton.append(canvas)
 
-  const hingeBar = document.createElement('div')
-  hingeBar.className = 'sw-stage-bar'
-
-  const hingeBtn = document.createElement('button')
-  hingeBtn.type = 'button'
-  hingeBtn.className = 'sw-hinge-btn'
-  hingeBtn.id = 'sw-hinge-btn'
-  hingeBtn.textContent = 'Open case'
-  hingeBtn.setAttribute('aria-pressed', 'false')
-
-  const artNote = document.createElement('span')
-  artNote.className = 'sw-art-note'
-  artNote.hidden = true
-
-  hingeBar.append(hingeBtn, artNote)
-  stageSection.append(stageButton, hingeBar)
-
-  // Metadata and controls for the selected player.
-  const footer = document.createElement('footer')
-  footer.className = 'sw-meta'
-
-  const titleEl = document.createElement('h1')
-  titleEl.className = 'sw-title'
-  titleEl.textContent = ''
-
-  const sublineEl = document.createElement('p')
-  sublineEl.className = 'sw-subline'
-  sublineEl.textContent = ''
-
-  const noticeEl = document.createElement('p')
-  noticeEl.className = 'sw-notice'
+  const foot = make('footer', 'sw-foot')
+  const titleEl = make('h1', 'sw-title', '')
+  const sublineEl = make('p', 'sw-subline', '')
+  const noticeEl = make('p', 'sw-local-notice')
   noticeEl.hidden = true
-
-  const retryBtn = document.createElement('button')
+  const retryBtn = make('button', 'sw-local-btn', 'Retry')
   retryBtn.type = 'button'
-  retryBtn.className = 'sw-retry-btn'
-  retryBtn.textContent = 'Retry'
   retryBtn.hidden = true
+  const controlNotice = make('p', 'sw-local-notice')
+  controlNotice.setAttribute('role', 'status')
+  controlNotice.hidden = true
 
-  const progressWrap = document.createElement('div')
-  progressWrap.className = 'sw-progress'
+  // Controls for the selected player.
+  const transportEl = make('div', 'sw-transport')
+  const controlRow = make('div', 'sw-controls')
+  controlRow.setAttribute('role', 'group')
+  controlRow.setAttribute('aria-label', 'Selected player controls')
+  controlRow.hidden = true
+  const controlButtons = [
+    iconButton('prev', 'Previous track (,)'),
+    iconButton('play', `${words.play} (Space)`),
+    iconButton('next', 'Next track (.)')
+  ]
+  controlRow.append(...controlButtons)
+
+  const progressWrap = make('div', 'sw-progress')
   progressWrap.hidden = true
-
-  const progressTrack = document.createElement('div')
-  progressTrack.className = 'sw-progress-track'
+  const progressTrack = make('div', 'sw-progress-track')
   progressTrack.setAttribute('role', 'progressbar')
   progressTrack.setAttribute('aria-label', 'Track progress')
   progressTrack.setAttribute('aria-valuemin', '0')
   progressTrack.setAttribute('aria-valuemax', '100')
   progressTrack.setAttribute('aria-valuenow', '0')
-
-  const progressFill = document.createElement('div')
-  progressFill.className = 'sw-progress-fill'
+  const progressFill = make('div', 'sw-progress-fill')
   progressTrack.append(progressFill)
 
-  const seekInput = document.createElement('input')
-  seekInput.className = 'sw-seek'
+  const seekInput = make('input', 'sw-seek')
   seekInput.type = 'range'
   seekInput.step = '1'
   seekInput.hidden = true
   seekInput.setAttribute('aria-label', 'Seek within track')
 
-  const timeRow = document.createElement('div')
-  timeRow.className = 'sw-time-row'
-  const elapsedEl = document.createElement('span')
-  elapsedEl.className = 'sw-time'
-  const durationEl = document.createElement('span')
-  durationEl.className = 'sw-time'
-  timeRow.append(elapsedEl, durationEl)
+  const elapsedEl = make('span', 'sw-time')
+  const durationEl = make('span', 'sw-time')
+  progressWrap.append(elapsedEl, progressTrack, seekInput, durationEl)
+  transportEl.append(controlRow, progressWrap)
+  foot.append(controlNotice, transportEl, titleEl, sublineEl, noticeEl, retryBtn)
 
-  const controlRow = document.createElement('div')
-  controlRow.className = 'sw-controls'
-  controlRow.setAttribute('role', 'group')
-  controlRow.setAttribute('aria-label', 'Selected player controls')
-  controlRow.hidden = true
-  const controlButtons = ['Previous', 'Play', 'Next'].map(label => {
-    const button = document.createElement('button')
-    button.className = 'sw-hinge-btn'
-    button.type = 'button'
-    button.textContent = label
-    return button
-  })
-  controlRow.append(...controlButtons)
-  const controlNotice = document.createElement('p')
-  controlNotice.className = 'sw-control-notice'
-  controlNotice.setAttribute('role', 'status')
+  const menuBtn = iconButton('menu', `${words.menu} (O)`)
+  menuBtn.classList.add('sw-menu-btn')
+  menuBtn.id = 'sw-menu-toggle'
+  menuBtn.setAttribute('aria-controls', 'sw-menu')
+  const menu = make('div', 'sw-menu')
+  menu.id = 'sw-menu'
+  menu.setAttribute('role', 'dialog')
+  menu.setAttribute('aria-label', words.menu)
 
-  progressWrap.append(progressTrack, seekInput, timeRow)
-  footer.append(titleEl, sublineEl, noticeEl, retryBtn, controlRow, progressWrap, controlNotice)
-  rootEl.append(header, stageSection, footer)
+  const sourceSelect = make('select', 'sw-source-select')
+  sourceSelect.id = 'sw-source-select'
+  sourceSelect.setAttribute('aria-label', 'Media player source')
+  sourceSelect.disabled = true
+  const autoOpt = make('option', '', 'Auto')
+  autoOpt.value = ''
+  sourceSelect.append(autoOpt)
+  const sourceLine = make('div', 'sw-line')
+  sourceLine.append(make('span', 'sw-line-label', 'Player'), sourceSelect)
 
-  let commandPending = false
+  const hingeBtn = make('button', 'sw-row-btn', 'Open case')
+  hingeBtn.type = 'button'
+  hingeBtn.id = 'sw-hinge-btn'
+  hingeBtn.setAttribute('aria-pressed', 'false')
+  menu.append(sourceLine, hingeBtn)
+  rootEl.append(statusLabel, stageButton, foot, menuBtn, menu)
+
   /** @type {string | null} */
   let seekGesture = null
+  const quiet = createQuiet({
+    root: rootEl,
+    controls: [transportEl, menuBtn],
+    menu,
+    button: menuBtn,
+    home: stageButton,
+    busy: () => seekGesture !== null
+  })
+
+  let commandPending = false
   /** @type {ReturnType<typeof setTimeout> | null} */
   let seekResetTimer = null
   const playbackListeners = new AbortController()
@@ -364,7 +345,7 @@ export function mountPanel(rootEl) {
         label: createSkinTexture(extractPixels(renderSpineLabel(activeMeta, 96)), stage3d.anisotropy)
       }
       lastDiscMetaKey = `${activeMeta.title}\u0000${activeMeta.artist}`
-      const rect = stageButton.getBoundingClientRect()
+      const rect = canvas.getBoundingClientRect()
       stage3d.resize(rect.width || 240, rect.height || 240)
       requestRender()
     } catch (err) {
@@ -380,8 +361,8 @@ export function mountPanel(rootEl) {
     stageButton.setAttribute(
       'aria-label',
       isOpen
-        ? 'Jewel case open showing the cover and disc. Press Enter or click to close.'
-        : 'Jewel case closed showing cover sleeve. Press Enter or click to open.'
+        ? 'Jewel case open showing the cover and disc. Press Enter to close it, or Space to play and pause.'
+        : 'Jewel case closed showing cover sleeve. Press Enter to open it, or Space to play and pause.'
     )
     hingeBtn.setAttribute('aria-pressed', isOpen ? 'true' : 'false')
     hingeBtn.textContent = isOpen ? 'Close case' : 'Open case'
@@ -392,6 +373,11 @@ export function mountPanel(rootEl) {
     controller.toggleOpen()
     updateHingeAccessibility()
     requestRender()
+  }
+
+  function paintSeek() {
+    const [min, max, value] = [seekInput.min, seekInput.max, seekInput.value].map(Number)
+    seekInput.style.setProperty('--at', `${max > min ? ((value - min) / (max - min) * 100).toFixed(2) : 0}%`)
   }
 
   function updateProgressUI() {
@@ -410,6 +396,7 @@ export function mountPanel(rootEl) {
       seekInput.max = String(seek.maxMs)
       seekInput.value = String(Math.round(Math.min(seek.maxMs, Math.max(seek.minMs, proj.positionMs))))
       seekInput.setAttribute('aria-valuetext', formatTimeMs(Number(seekInput.value)))
+      paintSeek()
     }
     const pct = Math.round(proj.fraction * 100)
     progressTrack.setAttribute('aria-valuenow', String(pct))
@@ -459,7 +446,6 @@ export function mountPanel(rootEl) {
 
   function updateUI() {
     rootEl.dataset.status = isLoading ? 'loading' : state.status
-    statusDot.dataset.state = isLoading ? 'loading' : state.status
 
     if (isLoading) {
       statusLabel.textContent = 'Connecting'
@@ -481,7 +467,10 @@ export function mountPanel(rootEl) {
     const controls = active ? state.controls : null
     controlRow.hidden = !controls
     const primary = state.status === 'playing' ? 'pause' : 'play'
-    controlButtons[1].textContent = primary === 'pause' ? 'Pause' : 'Play'
+    const primaryLabel = `${words[primary]} (Space)`
+    setButtonIcon(controlButtons[1], primary)
+    controlButtons[1].setAttribute('aria-label', primaryLabel)
+    controlButtons[1].title = primaryLabel
     /** @type {Array<'previous' | 'play' | 'pause' | 'next'>} */
     const actions = ['previous', primary, 'next']
     actions.forEach((action, index) => {
@@ -526,7 +515,9 @@ export function mountPanel(rootEl) {
       }
     }
 
+    controlNotice.hidden = !controlNotice.textContent
     updateProgressUI()
+    transportEl.hidden = controlRow.hidden && progressWrap.hidden
     updateHingeAccessibility()
   }
 
@@ -541,7 +532,7 @@ export function mountPanel(rootEl) {
     const snap = controller.snapshot()
 
     if (stage3d && skin3d && !stage3d.isLost()) {
-      const rect = stageButton.getBoundingClientRect()
+      const rect = canvas.getBoundingClientRect()
       const w = Math.max(1, rect.width)
       const h = Math.max(1, rect.height)
       stage3d.resize(w, h)
@@ -587,16 +578,39 @@ export function mountPanel(rootEl) {
   }
 
   // Wire pointer and keyboard controls
-  const onStageClick = () => toggleHinge()
-  const onStageKeyDown = (/** @type {KeyboardEvent} */ e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault()
-      toggleHinge()
-    }
+  /** What a button of the player does, for the disc and the keys too. False when the player does not take it. @param {'play' | 'pause' | 'previous' | 'next'} action */
+  function press(action) {
+    if (commandPending || !state.controls?.[action]) return false
+    void submitControl(action, state.controls.selection)
+    return true
+  }
+  const playOrPause = () => press(state.status === 'playing' ? 'pause' : 'play')
+  // The disc plays and pauses, the rest of the case is its lid, and nothing brings the controls.
+  let pointed = false
+  const onStagePointerDown = () => { pointed = true }
+  const onStageClick = (/** @type {MouseEvent} */ e) => {
+    const rect = canvas.getBoundingClientRect()
+    // A press without a pointer, as a screen reader makes, has no place: it is for the case.
+    const part = stage3d && pointed
+      ? partUnder({ x: e.clientX - rect.left, y: e.clientY - rect.top, width: rect.width, height: rect.height, open: controller.snapshot().open })
+      : 'case'
+    pointed = false
+    if (!part) quiet.tapped()
+    else if (part !== 'disc' || !e.isTrusted || !playOrPause()) toggleHinge()
+  }
+  const onKeyDown = (/** @type {KeyboardEvent} */ e) => {
+    const target = /** @type {HTMLElement} */ (e.target)
+    if (e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey || quiet.menuOpen()) return
+    if (target?.closest?.('input, select') || (target?.closest?.('button') && (e.key === 'Enter' || e.key === ' '))) return
+    if (!['Enter', ' ', ',', '.'].includes(e.key) || !e.isTrusted) return
+    e.preventDefault()
+    if (e.key === ',') press('previous')
+    else if (e.key === '.') press('next')
+    else if (e.key === 'Enter' || !playOrPause()) toggleHinge()
   }
   const onStageFocus = () => { stageFocused = true; requestRender() }
   const onStageBlur = () => { stageFocused = false; requestRender() }
-  const onHingeBtnClick = () => toggleHinge()
+  const onHingeBtnClick = () => { toggleHinge(); quiet.closeMenu() }
   const onRetryClick = () => transport.retryNow()
   const onSourceChange = () => {
     const val = sourceSelect.value
@@ -629,6 +643,7 @@ export function mountPanel(rootEl) {
       void submitControl(action, state.controls?.selection)
     }, playbackListenerOptions)
   })
+  seekInput.addEventListener('input', paintSeek, playbackListenerOptions)
   seekInput.addEventListener('pointerdown', event => {
     if (event.isTrusted) seekGesture = state.controls?.selection ?? null
   }, playbackListenerOptions)
@@ -674,8 +689,9 @@ export function mountPanel(rootEl) {
     seekResetTimer = setTimeout(resetSeek, 0)
   }, playbackListenerOptions)
 
+  stageButton.addEventListener('pointerdown', onStagePointerDown)
   stageButton.addEventListener('click', onStageClick)
-  stageButton.addEventListener('keydown', onStageKeyDown)
+  document.addEventListener('keydown', onKeyDown)
   stageButton.addEventListener('focus', onStageFocus)
   stageButton.addEventListener('blur', onStageBlur)
   hingeBtn.addEventListener('click', onHingeBtnClick)
@@ -715,15 +731,9 @@ export function mountPanel(rootEl) {
     onArtwork(art) {
       if (disposed) return
       const token = ++artDecodeToken
-      if (art.status === 'loading') {
-        artNote.textContent = 'Loading art…'
-        artNote.hidden = false
-        return
-      }
+      if (art.status === 'loading') return
       if (!art.dataUrl) {
         currentCoverImage = null
-        artNote.hidden = true
-        artNote.textContent = ''
         rebuildFrontTexture()
         return
       }
@@ -731,15 +741,11 @@ export function mountPanel(rootEl) {
         .then((img) => {
           if (disposed || token !== artDecodeToken || state.artRevision !== art.revision) return
           currentCoverImage = img
-          artNote.hidden = true
-          artNote.textContent = ''
           rebuildFrontTexture()
         })
         .catch(() => {
           if (disposed || token !== artDecodeToken) return
           currentCoverImage = null
-          artNote.hidden = true
-          artNote.textContent = ''
           rebuildFrontTexture()
         })
     }
@@ -765,14 +771,16 @@ export function mountPanel(rootEl) {
     }
     motionQuery?.removeEventListener?.('change', handleMotionChange)
     resizeObserver?.disconnect()
+    stageButton.removeEventListener('pointerdown', onStagePointerDown)
     stageButton.removeEventListener('click', onStageClick)
-    stageButton.removeEventListener('keydown', onStageKeyDown)
+    document.removeEventListener('keydown', onKeyDown)
     stageButton.removeEventListener('focus', onStageFocus)
     stageButton.removeEventListener('blur', onStageBlur)
     hingeBtn.removeEventListener('click', onHingeBtnClick)
     retryBtn.removeEventListener('click', onRetryClick)
     sourceSelect.removeEventListener('change', onSourceChange)
     playbackListeners.abort()
+    quiet.dispose()
     if (seekResetTimer !== null) {
       clearTimeout(seekResetTimer)
       seekResetTimer = null

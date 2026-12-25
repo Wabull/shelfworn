@@ -32,6 +32,10 @@ Shelfworn Local decodes local audio inside a dedicated Web Worker (`src/players/
 | Opus | `.opus`, `.webm` | Pure-JS Ogg/WebM parser + WebCodecs `AudioDecoder` | Works across all Chromium/Electron builds |
 | Ogg Vorbis | `.ogg` | Pure-JS Ogg parser + WebCodecs `AudioDecoder` | **Electron / Chromium caveat:** WebCodecs `AudioDecoder` support for `vorbis` varies by Chromium build. When the host browser rejects `vorbis` in `AudioDecoder.isConfigSupported`, Shelfworn Local reports an unsupported-format message instead of failing silently. |
 
+## Now Playing
+
+At rest it shows the case and, under it, what sounds. Click or tap the disc to play or pause, and the rest of the case to open or close it. Previous, play / pause, next and the place in the track come with the mouse, a tap on nothing or a key; the player to follow is in the menu (`O`). `Space` plays or pauses, `,` / `.` skip, `Enter` opens or closes the case.
+
 ## Interactions & Keyboard Shortcuts (Shelfworn Local)
 
 At rest the panel shows only the case and, while it is closed, its artist and title. The controls come with the mouse, a tap on nothing or a key, and leave by themselves, as in Shelfworn (`src/hud.js`). Below the case: back, the discs of a double, previous, play / pause and next. Everything else is in the menu at the top right (`O`): **View**, **Sort by**, **Case style**, **Volume / Mute**, the album list and the music folder. Errors are always shown.
