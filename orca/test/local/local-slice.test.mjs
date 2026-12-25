@@ -23,6 +23,7 @@ import { createLocalFeederWorkerClass } from '../../panel/src/local/feeder-worke
 import { createLocalFlow } from '../../panel/src/local/flow.js'
 import { needsLidList, openFrame, statusText } from '../../panel/src/local/main.js'
 import { createLocalPlayer } from '../../panel/src/local/player.js'
+import { createWheelSteps } from '../../panel/src/local/wheel.js'
 import {
   decodeBase64, isAlbumId, isTrackId, MAX_FETCH_RANGE_BYTES, MAX_REQUEST_BYTES, MAX_TRANSFER_BYTES,
   parseRangeHeader, rangeOf, readRangeThrough, responseLike
@@ -35,6 +36,26 @@ const REPO_ROOT = resolve(ORCA_DIR, '..')
 const PANEL_DIR = join(ORCA_DIR, 'panel')
 const ALBUM_ID = 'lAAAAAAAAAAAA'
 const TRACK_IDS = ['tAAAAAAAAAAAA', 'tBBBBBBBBBBBB', 'tCCCCCCCCCCCC']
+
+test('wheel: a notch is one step, and a touchpad goes as far as a wheel over the same distance', () => {
+  /** @param {ReturnType<typeof createWheelSteps>} steps @param {number[]} deltas */
+  const turn = (steps, deltas, at = 0) => deltas.map((deltaY, i) => steps({ deltaY, deltaMode: 0, timeStamp: at + i * 16 })).reduce((a, b) => a + b, 0)
+  const discs = createWheelSteps(72)
+  for (const notch of [80, 100, 120]) assert.equal(turn(discs, [notch], notch * 100), 1)
+  assert.equal(turn(discs, [-100], 20000), -1)
+  assert.equal(discs({ deltaY: 3, deltaMode: 1, timeStamp: 30000 }), 1, 'a notch counted in lines')
+  for (const [scale, notch] of [[1.25, 80], [1.5, 66.67], [2, 50], [3, 33.33]]) {
+    assert.equal(turn(discs, [notch, notch, notch], 31000 + scale * 1000), 3, `three notches on a screen at ${scale * 100}%`)
+  }
+  assert.equal(turn(discs, Array(8).fill(12), 40000), 1, 'a soft swipe is one disc, not eight')
+  assert.equal(turn(discs, [20, 20], 50000) + turn(discs, [20, 20], 51000), 0, 'two touches far apart do not add up')
+  assert.equal(turn(discs, [60, -60], 60000), 0, 'turning back starts over')
+  assert.equal(discs({ deltaX: -100, deltaY: 5, timeStamp: 70000 }), -1, 'sideways counts too')
+  const volume = createWheelSteps(20, 10)
+  assert.equal(turn(volume, [100]), 5)
+  assert.equal(turn(volume, Array(10).fill(10), 1000), 5)
+  assert.equal(turn(volume, [-50], 9000), -5, 'the same volume a notch at 200%')
+})
 
 test('protocol: exact closed byte ranges are capped at 128 KiB and base64 is length checked', () => {
   assert.equal(MAX_TRANSFER_BYTES, 128 * 1024)

@@ -28,6 +28,7 @@ import {
   neighborRange,
   sidebarShelfFrame
 } from './stage-wrapper.js'
+import { createWheelSteps } from './wheel.js'
 
 const MAX_COVER_CACHE = 64
 const MAX_COVER_WARM_COUNT = 16
@@ -36,6 +37,9 @@ const MAX_SHELF_SKINS = 24
 const VOLUME_STEP = 0.05
 const SEEK_STEP_SECONDS = 5
 const DRAG_THRESHOLD_PX = 6
+// A notch of a wheel is 80 to 120 pixels: one disc, or 4 to 6% of the volume.
+const WHEEL_DISC_PX = 72
+const WHEEL_VOLUME_PX = 20
 
 /** @param {number} value @param {number} goal @param {number} rate @param {number} dt */
 const toward = (value, goal, rate, dt) =>
@@ -1583,21 +1587,23 @@ export async function mountLocalPanel(rootEl, {
   /** @param {PointerEvent} event */
   const onStagePointerCancel = (event) => finishPointer(event, true)
 
+  const wheelDiscs = createWheelSteps(WHEEL_DISC_PX)
+  const wheelVolume = createWheelSteps(WHEEL_VOLUME_PX, 10)
+
   /** @param {WheelEvent} event */
   const onStageWheel = (event) => {
     const snapshot = flow.snapshot()
     if (!snapshot.album) return
     if (snapshot.opened) {
       event.preventDefault()
-      const step = event.deltaY < 0 ? VOLUME_STEP : -VOLUME_STEP
-      applyVolume(sound.level + step)
+      const steps = wheelVolume(event)
+      if (steps) applyVolume(sound.level - steps / 100)
       return
     }
     if (snapshot.albums.length <= 1) return
     event.preventDefault()
-    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY
-    if (delta === 0) return
-    void stepAlbum(delta > 0 ? 1 : -1)
+    const steps = wheelDiscs(event)
+    if (steps) void stepAlbum(steps)
   }
 
   /** @param {KeyboardEvent} event */
