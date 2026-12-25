@@ -4,11 +4,13 @@ import { Euler, Quaternion, Vector3 } from 'three'
 import { seeded } from './art.js'
 import { keyGroups } from './keys.js'
 import { createLyrics } from './lyrics.js'
+import { createNotices } from './notices.js'
 import { createVerses, ROOM, seenAt } from './verses.js'
 import { albumAt, CLOSE_UP, lensAt, normalIn, only, poseAmong, poseBetween, readIn, REST, reachOf, restIn, share, viewOf, windowOn } from './layouts.js'
 import { FARTHEST, farthestIn, remembered, seenBy, settled, slack } from './zoom.js'
 import { groups, orderFor, ORDERS, placeOncePerGroup } from './order.js'
 import { askOnlineConsent, fill, forVersion, libraryNow, openMusic } from './library.js'
+import { askUntil, stuckPanel } from './start.js'
 import { headset } from './players/headset.js'
 import { createPlayer } from './players/player.js'
 import { createQuality, finest, isModest, LIGHT, needs, PHONE } from './quality.js'
@@ -44,29 +46,42 @@ import { decadeIn, KEYS, languageFor, LANGUAGES, WORDS } from './words.js'
 const query = new URLSearchParams(location.search)
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
 const canvas = /** @type {HTMLCanvasElement} */ ($('stage'))
-const answer = async (/** @type {string} */ what) => (await fetch(what)).json()
-const config = /** @type {Promise<{ output: string, away: boolean, library: boolean, lyrics?: boolean, about?: { version: string, windows?: string, android?: string } }>} */ (answer('/api/config'))
-/** How the collection is; null away from the PC, where its folders cannot be touched. */
-const library = config.then((c) => (c.library ? libraryNow() : null))
-const [albums, { output, away, lyrics: canRead = false }, atFirst] = /** @type {[Album[], Awaited<typeof config>, Awaited<typeof library>]} */ (await Promise.all([answer(`/api/albums?n=${query.get('n') ?? 'all'}`), config, library]))
-if (!away) new EventSource('/api/alive') // the server stops by itself when the last window closes
+/** @param {string} what @param {AbortSignal} [signal] */
+const answer = async (what, signal) => {
+  const res = await fetch(what, { signal })
+  if (!res.ok) throw new Error(`${what}: ${res.status}`)
+  return res.json()
+}
 let language = languageFor(remember('language') ?? navigator.language)
 let words = WORDS[language]
-if (atFirst?.needsOnlineConsent) {
-  // Let the introductory picture finish before a decision is shown over it.
+document.documentElement.lang = language
+/** Lifts the signature, and waits until it has gone: what is to be decided or said is not shown over it. */
+async function uncovered() {
   signature?.ready()
   await signature?.over
   const intro = document.getElementById('signature')
   if (intro) await Promise.all(intro.getAnimations().map((animation) => animation.finished.catch(() => {})))
+}
+/** @typedef {{ output: string, away: boolean, library: boolean, lyrics?: boolean, about?: { version: string, windows?: string, android?: string } }} Config */
+/** The discs, how this is, and how the collection is: null away from the PC, where its folders cannot be touched. */
+const [albums, config, atFirst] = /** @type {[Album[], Config, import('./library.js').Status | null]} */ (await askUntil(async (signal) => {
+  const config = /** @type {Promise<Config>} */ (answer('/api/config', signal))
+  const got = await Promise.all([answer(`/api/albums?n=${query.get('n') ?? 'all'}`, signal), config, config.then((c) => (c.library ? libraryNow(signal) : null))])
+  if (!Array.isArray(got[0])) throw new Error('no list of albums')
+  return got
+}, stuckPanel({ says: { slow: words.start_slow, failed: words.start_failed, again: words.start_again }, again: words.retry, uncovered })))
+const { output, away, lyrics: canRead = false } = config
+if (!away) new EventSource('/api/alive') // the server stops by itself when the last window closes
+if (atFirst?.needsOnlineConsent) {
+  await uncovered()
   await askOnlineConsent(words, atFirst)
 }
 if (!albums.length) {
   // Nothing to show yet: where the music is comes first, and then the page starts again.
-  document.documentElement.lang = language
   signature?.ready()
   await signature?.over
   if (atFirst) await openMusic(words, null)
-  else $('note').replaceChildren(words.from_pc)
+  else $('note-says').textContent = words.from_pc
   $('note').classList.toggle('on', !atFirst)
   await new Promise(() => {})
 }
@@ -95,12 +110,22 @@ const weak = (card) => !away && isModest(card)
 /** Whether it draws light with these values: away from the PC, or with simple glass. `?light` and `?full` say it whatever the card is. @param {import('./video.js').Values} values */
 const lightWith = (values) => away || query.has('light') || (!query.has('full') && values.glass === 'simple')
 const rows = createRows(albums, orderFor(remember('order')))
+/** What is said over the discs: src/notices.js. */
+const notices = createNotices((notice) => {
+  const note = $('note')
+  // What leaves keeps its words while it fades.
+  if (notice) {
+    $('note-says').textContent = notice.text()
+    note.classList.toggle('word', notice.kind === 'word')
+  }
+  note.classList.toggle('on', Boolean(notice))
+  note.classList.toggle('wrong', notice?.kind === 'wrong')
+  $('note-close').hidden = notice?.kind !== 'wrong'
+})
+$('note-close').append(icon('close'))
+$('note-close').addEventListener('click', () => void notices.close())
 /** Without the card there is nothing but black: it is said, and stays said. */
-function noCard() {
-  $('note').textContent = words.no_card
-  $('note').classList.remove('word')
-  $('note').classList.add('on')
-}
+const noCard = () => notices.wrong('card', () => words.no_card, { stays: true })
 let unanswered = 0
 /** Pictures since anything but a steady disc moved. */
 let calm = 0
@@ -120,7 +145,7 @@ const stage = await createStage(canvas, {
   },
   given() {
     clearTimeout(unanswered)
-    $('note').classList.remove('on')
+    notices.gone('card')
     fit()
     wake()
   }
@@ -504,6 +529,12 @@ function drawBeams() {
 /** Returns whether any case is still on its way to the view. */
 function travel(/** @type {number} */ dt) {
   clock += dt
+  // With the system's less motion, a change of view is made at once.
+  if (restful.matches) {
+    const changes = rows.step(dt) || mix[state.view] !== 1
+    if (changes) settleView()
+    return changes
+  }
   const goal = only(state.view)
   let far = 0
   const next = { ...mix }
@@ -763,7 +794,7 @@ function zoomBy(times, x, y, held = false) {
   zoom.toZ = to
   holdZoom()
   if (held) Object.assign(zoom, { z: zoom.toZ, x: zoom.toX, y: zoom.toY })
-  keepSize()
+  keepSize(held)
   nearSoon()
   wake()
 }
@@ -771,12 +802,13 @@ function zoomBy(times, x, y, held = false) {
 /**
  * A size up to 1 is the person's once the hand rests there; closer is for looking at something, and ends with it.
  * Resting at normal is having no size of their own: what is normal can change as the telephone turns.
+ * @param {boolean} held by fingers, which can stay still a while and go on: theirs is written down when the last one lifts
  */
-function keepSize() {
+function keepSize(held) {
   clearTimeout(keepTimer)
   // Where it can go no farther than normal, normal says nothing of what the person likes.
   unkept = zoom.toZ <= 1 && farthest() < 1 ? [sizeKey(), zoom.toZ === normalSize() ? '' : String(zoom.toZ)] : null
-  if (unkept) keepTimer = window.setTimeout(keep, 300)
+  if (unkept && !held) keepTimer = window.setTimeout(keep, 300)
 }
 
 /** To the person's size, in the middle. @param {boolean} [atOnce] in the dark, between one thing and the next */
@@ -888,12 +920,13 @@ function step(/** @type {number} */ dt) {
     if (state.fade === 0) {
       state.then()
       state.then = null
-      state.since = 0
+      state.since = restful.matches ? 60 : 0
       state.fade = 1
     }
   }
-  state.scroll = toward(state.scroll, state.goal, 9, dt)
-  if (!hand.down) state.side = toward(state.side, 0, 9, dt)
+  // With less motion, what is on its way is there.
+  state.scroll = restful.matches ? state.goal : toward(state.scroll, state.goal, 9, dt)
+  if (!hand.down) state.side = restful.matches ? 0 : toward(state.side, 0, 9, dt)
   keepPin()
   if (stepSnake(dt)) moving = true
   if (travel(dt)) moving = true
@@ -908,8 +941,8 @@ function step(/** @type {number} */ dt) {
   }
   const goal = c.opening ? 1 : 0
   moving ||= c.open !== goal
-  c.open = toward(c.open, goal, 7.5, dt)
-  if (!hand.down && Math.abs(c.dyaw) + Math.abs(c.dpitch) > 0.002) {
+  c.open = restful.matches ? goal : toward(c.open, goal, 7.5, dt)
+  if (!restful.matches && !hand.down && Math.abs(c.dyaw) + Math.abs(c.dpitch) > 0.002) {
     c.yaw += c.dyaw * dt
     c.pitch += c.dpitch * dt
     c.dyaw *= Math.exp(-3.2 * dt)
@@ -1326,7 +1359,7 @@ function speak(to) {
   for (const e of document.querySelectorAll('[data-label]')) e.setAttribute('aria-label', text(/** @type {HTMLElement} */ (e).dataset.label))
   $('keys').replaceChildren(...keyGroups(KEYS, words))
   for (const b of $('languages').children) b.setAttribute('aria-pressed', String(/** @type {HTMLElement} */ (b).lang === to))
-  $('note').textContent = said()
+  notices.draw()
   menu.speak(words)
   drawTutorial()
   for (const e of document.querySelectorAll('#guides .gone')) e.remove()
@@ -1485,6 +1518,7 @@ function putBack() {
   } else if (c?.finer) freeSkin(c.finer)
   state.chosen?.list?.ink.dispose()
   state.chosen = null
+  notices.gone('quiet')
 }
 
 function choose(/** @type {number} */ slot) {
@@ -1581,37 +1615,29 @@ function toggleLid() {
   const c = state.chosen
   if (!c) return
   c.opening = !c.opening
-  if (c.opening) {
-    tellQuiet(c)
-    tutorial.done('open')
-  }
+  tellQuiet(c)
+  if (c.opening) tutorial.done('open')
   controls()
   wake()
 }
 
-/** What will not sound of an open disc, said before anybody tries. @param {Chosen} c */
+/** What will not sound of an open disc, said before anybody tries, for as long as it is open. @param {Chosen} c */
 function tellQuiet({ list, opening }) {
-  const quiet = list?.tracks.filter(isQuiet) ?? []
-  if (!list || !opening || !quiet.length) return
+  const quiet = opening ? list?.tracks.filter(isQuiet) ?? [] : []
+  if (!list || !quiet.length) return notices.gone('quiet')
   const { trouble, codec = '' } = quiet[0]
   const why = () => words[/** @type {'format'} */ (trouble)].replace('{format}', codec)
-  say(() => (quiet.length < list.tracks.length ? fill(words.some_quiet, { n: quiet.length, all: list.tracks.length, why: why() }) : why().replace(/^./, (first) => first.toUpperCase())), 6000)
+  notices.wrong('quiet', () => (quiet.length < list.tracks.length ? fill(words.some_quiet, { n: quiet.length, all: list.tracks.length, why: why() }) : why().replace(/^./, (first) => first.toUpperCase())))
 }
 
 // --- Playing --------------------------------------------------------------------------
 
-let noteTimer = 0
-/** What was said last, in the language of now. */
-let said = () => ''
-/** @param {() => string} text @param {number} [ms] shorter for what is no trouble */
-function say(text, ms = 4200) {
-  said = text
-  $('note').classList.toggle('word', ms < 4200)
-  $('note').textContent = said()
-  $('note').classList.add('on')
-  clearTimeout(noteTimer)
-  noteTimer = window.setTimeout(() => $('note').classList.remove('on'), ms)
+/** A confirmation, which leaves by itself. @param {() => string} text @param {number} [ms] */
+function say(text, ms) {
+  notices.say(text, ms)
 }
+/** Troubles of the player that are over once music sounds again. */
+const OVER_WHEN_IT_SOUNDS = ['away_wait', 'bside_closed', 'no_tracks', 'failed', 'silent'] // `silent`: the website's samples with no music
 
 /** Of the last track that did not sound: no name, only what kind of file it is. @type {{ reason: string, codec: string } | null} */
 let lastTrouble = null
@@ -1621,7 +1647,7 @@ let lastTrouble = null
  */
 async function report() {
   const build = /** @type {{ shelfworn?: { build?: string | null } }} */ (window).shelfworn?.build
-  const address = reportAddress({ ...(await config).about, build, card: stage.card, light, discs: albums.length, track: lastTrouble }, words)
+  const address = reportAddress({ ...config.about, build, card: stage.card, light, discs: albums.length, track: lastTrouble }, words)
   window.open(address, '_blank', 'noopener')
   say(() => words.report_opened, 6000)
   return address
@@ -1631,8 +1657,9 @@ const player = createPlayer(output, {
   trouble(what, about, codec = '') {
     if (codec) lastTrouble = { reason: what, codec }
     snake.awaits = null
-    const text = () => (words[/** @type {keyof typeof words} */ (what)] ?? words.failed).replace('{format}', codec)
-    say(() => (about ? `${about}: ${text()}` : text()))
+    const known = what in words ? what : 'failed'
+    const text = () => words[/** @type {keyof typeof words} */ (known)].replace('{format}', codec)
+    notices.wrong(`player ${known}`, () => (about ? `${about}: ${text()}` : text()))
   },
   heard(level) {
     if (level) sound.level = level
@@ -1640,6 +1667,7 @@ const player = createPlayer(output, {
   },
   changed({ playing, albumId, trackId }) {
     if (now.playing === playing && now.albumId === albumId && now.trackId === trackId) return
+    if (playing && !now.playing) for (const what of OVER_WHEN_IT_SOUNDS) notices.gone(`player ${what}`)
     Object.assign(now, { playing, albumId, trackId })
     const album = albums.find((a) => a.id === albumId)
     if (album && isDouble(album) && trackId && !trackDisc.has(trackId)) void learnDiscs(album.id)
@@ -1853,6 +1881,7 @@ function endRing(/** @type {boolean} */ seeks) {
 }
 /** What fingers do. A mouse and a pen have their own way, below. */
 const fingers = createTouchGestures({
+  still: () => restful.matches,
   view: () => ({
     chosen: state.chosen !== null, opening: Boolean(state.chosen?.opening), open: state.chosen?.open ?? 0, zoom: zoom.toZ, normal: normalSize(), busy: Boolean(state.then),
     width: canvas.clientWidth, height: canvas.clientHeight, pull: viewOf(state.view).pull, rows: viewOf(state.view).rows ?? 0
@@ -1923,7 +1952,8 @@ for (const [what, does] of /** @type {const} */ ([['pointerdown', 'down'], ['poi
     if (does === 'down') canvas.setPointerCapture(e.pointerId)
     fingers[does]({ id: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp })
     hand.down = fingers.active()
-    if (!hand.down && !state.chosen) settleSoon() // also when Android took the finger away
+    if (!hand.down) keep() // also when Android took the fingers away
+    if (!hand.down && !state.chosen) settleSoon()
   })
 }
 
@@ -2101,8 +2131,9 @@ const browse = (/** @type {1 | -1} */ by) => {
     checkBrowseTutorial()
   }
 }
-/** One step back: out of the zoom, then the lid, then to the shelf, then skip the tutorial if shown. @returns {boolean} whether there was one */
+/** One step back: what is wrong and in sight is closed, then out of the zoom, then the lid, then to the shelf, then the tutorial is skipped. @returns {boolean} whether there was one */
 function stepBack() {
+  if (notices.close()) return true
   if (state.chosen?.opening && zoom.toZ <= 1) toggleLid()
   else if (state.chosen || zoom.toZ > 1) KEY.Escape.act()
   else if (tutorial.skip()) return true
@@ -2111,7 +2142,11 @@ function stepBack() {
 }
 const turn = (/** @type {number} */ yaw, /** @type {number} */ pitch) => {
   pinHere()
-  if (state.chosen) Object.assign(state.chosen, yaw ? { dyaw: yaw } : { dpitch: pitch })
+  const c = state.chosen
+  if (!c) return
+  // With less motion there is no spin to die away: each press, or repeat of a held key, is one step.
+  if (restful.matches) Object.assign(c, { yaw: c.yaw + yaw / 14, pitch: c.pitch + pitch / 14 })
+  else Object.assign(c, yaw ? { dyaw: yaw } : { dpitch: pitch })
 }
 
 /**
@@ -2133,7 +2168,7 @@ const KEY = {
   'Ctrl ArrowUp': { act: () => moveZoom(0, -0.3, true), held: true },
   'Ctrl ArrowDown': { act: () => moveZoom(0, 0.3, true), held: true },
   Enter: { act: enter },
-  Escape: { act: () => (zoom.toZ > 1 ? zoomRest() : state.chosen ? leave() : void tutorial.skip()) },
+  Escape: { act: () => void (notices.close() || (zoom.toZ > 1 ? zoomRest() : state.chosen ? leave() : tutorial.skip())) },
   '+': { act: () => zoomKey(1.25), held: true },
   '=': { act: () => zoomKey(1.25), held: true }, // where + needs Shift, the same key without it
   '-': { act: () => zoomKey(0.8), held: true },
@@ -2367,7 +2402,7 @@ addEventListener('keydown', (e) => {
 })
 
 addEventListener('keydown', (e) => {
-  if (document.querySelector('#music[open], #menu[open]')) return
+  if (document.querySelector('#music[open], #menu[open], #stuck[open]')) return
   if (help.open) {
     if (e.key !== '?') return
     e.preventDefault()
@@ -2596,12 +2631,15 @@ async function drawAgain() {
 /** Says which folders went and which are back. @param {import('../server/library/library.mjs').Status['folders']} all */
 function tellFolders(all) {
   const gone = all.filter((f) => f.trouble === 'away').map((f) => f.path)
-  const left = gone.find((path) => !folders.away.has(path))
-  const back = [...folders.away].find((path) => !gone.includes(path))
-  if (!left && !back) return
+  const left = gone.filter((path) => !folders.away.has(path))
+  const back = [...folders.away].filter((path) => !gone.includes(path))
+  if (!left.length && !back.length) return
   folders.away = new Set(gone)
-  if (left) say(() => fill(words.folder_gone, { path: left }), 8000)
-  else say(() => fill(words.folder_back, { path: String(back) }))
+  for (const path of left) notices.wrong(`folder ${path}`, () => fill(words.folder_gone, { path }))
+  for (const path of back) {
+    notices.gone(`folder ${path}`)
+    say(() => fill(words.folder_back, { path }))
+  }
   void drawAgain()
 }
 
@@ -2763,7 +2801,7 @@ zoomRest(true)
 menu.draw()
 wake()
 void signature?.over.then(() => {
-  state.since = 0
+  state.since = restful.matches ? 60 : 0
   wake()
   void bringTouches()
 })
