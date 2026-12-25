@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A telephone for the checks, on a machine of GitHub's. It takes minutes to be there: `start` leaves it at it while the app is
-# built, and `ready` waits for it. What it says is in shots/.
+# built, and `ready` waits for it. What it says is in shots/. `why` is for after a check that failed on it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export ANDROID_AVD_HOME="$PWD/.avd"
@@ -76,5 +76,21 @@ case "${1:-}" in
       sleep 2
     done
     ;;
-  *) echo 'start or ready' >&2; exit 1 ;;
+  why)
+    # One that stops answering adb leaves no log of its own: whether it still runs, and what the machine under it had and did.
+    set +e +o pipefail
+    {
+      timeout 30 "$adb" devices -l
+      if pgrep -f qemu-system > /dev/null; then echo 'the emulator is still running'; pgrep -af qemu-system | cut -c1-200
+      else echo 'the emulator has ended'; fi
+      # What it wrote down of its own crashes, by name and size only.
+      find /tmp/android-"$(id -un)" -path '*emu-crash*' -type f -printf '%s bytes, %TT, %p\n' | tail -10
+      free -m
+      df -h .
+      ps -eo pid,stat,rss,pcpu,etime,comm --sort=-rss | head -8
+      sudo dmesg -T | grep -iE 'out of memory|oom|killed process|segfault|kvm' | tail -20
+      tail -30 shots/emulator.txt
+    } 2>&1 | tee shots/why.txt
+    ;;
+  *) echo 'start, ready or why' >&2; exit 1 ;;
 esac
