@@ -21,6 +21,7 @@ import { createRows } from './rows.js'
 import { createBeams, colourOf } from './beams.js'
 import { createGesture, createSerpent, DISC, FAR, lens, unit } from './serpent.js'
 import { pull } from './spring.js'
+import { printed, sinceStart, stage as reached } from './stages.js'
 import { createStage, maskTexture, skinTexture } from './stage.js'
 import { discsOf, firstOfDisc } from './discs.js'
 import { getSkin, needsRedraw, onSkinChange, setSkin } from './skin.js'
@@ -32,6 +33,8 @@ import { stand, touch } from './standing.js'
 import { createTouches } from './touches.js'
 import { keepUnderBar } from './strip.js'
 import { mayStay } from './clear.js'
+import { keepNone } from './kept.js'
+import { createPainters } from './painters.js'
 import { createTouchGestures, pullScale } from './touch-gestures.js'
 import { listLayout, rowAt, rowAtTouch } from './tracklist.js'
 import { VIEWS } from './views/index.js'
@@ -70,6 +73,7 @@ const [albums, config, atFirst] = /** @type {[Album[], Config, import('./library
   if (!Array.isArray(got[0])) throw new Error('no list of albums')
   return got
 }, stuckPanel({ says: { slow: words.start_slow, failed: words.start_failed, again: words.start_again }, again: words.retry, uncovered })))
+reached('albums known')
 const { output, away, lyrics: canRead = false } = config
 if (!away) new EventSource('/api/alive') // the server stops by itself when the last window closes
 if (atFirst?.needsOnlineConsent) {
@@ -78,6 +82,7 @@ if (atFirst?.needsOnlineConsent) {
 }
 if (!albums.length) {
   // Nothing to show yet: where the music is comes first, and then the page starts again.
+  keepNone()
   signature?.ready()
   await signature?.over
   if (atFirst) await openMusic(words, null)
@@ -101,6 +106,9 @@ const folders = { away: /** @type {Set<string>} */ (new Set()) }
 const touched = matchMedia('(pointer: coarse)').matches
 /** Whether it is held in the hand: a small screen, and less memory. */
 const handheld = touched && Math.min(screen.width, screen.height) <= 600
+/** Painters, and prints ordered at once: each has its next one, for the page is busy at times and cannot give it. */
+const PAINTERS = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) >> 1))
+const AT_ONCE = PAINTERS * 2
 const KEEP = handheld ? 20 : 72 // skins kept on the graphics card; the ones not seen for longest go first
 
 /** The video settings: what was said, and for this card what they come to. */
@@ -133,6 +141,13 @@ let calm = 0
 const isDouble = (album) => album.discs === 2
 // `?skin=classic` says it whatever was kept, for the tools.
 if (query.has('skin')) setSkin(query.get('skin') ?? '')
+// Before the stage, which takes its time: what was kept is read meanwhile.
+const painters = createPainters(PAINTERS, away)
+/** Until what was kept is known, nothing is made. */
+let unread = true
+/** @type {{ id: string, kept: import('./kept.js').Kept }[]} */
+const fromBefore = []
+const readBefore = away ? Promise.resolve() : painters.kept((id, kept) => { if (unread) fromBefore.push({ id, kept }) })
 const stage = await createStage(canvas, {
   doubles: albums.some(isDouble),
   phone: handheld,
@@ -156,6 +171,7 @@ const stage = await createStage(canvas, {
   noCard()
   return new Promise(() => {})
 })
+reached('stage made')
 /** Whether it draws light now. In the app it follows the video settings, as the stage does; away, the page decides once. */
 let light = away || stage.modest
 /** The pixels of a print in a row, and of one close up. A telephone's screen is small, and graphics without a card of their own take the PC's memory. */
@@ -217,41 +233,28 @@ async function askRoom(patience = 700) {
 
 // --- Skins: each album's textures, made when its case comes near -----------------------------------
 
-/** `style`: the look it was made for; `size`: its print's pixels; `busy`: another is being made to take its place. @type {Map<string, { skin: Skin | null, used: number, style: import('./skin.js').Skin, size: number, busy?: boolean }>} */
+/** `style`: the look it was made for; `size`: its print's pixels; `busy`: another is being made to take its place; `sum`: it was kept from another day, and is still to be made again to see whether it is the same. @type {Map<string, { skin: Skin | null, used: number, style: import('./skin.js').Skin, size: number, busy?: boolean, sum?: number }>} */
 const skins = new Map()
 /** @type {Album[]} */
 let wanted = []
 let making = 0
 
-const painter = new Worker('/src/painter.js', { type: 'module' })
-/** @type {Map<number, (done: any) => void>} */
-const jobs = new Map()
-let lastJob = 0
-painter.addEventListener('message', ({ data }) => {
-  jobs.get(data.job)?.(data)
-  jobs.delete(data.job)
-})
-const order = (/** @type {Album} */ album, /** @type {object} */ how) =>
-  new Promise((resolve) => {
-    jobs.set(++lastJob, resolve)
-    painter.postMessage({ job: lastJob, album, small: away, ...how })
-  })
-/** @type {(album: Album, how: { least: number, most: number, label: number, skin: import('./skin.js').Skin }) => Promise<{ print: Pixels, print2: Pixels | null, front: Pixels | null, spine: Pixels | null, native: number, blind: boolean }>} */
-const paint = order
+/** @type {(album: Album, how: { least: number, most: number, label: number, skin: import('./skin.js').Skin, keeps?: boolean, sum?: number, unseen?: boolean }) => Promise<import('./kept.js').Prints & { blind: boolean, same?: boolean, took: Record<string, number> }>} */
+const paint = painters.order
 /** @type {(album: Album, tracks: List['tracks'], wide?: number) => Promise<{ ink: Pixels, lengths: number[], vivid: [number, number, number] }>} */
-const paintList = (album, tracks, wide) => order(album, { least: 48, most: 48, label: 0, titles: tracks.map((t) => t.title), quiet: tracks.flatMap((t, i) => (isQuiet(t) ? [i] : [])), wide, discs: discsOf(tracks).map((d) => d.count) })
+const paintList = (album, tracks, wide) => painters.order(album, { least: 48, most: 48, label: 0, titles: tracks.map((t) => t.title), quiet: tracks.flatMap((t, i) => (isQuiet(t) ? [i] : [])), wide, discs: discsOf(tracks).map((d) => d.count) })
 /** Whether it cannot sound. AIMP plays formats the app does not. @param {List['tracks'][number]} track */
 const isQuiet = ({ trouble }) => Boolean(trouble) && !(output === 'aimp' && trouble === 'format')
 
 /** Whether an album has no skin yet, or has one made for another look of the case, and is not being made now. @param {Album} album */
 const isStale = (album) => {
   const entry = skins.get(album.id)
-  return !entry || ((entry.style !== getSkin() || entry.size !== LIST_PRINT) && !entry.busy)
+  return !entry || ((entry.style !== getSkin() || entry.size !== LIST_PRINT || entry.sum !== undefined) && !entry.busy)
 }
 
 /** The next album to paint: one on screen, or else one that soon could be, while there is room. */
 function nextToPaint() {
-  const seen = wanted.find(isStale)
+  const seen = wanted.find((album) => !skins.has(album.id)) ?? wanted.find(isStale)
   if (seen || skins.size >= Math.min(KEEP, albums.length)) return seen
   const centre = Math.round(state.goal)
   for (let k = 0; k <= albums.length; k++) {
@@ -265,11 +268,14 @@ function nextToPaint() {
 const MOVING = handheld ? 5e5 : 1.5e6 // bytes of textures that go to the card with each picture
 const RESTING = handheld ? 2e6 : 8e6
 let feeding = false
+/** Under the signature nobody sees a picture that is late. */
+let covered = Boolean(signature)
+void signature?.over.then(() => { covered = false })
 /** Gives a texture to the card a little with each picture, and faster when there are none. @param {import('three').DataTexture} texture */
 function send(texture) {
   const sent = stage.send(texture)
   const rest = () => {
-    feeding = stage.feed(running && !document.hidden ? 0 : RESTING)
+    feeding = stage.feed(running && !document.hidden && !covered ? 0 : RESTING)
     if (feeding) setTimeout(rest, 4)
   }
   if (!feeding) rest()
@@ -278,31 +284,91 @@ function send(texture) {
 
 /** Gives back what a skin took of the card. @param {Partial<Skin>} skin */
 const freeSkin = (skin) => void [skin.print, skin.print2, skin.front, skin.label].forEach((t) => t?.dispose())
-/** @param {Album} album @param {number} size the print's pixels @param {number} spineWide @param {import('./skin.js').Skin} [style] @returns {Promise<Skin>} */
-async function makeSkin(album, size, spineWide, style = getSkin()) {
-  const { print, print2, front, spine, native, blind } = await paint(album, { least: size, most: size, label: spineWide, skin: style })
+/** What a painter made, or was kept, on the card. @param {import('./kept.js').Prints} prints @param {boolean} blind @returns {Promise<Skin>} */
+async function skinFrom({ print, print2, front, spine, native }, blind) {
   const texture = (/** @type {Pixels} */ pixels) => skinTexture(pixels, stage.anisotropy)
   const skin = { print: texture(print), label: texture(/** @type {Pixels} */ (spine)), native, blind, ...(print2 ? { print2: texture(print2) } : {}), ...(front ? { front: texture(front) } : {}) }
   await Promise.all([skin.print, skin.print2, skin.front, skin.label].flatMap((t) => (t ? [send(t)] : [])))
   return skin
 }
+/** @template {number | undefined} [T=undefined] @param {Album} album @param {number} size the print's pixels @param {number} spineWide @param {import('./skin.js').Skin} [style] @param {T} [sum] of the one on its case, if it is from another day @returns {Promise<Skin | (T extends number ? null : never)>} null: it is the same */
+async function makeSkin(album, size, spineWide, style = getSkin(), sum) {
+  const asked = sinceStart()
+  const keeps = size === LIST_PRINT && atStart().includes(album)
+  if (keeps) keptIn.set(album.id, `${style} ${size}`)
+  const made = await paint(album, { least: size, most: size, label: spineWide, skin: style, keeps, sum })
+  if (made.same) return /** @type {any} */ (null)
+  const painted = sinceStart()
+  const skin = await skinFrom(made, made.blind)
+  printed({ asked, painted, sent: sinceStart(), in: wanted.includes(album), ...made.took })
+  return skin
+}
+
+// --- The prints kept for the next day: those of the discs that are seen as the app opens ------------
+
+const MOST_KEPT = 24 // a megabyte or two each
+/** The places on the shelf that are seen as the app opens, before anything moves it. @type {Set<number>} */
+const first = new Set()
+/** The albums that would be there if it opened now. */
+const atStart = () => (away ? [] : [...new Set([...first].map(rows.album))].slice(0, MOST_KEPT))
+/** The look of each one made today and kept. @type {Map<string, string>} */
+const keptIn = new Map()
+/** What it was last seen to be all kept for. */
+let keptFor = ''
+/** Once all is quiet: what the app would open with now and has not been made in this look is made for that, and the rest is let go. */
+async function keepStart() {
+  const [style, size, all] = [getSkin(), LIST_PRINT, atStart()]
+  const look = `${style} ${size}`
+  const said = [look, ...all.map((a) => a.id)].join()
+  if (said === keptFor) return
+  keptFor = said
+  painters.keepOnly(all.map((a) => a.id))
+  for (const album of all) {
+    if (said !== keptFor) return
+    if (document.hidden) return void (keptFor = '') // it goes on once it is back
+    if (keptIn.get(album.id) === look) continue
+    keptIn.set(album.id, look)
+    await paint(album, { least: size, most: size, label: 128, skin: style, keeps: true, unseen: true })
+  }
+}
+
+
+/** Puts on their cases the prints kept from another day, which have been read. */
+async function wearKept() {
+  unread = false
+  const [style, size] = [getSkin(), LIST_PRINT]
+  await Promise.all(fromBefore.splice(0).map(async ({ id, kept }) => {
+    if (kept.skin !== style || kept.size !== size || skins.has(id) || !albums.some((a) => a.id === id)) return
+    const entry = { skin: /** @type {Skin | null} */ (null), used: performance.now(), style, size, sum: kept.sum, busy: true }
+    skins.set(id, entry)
+    entry.skin = await skinFrom(kept, false)
+    entry.busy = false
+  }))
+  reached('kept prints on the card')
+  trimSkins()
+  wake()
+}
 
 async function makeNext() {
-  if (making >= 2 || document.hidden) return
+  if (unread || making >= AT_ONCE || document.hidden) return
   const album = nextToPaint()
-  if (!album) return
+  if (!album) return void (making || keepStart())
+  // One from another day is there to be seen: it is made again when nobody waits for anything.
+  if (skins.get(album.id)?.sum !== undefined && (covered || making)) return
   making++
   const [style, size] = [getSkin(), LIST_PRINT]
   const entry = skins.get(album.id) ?? { skin: /** @type {Skin | null} */ (null), used: performance.now(), style, size }
   entry.busy = true
   skins.set(album.id, entry)
+  void makeNext()
   // What was there stays on the case until its new look is ready.
-  const made = await makeSkin(album, size, 128, style)
-  if (entry.skin) freeSkin(entry.skin)
-  Object.assign(entry, { skin: made, style, size, busy: false })
+  const made = await makeSkin(album, size, 128, style, entry.style === style && entry.size === size ? entry.sum : undefined)
+  if (made && entry.skin) freeSkin(entry.skin)
+  Object.assign(entry, { skin: made ?? entry.skin, style, size, busy: false, sum: undefined })
   making--
   trimSkins()
   if (wanted.includes(album)) wake()
+  if (wanted.length && wanted.every((a) => skins.get(a.id)?.skin)) reached('all in sight have their own')
   void makeNext()
 }
 
@@ -719,7 +785,7 @@ function moveZoom(x, y, softly = false) {
 /** While the discs go by, the picture goes along so that the one in front is in sight, whatever moves them. */
 function keepFront() {
   if (state.chosen || zoom.toZ === normalSize() || fingers.pinching()) return
-  const [x, y] = spotOf(viewOf(state.view), aspect(), handheld)
+  const [x, y] = spotOf(viewOf(state.view), aspect(), handheld, 0, 0, chances.get(rows.album(Math.round(state.goal))?.id ?? ''))
   Object.assign(zoom, { toX: bringing(x, zoom.toZ, zoom.toX), toY: bringing(y, zoom.toZ, zoom.toY) })
   holdZoom()
   nearSoon()
@@ -1108,6 +1174,7 @@ function arrange() {
   const margin = 0.3 * Math.min(1, zoom.z)
   const nearest = handheld ? byFocus.filter((each) => stage.inFrame(/** @type {import('./layouts.js').Pose} */ (posed.get(each)), margin)) : byFocus
   wanted = [...new Set([...(snake.on ? inSnake() : []), ...nearest.map(({ album }) => album)])]
+  if (!state.scroll && !state.goal && state.view === VIEWS[0].id) for (const { slot } of nearest) first.add(slot)
   void makeNext()
   const waiting = new Set(handheld ? nearest : [])
   /** Where a case goes. @param {(typeof inReach)[number]} each */
@@ -2734,11 +2801,15 @@ $('to-music').addEventListener('click', () => {
   void openMusic(words, atFirst?.version ?? 0)
 })
 
+/** The first picture is on its way. */
+let begun = false
 // For tools/: put the page in a state, stop the clock, draw one picture.
 Object.assign(window, {
   cds: {
     state, albums, frames, stage, glass, report, skins, show, choose, leave, toggleLid, wake, bringClose,
     turnTouches, toggleLyrics, lyrics, stepBack, tutorial, menu,
+    /** Before this there is nothing to stop. */
+    get begun() { return begun },
     freeze(/** @type {boolean} */ on) {
       frozen = on
       if (!on) wake()
@@ -2759,6 +2830,11 @@ Object.assign(window, {
     placed: () => placed, slots: () => slots, hud, arrange, lens: () => lensAt(mix), rows, nextOrder, guides, snake, serpent, wakeSnake, calmSnake, mixAt: (/** @type {number} */ slot) => pastFor(slot - state.scroll).mix, gauge, sound, buttons, keyboard, zoom, near, get quality() { return quality }, get video() { return values }, get videoGap() { return gap }, get measured() { return lastMeasure }, videoPage, /** For the tools: draws at one level of the ladder, and stays there. */ hold(/** @type {number} */ level) { quality = createQuality(levels.length, level); fit() }, levels: () => levels, applyVideo, measure, fit, speak, render, step, turn: turnDiscs, discOf, now, player,
     /** Every case in reach has its picture. */
     shown: () => wanted.length > 0 && wanted.every((a) => skins.get(a.id)?.skin),
+    /** How many of the cases in the picture have their own print. */
+    inSight: () => {
+      const cases = placed.filter((p) => p.seen)
+      return { cases: cases.length, own: cases.filter((p) => skins.get(p.album)?.skin).length }
+    },
     /** And so does every other there is room for. */
     ready: () => making === 0 && wanted.length > 0 && wanted.every((a) => skins.get(a.id)?.skin && !isStale(a)),
     /** The skin of the cases, and a way to change it, for the tools. */
@@ -2832,20 +2908,26 @@ async function measure() {
 let lastMeasure = null
 
 speak(language)
-await Promise.all([askRoom(), stage.compile()])
+await Promise.all([askRoom(), stage.compile(), Promise.race([readBefore, new Promise((resolve) => setTimeout(resolve, 1500))])])
 fit()
 stage.warm()
 void askPace()
 void measure()
+// Before the first picture, which keeps the page busy for a while: the painters work meanwhile.
+const worn = wearKept()
 // Under the signature they are in their places, with nothing to draw; they come in as it leaves.
 state.since = 60
 zoomRest(true)
 menu.draw()
 wake()
+begun = true
 void signature?.over.then(() => {
+  reached('signature left')
   state.since = restful.matches ? 60 : 0
   wake()
   void bringTouches()
 })
+reached('can be seen')
+await Promise.race([worn, new Promise((resolve) => setTimeout(resolve, 1500))])
 signature?.ready()
 void watchLibrary()
