@@ -1,7 +1,7 @@
 // When something fails the person is told what, and what to do, and what matters does not go by unseen. In a hidden
 // browser with no graphics card, over made-up discs, with the server or the files made to fail.
 //
-//   node tools/trouble.mjs [--only start,dialog,notices,focus,contrast,text,motion] [--shots]
+//   node tools/trouble.mjs [--only start,dialog,notices,list,focus,contrast,text,motion] [--shots]
 //   --shots leaves every message at 360x800 and 1280x720, in Spanish and English, in shots/trouble/
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
@@ -45,7 +45,10 @@ function madeUp({ discs = 12, phase = 'ready', consent = false } = {}) {
       fail('config')
       return undefined
     },
-    tracks: (/** @type {string} */ id) => made.tracks(id).map((t, i) => (i < quiet.of ? { ...t, trouble: quiet.trouble } : t))
+    tracks: (/** @type {string} */ id) => {
+      fail('tracks')
+      return made.tracks(id).map((t, i) => (i < quiet.of ? { ...t, trouble: quiet.trouble } : t))
+    }
   }
   const status = () => {
     fail('library')
@@ -397,6 +400,47 @@ async function quietTracks(/** @type {'en' | 'es'} */ language = 'en', /** @type
   }
 }
 
+/** The list printed inside the lid, when it cannot be read. */
+async function listStuck(/** @type {'en' | 'es'} */ language = 'en', /** @type {Size} */ size = {}) {
+  const it = madeUp()
+  const { page, words, close } = await open(it, { language, ...size })
+  const toggle = () => page.evaluate(() => /** @type {any} */ (window).cds.toggleLid())
+  const listed = () => page.evaluate(() => Boolean(/** @type {any} */ (window).cds.state.chosen?.list))
+  try {
+    it.broken.tracks = true
+    await page.evaluate(() => /** @type {any} */ (window).cds.choose(0))
+    await page.waitForFunction(() => /** @type {any} */ (window).cds.state.chosen, { timeout: 60000 })
+    await toggle()
+    const said = await noteBecomes(page, Boolean, 'the lid is blank and nothing is said')
+    assert.equal(said, words.list_failed)
+    assert.ok(await pressable(page, '#note-close'))
+    assert.deepEqual(await inTheWay(page), { over: [], out: false })
+    await shot(page, 'note-list')
+    // With the lid shut there is nothing blank to explain. Opened again it is asked for again, and said again.
+    await toggle()
+    await noteBecomes(page, (now) => !now, 'it stays with the lid shut')
+    await toggle()
+    await noteBecomes(page, (now) => now === said, 'a second failure is not said')
+    await toggle()
+    it.broken.tracks = false
+    await toggle()
+    await page.waitForFunction(() => /** @type {any} */ (window).cds.state.chosen?.list?.tracks.length, { timeout: SOON })
+    assert.equal(await note(page), '', 'the list came and it still says it did not')
+    // One that fails while the lid is shut is asked for again as it opens, and nobody has to hear of it.
+    it.broken.tracks = true
+    await page.evaluate(() => /** @type {any} */ (window).cds.choose(1))
+    await page.waitForFunction(() => { const { state, albums } = /** @type {any} */ (window).cds; return state.chosen && !state.then && state.chosen.album !== albums[0] }, { timeout: 60000 })
+    await wait(1500)
+    assert.equal(await listed(), false)
+    it.broken.tracks = false
+    await toggle()
+    await page.waitForFunction(() => /** @type {any} */ (window).cds.state.chosen?.list?.tracks.length, { timeout: SOON })
+    assert.equal(await note(page), '')
+  } finally {
+    await close()
+  }
+}
+
 async function folderAway(/** @type {'en' | 'es'} */ language = 'en', /** @type {Size} */ size = {}) {
   const it = madeUp()
   const { page, words, close } = await open(it, { language, ...size })
@@ -697,6 +741,7 @@ const CHECKS = {
     ['a track that cannot sound stays said', () => playerTrouble()],
     ['it covers neither the guide nor the buttons', besideGuide]
   ],
+  list: [['a track list that cannot be read is said, and opening the disc again asks again', () => listStuck()]],
   focus: [['the keys on the collection are marked, a click is not', focusMark]],
   contrast: [['notes read over a bright cover', legibleNotes]],
   text: [['no first dialog has text under 13 px, and it scrolls', smallPrint]],
@@ -706,7 +751,7 @@ const CHECKS = {
 const only = values.only?.split(',') ?? Object.keys(CHECKS)
 if (values.shots) {
   // Every message, at both sizes and in both languages.
-  const each = [['start', startFails], ['slow', startSlow], ['folders', foldersStuck], ['dialog', dialogFails], ['consent', consentFails], ['quiet', quietTracks], ['away', folderAway], ['track', playerTrouble]]
+  const each = [['start', startFails], ['slow', startSlow], ['folders', foldersStuck], ['dialog', dialogFails], ['consent', consentFails], ['quiet', quietTracks], ['list', listStuck], ['away', folderAway], ['track', playerTrouble]]
   for (const [width, height] of [[360, 800], [1280, 720]]) {
     for (const language of /** @type {const} */ (['es', 'en'])) {
       shots = `shots/trouble/${width}x${height}-${language}`
