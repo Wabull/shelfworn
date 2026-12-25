@@ -34,13 +34,15 @@ Shelfworn Local decodes local audio inside a dedicated Web Worker (`src/players/
 
 ## Interactions & Keyboard Shortcuts (Shelfworn Local)
 
+At rest the panel shows only the case and, while it is closed, its artist and title. The controls come with the mouse, a tap on nothing or a key, and leave by themselves, as in Shelfworn (`src/hud.js`). Below the case: back, the discs of a double, previous, play / pause and next. Everything else is in the menu at the top right (`O`): **View**, **Sort by**, **Case style**, **Volume / Mute**, the album list and the music folder. Errors are always shown.
+
 ### Mouse & Pointer
-- **Browse the shelf:** scroll wheel or click left/right neighbors to bring an album into focus; drag a closed jewel case to tilt and inspect it.
-- **Open & close cases:** click the centered closed case (or press `Enter`) to open the lid; for 2-disc albums (`double.glb`), use the **CD 1** / **CD 2** switcher buttons in the toolbar (or pick a track on Disc 2) to flip the tray between discs.
-- **Play immediately:** single-click any track row on the open lid to start playing that track; single-click the exposed disc face while stopped or paused to play or resume.
+- **Browse the shelf:** scroll wheel or click left/right neighbors to bring an album into focus; drag a closed jewel case to tilt and inspect it. The music stays on while you browse.
+- **Open & close cases:** click the centered closed case (or press `Enter`) to open the lid, and click off the case to close it; for 2-disc albums (`double.glb`), use the **CD 1** / **CD 2** buttons below the case (or pick a track on Disc 2) to flip the tray between discs.
+- **Play immediately:** single-click any track row on the open lid to start playing that track; single-click the exposed disc face to play, pause or resume.
 - **DJ scratch:** press and drag circularly on the spinning disc face to scratch audio in real time through the `Reel` worklet.
 - **Seek:** click or drag the progress ring/bead around the disc, or use `←` / `→` while a case is open.
-- **Folder selection:** click **Browse…** to open the native Windows folder picker (`local.pickFolder`), or type/paste a folder path directly.
+- **Folder selection:** in the menu, under the music folder, click **Browse…** to open the native Windows folder picker (`local.pickFolder`), or type/paste a folder path directly.
 
 ### Keyboard Shortcuts
 | Key | Action |
@@ -50,8 +52,9 @@ Shelfworn Local decodes local audio inside a dedicated Web Worker (`src/players/
 | `Home` / `End` | Jump to first / last album |
 | `Enter` | Open focused case (or play selected track) |
 | `Esc` | Close open case |
-| `Space` (open) | Play / pause (`Space` while closed opens the focused case) |
-| `,` / `.` (open) | Previous / next track |
+| `Space` | Pause what sounds or resume what is paused; with neither, open the case, or play the selected track of an open one |
+| `,` / `.` | Previous / next track |
+| `O` | Open / close the menu |
 | `1` – `6` (closed) | Switch between all 6 Shelfworn shelf views |
 | `S` | Cycle album sort order (`Artist` / `Album` / `Year`) |
 | `M` | Toggle mute |
@@ -59,7 +62,7 @@ Shelfworn Local decodes local audio inside a dedicated Web Worker (`src/players/
 | `↑` / `↓` (open) | Move track selection up / down |
 | `Alt+↑` / `Alt+↓` (open) | Adjust playback volume (scroll wheel also adjusts volume while open) |
 
-The toolbar also provides toggles for **Skin** (`Translucent` / `Classic`), **Sort**, **View**, and **Volume / Mute**.
+View, order, case style and volume are kept in the page's own storage for the next visit.
 
 ## Building, Testing & Packaging
 

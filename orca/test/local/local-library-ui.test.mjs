@@ -503,6 +503,15 @@ test('mountLocalPanel: multi-case 3D shelf, double.glb leaf swing, single-click 
   stageEl.dispatchEvent(Object.assign(new Event('keydown'), { key: '2', preventDefault() {} }))
   assert.equal(handle.getSnapshot().view, 'wave')
 
+  // A screen reader's press is a click without a pointer; a mouse's own click is left to the pointer events.
+  stageEl.dispatchEvent(Object.assign(new Event('pointerdown'), { isPrimary: true, button: 0, pointerId: 9, clientX: 5, clientY: 5 }))
+  stageEl.dispatchEvent(Object.assign(new Event('pointerup'), { isPrimary: true, button: 0, pointerId: 9, clientX: 5, clientY: 5 }))
+  stageEl.dispatchEvent(new Event('click'))
+  assert.equal(handle.getSnapshot().opened, false)
+  stageEl.dispatchEvent(new Event('click'))
+  assert.equal(handle.getSnapshot().opened, true)
+  handle.flow.closeCase()
+
   // Native Browse folder picker via handle.pickFolder()
   state.pickResult = 'C:\\Music\\Picked'
   await handle.pickFolder()
