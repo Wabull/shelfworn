@@ -17,6 +17,7 @@ import { mapFolderError, mapMediaTrouble } from '../shared/media-errors.js'
 import { decodeCover, listMaskPixels, paintCoverThumb, renderLocalList as defaultRenderLocalList, renderLocalTextures as defaultRenderLocalTextures } from './artwork.js'
 import { createLocalBridge } from './bridge.js'
 import { createLocalFlow } from './flow.js'
+import { mountHolidayCard } from './holiday-card.js'
 import { createLocalPlayer as defaultCreateLocalPlayer } from './player.js'
 import { bindLocalScratch } from './scratch.js'
 import {
@@ -413,6 +414,7 @@ export async function mountLocalPanel(rootEl, {
 
   footer.append(noticeEl, identityRow, controls, stageBar)
   rootEl.append(header, shelf, stageSection, footer)
+  const disposeHolidayCard = mountHolidayCard(rootEl)
 
   // --- State --------------------------------------------------------------------------------------
   const params = new URLSearchParams(window.location.search)
@@ -1871,6 +1873,7 @@ export async function mountLocalPanel(rootEl, {
     stageEl.removeEventListener('wheel', onStageWheel)
     window.removeEventListener('pagehide', dispose)
     window.removeEventListener('beforeunload', dispose)
+    disposeHolidayCard()
     scratch?.destroy()
     scratch = null
     try {
