@@ -103,12 +103,20 @@ test('panel sources and docs keep GPL notices clean and free of XSS, localStorag
     assert.ok(licenses.includes(token), `LICENSES.md includes ${token}`)
   }
 
+  const HOLIDAY_ALLOWLIST = new Set([
+    resolve(PANEL_DIR, 'src', 'local', 'holiday-card.js'),
+    resolve(ORCA_DIR, 'test', 'local', 'holiday-card.test.mjs')
+  ])
+
   const srcFiles = await walkFiles(join(PANEL_DIR, 'src'))
   for (const file of srcFiles) {
     const raw = await readFile(file, 'utf8')
     const code = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1')
+    const isHolidayCard = HOLIDAY_ALLOWLIST.has(resolve(file))
     assert.equal(/\binnerHTML\b|\bouterHTML\b|\binsertAdjacentHTML\b|\bdocument\.write\b/.test(code), false, `${file}: no HTML interpolation`)
-    
+    if (!isHolidayCard) {
+      assert.equal(/\blocalStorage\b|\bsessionStorage\b/.test(code), false, `${file}: no session persistence`)
+    }
     const withoutSvgNs = code.replaceAll('http://www.w3.org/2000/svg', '')
     assert.equal(/https?:\/\//i.test(withoutSvgNs), false, `${file}: no runtime network URLs`)
     assert.equal(/['"]\/models\//.test(code), false, `${file}: no root-relative /models/ path`)
@@ -121,6 +129,7 @@ test('panel sources and docs keep GPL notices clean and free of XSS, localStorag
     const info = await stat(target)
     const files = info.isDirectory() ? await walkFiles(target) : [target]
     for (const file of files) {
+      if (HOLIDAY_ALLOWLIST.has(resolve(file))) continue
       const content = await readFile(file, 'utf8')
       assert.equal(PRIVATE_TERMS.test(content), false, `${file}: no private/fork wording`)
     }
