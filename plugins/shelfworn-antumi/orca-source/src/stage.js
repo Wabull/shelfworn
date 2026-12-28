@@ -1,0 +1,1109 @@
+// Draws the cases. One set of meshes is drawn once per visible case, far to near: so each case sees
+// the ones behind it through its plastic, and a collection costs textures, not geometry.
+import {
+  AdditiveBlending, Box3, BufferGeometry, CanvasTexture, Color, CustomBlending, DataTexture, DoubleSide, Float32BufferAttribute, FrontSide, HalfFloatType,
+  Matrix3, RGFormat, WebGLCubeRenderTarget, UnsignedInt101111Type, RGBFormat, LinearFilter, LinearMipmapLinearFilter, LinearSRGBColorSpace, Matrix4, Mesh, NoBlending, NoColorSpace, NormalBlending, NoToneMapping, OneFactor, OrthographicCamera, PerspectiveCamera,
+  Ray, RepeatWrapping, Scene, ShaderMaterial, SrcAlphaFactor, SRGBColorSpace, Vector2, Vector3, Vector4, WebGLRenderer, WebGLRenderTarget, ZeroFactor
+} from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { hairlines } from './art.js'
+import { around, inLayers, touch } from './layers.js'
+import { lensFor, standBack } from './layouts.js'
+import { fineness, shownOf } from './quality.js'
+import { bevelsOf, onEdges } from './bevels.js'
+import { ROOM, BEFORE, BLUR, FINISH, GLASS, RIBBON, SOLID, STRETCH } from './shaders.js'
+import { onItsSide, PRINT } from './tracklist.js'
+import { createWaking, SOON } from './waking.js'
+import { showDiscGauge, showFrontSpineLabel, showSideSpineLabel } from './case-display.js'
+
+/** Where the disc lies in the model, in centimetres (blender/case.py). */
+const DISC = new Vector2(0.73, 0)
+const DISC_RADIUS = 5.65
+/** The radius of the ring that tells how far the track is. */
+const RING = 5.745
+/** Cases less tall than this, in picture heights, are drawn the cheap way. */
+const SMALL = 0.2
+/** Cases less tall than this, in picture heights, are drawn without the rings in their corners. */
+const FAR = 0.1
+/** Milliseconds a card that went away is waited for, before there is anything to show. */
+const AWAY = 8000
+/** Copies of the picture that wake the card: about as much work as half a light picture. */
+const CALLS = 6
+/** The lid turns about the middle of the spine column, so its edge ends against the spine. */
+const HINGE_X = -6.35
+const DISC_BOX = new Box3(new Vector3(DISC.x - 5.7, -5.7, -0.1), new Vector3(DISC.x + 5.7, 5.7, 0.35))
+const BOX = new Box3(new Vector3(-7.1, -6.25, -0.63), new Vector3(7.1, 6.25, 0.63))
+/** The case of two discs goes further back: the second tray lies lower (blender/case.py). */
+const BOX_DOUBLE = new Box3(new Vector3(-7.1, -6.25, -1.5), new Vector3(7.1, 6.25, 0.63))
+/** What the first tray of a double case sweeps as it swings out from the spine. */
+const FAN = new Box3(new Vector3(-7.1, -6.25, -1.5), new Vector3(7.1, 6.25, 9.5))
+/** And its discs, with the second tray still: where a double case's discs are. */
+const DISC_BOX_DOUBLE = new Box3(new Vector3(DISC.x - 5.7, -5.7, -1.0), new Vector3(DISC.x + 5.7, 5.7, 0.35))
+/** How far below the first disc the second one lies in a double case (blender/case.py). */
+const DROP = 0.92
+/** The booklet's sheet, a hair in front of the track list, against the lid's inner face. Seen from inside, the list is nearer. */
+const BOOKLET_Z = 0.497
+const OPEN_LID = new Box3(new Vector3(-19.8, -6.25, -0.63), new Vector3(-7.1, 6.25, 0))
+/** The track list, a hair in front of the lid's inner face. With the lid shut its left is the case's right. */
+const LIST = { left: 6.98, top: PRINT.height / 2, z: 0.49 }
+/** Where the words of its song are, when they are there: src/verses.js. */
+const WORDS = new Box3(new Vector3(-27.6, -8.3, 0), new Vector3(-9.2, 9.1, 0))
+/** Everything the lid sweeps while it turns. */
+const SWEEP = new Box3(new Vector3(-21.4, -6.3, -0.7), new Vector3(7.2, 6.3, 14.5))
+const SWEEP_DOUBLE = new Box3(new Vector3(-21.4, -6.3, -1.55), new Vector3(7.2, 6.3, 14.5))
+/** The box of a case's body, and its disc's. @param {Placed} c */
+const boxOf = (c) => (c.double ? BOX_DOUBLE : BOX)
+
+/**
+ * @typedef {import('three').Texture} Texture
+ * @typedef {{ print: Texture, print2?: Texture, front?: Texture, label: Texture, native: number, blind?: boolean }} Skin `print`: the disc's, or the first disc's; `print2`: the second disc's, in a case of two; `front`: the cover as the booklet's front, in the classic skin; `native`: the pixels the cover really has; `blind`: it has one that could not be seen when this was made
+ * @typedef {{ x: number, y: number, width: number, height: number }} Row
+ * @typedef {import('./layers.js').Rect} Rect
+ * @typedef {{ ink: Texture, vivid: [number, number, number], lit: { rect: Row | null, amount: number }[], mark: number }} List its lines that stand out: `lit`, three at most; `mark` underlines the third
+ * @typedef {{ z: number, x: number, y: number }} Zoom how many times closer, and how far the picture moved, in half pictures
+ * @typedef {{ track: number, trackShows: number, volume: number, volumeShows: number }} Gauge
+ * @typedef {{ position: Vector3, quaternion: import('three').Quaternion, skin: Skin, open: number, spin: number, pivot?: number, list?: List | null, double?: boolean, leaf?: number, spin2?: number, playing?: number, tall?: boolean, gauge?: Gauge, focus?: number, fade?: number, seen?: boolean, bare?: boolean, words?: boolean }} Placed `bare`: the disc alone, without its case; `playing`: which of the two discs sounds, 0 or 1; `double`: a case of two discs, whose first tray swings from the spine as far as `leaf` says, in half turns, and whose second disc is turned `spin2`; `words`: its song's are beside it; `tall`: it opens on its side, and its list is read that way; `focus`: lit as the one the keyboard is on; `fade`: how much of it there is, 1 if nothing is said; `seen`: filled in by draw
+ */
+
+const full = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))
+const flat = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
+
+/** Laid out from the top down, as the model's own coordinates are. @param {import('./painter.js').Pixels} image @param {number} anisotropy */
+export function skinTexture({ data, width, height }, anisotropy) {
+  const t = new DataTexture(new Uint8Array(data.buffer), width, height)
+  t.needsUpdate = true
+  // A plain colour is a single pixel: it has no smaller sizes, and the graphics of some phones close the app when asked for them.
+  t.generateMipmaps = Math.max(width, height) > 1
+  t.magFilter = LinearFilter
+  t.colorSpace = SRGBColorSpace
+  t.minFilter = LinearMipmapLinearFilter
+  t.anisotropy = anisotropy
+  return t
+}
+
+/** Pixels on each side of the finest map of the room. */
+const ROOM_SIDE = 256
+
+/** The triangles that are part of a case's large flat faces, or the rest of them. @param {BufferGeometry} from @param {boolean} flat */
+function facesOf(from, flat) {
+  const n = from.getAttribute('normal')
+  const index = /** @type {import('three').BufferAttribute} */ (from.getIndex()).array
+  const faces = (/** @type {number} */ i) => Math.abs(n.getZ(i)) > 0.9995
+  const kept = []
+  for (let i = 0; i < index.length; i += 3) {
+    const [a, b, c] = index.subarray(i, i + 3)
+    if ((faces(a) && faces(b) && faces(c) && n.getZ(a) * n.getZ(b) > 0 && n.getZ(a) * n.getZ(c) > 0) === flat) kept.push(a, b, c)
+  }
+  return from.clone().setIndex(kept)
+}
+
+/** Masks, not colours. @param {import('./painter.js').Pixels} image @param {number} anisotropy */
+export function maskTexture(image, anisotropy) {
+  const t = skinTexture(image, anisotropy)
+  t.colorSpace = NoColorSpace
+  return t
+}
+
+/**
+ * @param {HTMLCanvasElement} canvas
+ * @param {{ light?: (card: string) => boolean, phone?: boolean, taken?: () => void, given?: () => void, doubles?: boolean }} [how] `phone`: whether its card draws in tiles, and goes through all of them again for each copy made in the middle of a picture; `light`: whether to draw for the levels of LIGHT, given what draws; `taken`, `given`: when the graphics card is taken away from the page, and when it is back; `doubles`: whether there are cases of two discs to draw
+ */
+export async function createStage(canvas, { light: modest = () => false, phone = false, taken, given, doubles = false } = {}) {
+  const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' })
+  renderer.autoClear = false
+  renderer.toneMapping = NoToneMapping
+  renderer.outputColorSpace = LinearSRGBColorSpace // FINISH converts
+  renderer.info.autoReset = false
+  const gl = /** @type {WebGL2RenderingContext} */ (renderer.getContext())
+  /** Whether the card is away: its driver starts again, or it has no memory left. It can go at any moment, also before there is a stage. */
+  let lost = false
+  let back = () => {}
+  canvas.addEventListener('webglcontextlost', () => (lost = true))
+  canvas.addEventListener('webglcontextrestored', () => {
+    lost = false
+    back()
+  })
+  const card = gl.getExtension('WEBGL_debug_renderer_info')
+  const name = String(gl.getParameter(card ? card.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
+  /** Whether it draws for the levels of LIGHT. It follows the video settings: `setLight` makes the buffers again. */
+  let light = modest(name)
+  const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
+
+  const load = async (/** @type {string} */ file) => {
+    /** @type {Record<string, BufferGeometry>} */
+    const parts = {}
+    ;(await new GLTFLoader().loadAsync(file)).scene.traverse((o) => {
+      if (o instanceof Mesh) parts[o.name] = o.geometry
+    })
+    return parts
+  }
+  // The case of two discs is another model, and only a collection that has one pays for it.
+  const [single, twin] = await Promise.all([load('/models/case.glb'), doubles ? load('/models/double.glb') : null])
+  // What comes now is made on the card: if it went meanwhile, it is waited for.
+  if (lost) await new Promise((resolve, reject) => {
+    back = () => resolve(null)
+    setTimeout(reject, AWAY, new Error('The card did not come back'))
+  })
+
+  const hair = new CanvasTexture(hairlines())
+  hair.wrapS = hair.wrapT = RepeatWrapping
+  hair.minFilter = LinearMipmapLinearFilter
+  hair.anisotropy = anisotropy
+
+  const roomMap = new WebGLCubeRenderTarget(ROOM_SIDE, { type: HalfFloatType, format: RGFormat, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: false, depthBuffer: false })
+  const spreads = Math.log2(ROOM_SIDE) + 1
+  roomMap.texture.mipmaps = Array.from({ length: spreads }, (_, i) => /** @type {any} */ ({ width: ROOM_SIDE >> i, height: ROOM_SIDE >> i, data: null }))
+  /** Lights the room: once, and again if the card was taken away. */
+  function lightRoom() {
+    const uniforms = { uFace: { value: new Matrix3() }, uWide: { value: 0 } }
+    const material = new ShaderMaterial({ ...ROOM, uniforms, depthTest: false, depthWrite: false, blending: NoBlending, side: DoubleSide })
+    const scene = new Scene().add(Object.assign(new Mesh(full, material), { frustumCulled: false }))
+    // Across, up and forward on each face, as cards have them.
+    const faces = [[0, 0, -1, 0, -1, 0, 1, 0, 0], [0, 0, 1, 0, -1, 0, -1, 0, 0], [1, 0, 0, 0, 0, 1, 0, 1, 0], [1, 0, 0, 0, 0, -1, 0, -1, 0], [1, 0, 0, 0, -1, 0, 0, 0, 1], [-1, 0, 0, 0, -1, 0, 0, 0, -1]]
+    for (let spread = 0; spread < spreads; spread++) {
+      uniforms.uWide.value = (2 ** spread - 1) / 100
+      faces.forEach((axes, face) => {
+        uniforms.uFace.value.fromArray(axes)
+        roomMap.viewport.set(0, 0, ROOM_SIDE >> spread, ROOM_SIDE >> spread)
+        renderer.setRenderTarget(roomMap, face, spread)
+        renderer.render(scene, flat)
+      })
+    }
+    renderer.setRenderTarget(null)
+    material.dispose()
+  }
+
+  const size = new Vector2(1, 1)
+  const zoomPixels = new Vector2(1, 1)
+  const shared = {
+    uClose: { value: 0 },
+    uDisc: { value: DISC },
+    uRadius: { value: DISC_RADIUS },
+    uSpin: { value: 0 },
+    uFocus: { value: 0 },
+    uDim: { value: 0 },
+    uRoom: { value: roomMap.texture },
+    uPrint: { value: /** @type {Texture | null} */ (null) },
+    uLabel: { value: /** @type {Texture | null} */ (null) },
+    uFront: { value: /** @type {Texture | null} */ (null) },
+    uBehind: { value: /** @type {Texture | null} */ (null) },
+    uBooklet: { value: 0 },
+    uHairlines: { value: hair },
+    uSize: { value: size },
+    uBend: { value: 0.006 },
+    uShine: { value: 1 }
+  }
+  const solid = (/** @type {string} */ fragmentShader, extra = {}, side = /** @type {import('three').Side} */ (DoubleSide)) =>
+    new ShaderMaterial({ vertexShader: SOLID.vertexShader, fragmentShader, uniforms: { ...shared, ...extra }, blending: NoBlending, side })
+  const glass = (/** @type {number} */ tint, { lines = false, face = false } = {}) =>
+    new ShaderMaterial({
+      ...GLASS,
+      uniforms: { ...shared, uTint: { value: tint } },
+      side: DoubleSide,
+      
+      ...(lines ? { defines: { LINES: 1 }, blending: AdditiveBlending, transparent: true, depthWrite: false, forceSinglePass: true } : { defines: face ? { FACE: 1 } : {}, blending: NoBlending })
+    })
+
+  const ribbon = new ShaderMaterial({ ...RIBBON, uniforms: shared, side: DoubleSide, blending: AdditiveBlending, transparent: true, depthWrite: false, forceSinglePass: true })
+
+  /** It lets through what is already there instead of bending it, so nothing has to be averaged for it: in the views, and close up for cases too small for their bends to be seen. */
+  const plain = (/** @type {number} */ tint, face = false) =>
+    new ShaderMaterial({
+      ...GLASS, uniforms: { ...shared, uTint: { value: tint } }, defines: { PLAIN: 1, ...(face ? { FACE: 1 } : {}) }, side: DoubleSide, forceSinglePass: true,
+      transparent: true, blending: CustomBlending, blendSrc: OneFactor, blendDst: SrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor
+    })
+  /**
+   * Only its depth: of a clear piece, just the wall nearest to the eye is seen. A hair further back than it is: the wall is
+   * then drawn by another program, and where the last digit of the two came out different it was full of holes, others in each picture.
+   */
+  const hollow = new ShaderMaterial({ vertexShader: GLASS.vertexShader, fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }', side: DoubleSide, colorWrite: false, polygonOffset: true, polygonOffsetUnits: 16 })
+
+  const caseMatrix = new Matrix4()
+  const lidMatrix = new Matrix4()
+  /** The first tray of a case of two discs, which swings from the spine as the lid does. */
+  const leafMatrix = new Matrix4()
+  /** @param {[BufferGeometry, ShaderMaterial][]} items @param {Matrix4} matrix */
+  const group = (items, matrix) => {
+    const scene = new Scene()
+    scene.matrixWorldAutoUpdate = false
+    for (const [geometry, material] of items) {
+      const mesh = new Mesh(geometry, material)
+      mesh.matrixAutoUpdate = false
+      mesh.matrixWorld = matrix
+      mesh.frustumCulled = false
+      scene.add(mesh)
+    }
+    return scene
+  }
+  const frontPaper = solid(SOLID.paper, { uBlank: { value: 0 }, uWide: { value: 1 }, uCard: { value: 0 } })
+  const sidePaper = solid(SOLID.paper, { uBlank: { value: 0 }, uWide: { value: 1 }, uCard: { value: 0 } })
+  const bare = solid(SOLID.paper, { uBlank: { value: 1 }, uWide: { value: 1 }, uCard: { value: 0 } })
+  /** The parts whose edges, when too thin, are left to the ribbons. The tray's are inside the base's, a hair away, and have none of their own; a tray that hangs from the spine has its own. */
+  const EDGED = ['base', 'lid', 'tray', 'tray_a']
+  /**
+   * Everything a case is drawn with, from the parts of its model: the discs and papers, and the plastic in pieces.
+   * @param {Record<string, BufferGeometry>} parts @param {boolean} leaf whether it has a second tray, hung from the spine, with the first disc
+   */
+  function modelOf(parts, leaf) {
+    const merged = (/** @type {string[]} */ ...names) =>
+      mergeGeometries(
+        names.map((name) => {
+          const g = parts[name].clone()
+          for (const key of Object.keys(g.attributes)) if (key !== 'position' && key !== 'normal') g.deleteAttribute(key)
+          // Between the rim of the lid's walls and the base's there are 0.3 millimetres.
+          const z = g.getAttribute('position')
+          g.setAttribute('slit', new Float32BufferAttribute(Array.from({ length: z.count }, (_, i) => (name === 'lid' && Math.abs(z.getZ(i)) < 1e-3 ? 0.03 : 0)), 1))
+          const edged = EDGED.includes(name) ? onEdges(z.array, g.getAttribute('normal').array, /** @type {import('three').BufferAttribute} */ (g.getIndex()).array) : new Float32Array(z.count)
+          return g.setAttribute('edged', new Float32BufferAttribute(edged, 1))
+        })
+      )
+    /** The edges of a part. @param {string} name */
+    const ribbons = (name) => {
+      const from = merged(name)
+      const made = bevelsOf(from.getAttribute('position').array, from.getAttribute('normal').array, /** @type {import('three').BufferAttribute} */ (from.getIndex()).array)
+      const g = new BufferGeometry().setIndex(made.index)
+      for (const [key, list, each] of /** @type {const} */ ([['position', made.position, 3], ['normal', made.normal, 3], ['along', made.along, 3], ['reach', made.reach, 1]])) g.setAttribute(key, new Float32BufferAttribute(list, each))
+      return /** @type {[BufferGeometry, ShaderMaterial]} */ ([g, ribbon])
+    }
+    /** What a piece of plastic is drawn with. @param {BufferGeometry} whole @param {number} tint @param {Matrix4} matrix @param {[BufferGeometry, ShaderMaterial]} edges */
+    const looks = (whole, tint, matrix, edges) => {
+      const [flat, rest] = [facesOf(whole, true), facesOf(whole, false)]
+      return {
+        lines: group([[rest, glass(0, { lines: true })], edges], matrix),
+        surface: group([[rest, glass(tint)], [flat, glass(tint, { face: true })]], matrix),
+        hollow: group([[whole, hollow]], matrix),
+        plain: group([[rest, plain(tint)], [flat, plain(tint, true)]], matrix)
+      }
+    }
+    const solids = group(
+      [
+        [parts.print, solid(SOLID.print, {}, FrontSide)], // only one side of the disc is ever seen
+        [parts.mirror, solid(SOLID.mirror, {}, FrontSide)],
+        [parts.edge, solid(SOLID.edge)],
+        [parts.label_front, frontPaper],
+        [parts.label_side, sidePaper],
+        [parts.paper_right, bare],
+        [parts.paper_back, bare]
+      ],
+      caseMatrix
+    )
+    const disc = group([[parts.print, solid(SOLID.print, {}, FrontSide)], [parts.mirror, solid(SOLID.mirror, {}, FrontSide)], [parts.edge, solid(SOLID.edge)]], caseMatrix)
+    const baseEdges = ribbons('base')
+    const lidEdges = ribbons('lid')
+    const body = merged('base', 'tray', 'rings', 'hub', 'inner')
+    /** Without the rings in its corners, which have half of all its triangles. */
+    const simple = merged('base', 'tray', 'hub')
+    const lid = merged('lid')
+    const pieces = {
+      body: {
+        ...looks(body, 0.1, caseMatrix, baseEdges),
+        few: group([[facesOf(simple, false), glass(0, { lines: true })], baseEdges], caseMatrix),
+        /** Without the rings in the corners, which have half of all its triangles: for a case too far to show them. */
+        far: looks(simple, 0.1, caseMatrix, baseEdges)
+      },
+      lid: { ...looks(lid, 0.045, lidMatrix, lidEdges), few: group([lidEdges], lidMatrix) }
+    }
+    // The second tray, hanging from the spine with the first disc: it swings out like the page of a book.
+    const hang = () => {
+      const edges = ribbons('tray_a')
+      const simpler = merged('tray_a', 'hub_a')
+      return {
+        ...looks(merged('tray_a', 'rings_a', 'hub_a', 'inner_a'), 0.1, leafMatrix, edges),
+        few: group([[facesOf(simpler, false), glass(0, { lines: true })], edges], leafMatrix),
+        far: looks(simpler, 0.1, leafMatrix, edges)
+      }
+    }
+    const leafDisc = leaf ? group([[parts.print_a, solid(SOLID.print, {}, FrontSide)], [parts.mirror_a, solid(SOLID.mirror, {}, FrontSide)], [parts.edge_a, solid(SOLID.edge)]], leafMatrix) : null
+    return { solids, disc, pieces: { ...pieces, leaf: leaf ? hang() : null }, leafDisc }
+  }
+  const models = { single: modelOf(single, false), double: twin ? modelOf(twin, true) : null }
+  /** The booklet of the classic skin, a sheet of paper against the inside of the lid, turning with it: the cover in front, black card behind. */
+  const sheetOf = (() => {
+    const half = 5.82
+    const [x0, x1, y0, y1] = [DISC.x - half, DISC.x + half, -half, half]
+    const g = new BufferGeometry()
+    g.setAttribute('position', new Float32BufferAttribute([x0, y0, BOOKLET_Z, x1, y0, BOOKLET_Z, x1, y1, BOOKLET_Z, x0, y0, BOOKLET_Z, x1, y1, BOOKLET_Z, x0, y1, BOOKLET_Z], 3))
+    g.setAttribute('normal', new Float32BufferAttribute(Array.from({ length: 6 }, () => [0, 0, 1]).flat(), 3))
+    g.setAttribute('uv', new Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0], 2))
+    return group([[g, solid(SOLID.front)]], lidMatrix)
+  })()
+
+  /** The classic case's tray card: what is seen from behind, over the disc, as in a jewel case that has one. It is only seen from the back. @param {number} deep how far back the case goes */
+  const trayCardOf = (deep) => {
+    const [x0, x1, y0, y1, z] = [-5.55, 6.95, -6.05, 6.05, -deep + 0.14]
+    const g = new BufferGeometry()
+    g.setAttribute('position', new Float32BufferAttribute([x0, y0, z, x1, y1, z, x1, y0, z, x0, y0, z, x0, y1, z, x1, y1, z], 3))
+    g.setAttribute('normal', new Float32BufferAttribute(Array.from({ length: 6 }, () => [0, 0, -1]).flat(), 3))
+    return group([[g, solid(SOLID.card, {}, FrontSide)]], caseMatrix)
+  }
+  const trayCards = { single: trayCardOf(0.625), double: trayCardOf(0.625 + DROP) }
+
+  const listInk = {
+    uList: { value: /** @type {Texture | null} */ (null) },
+    uRows: { value: [new Vector4(), new Vector4(), new Vector4()] },
+    uLit: { value: [0, 0, 0] },
+    uVivid: { value: new Color() },
+    uInk: { value: 0 },
+    uMark: { value: 0 }
+  }
+  const sheet = (read = (/** @type {{ x: number, y: number }} */ at) => at) => {
+    const corners = [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]].map(([x, y]) => ({ x: x * PRINT.width, y: y * PRINT.height }))
+    const g = new BufferGeometry()
+    g.setAttribute('position', new Float32BufferAttribute(corners.flatMap(({ x, y }) => [LIST.left - x, LIST.top - y, LIST.z]), 3))
+    g.setAttribute('normal', new Float32BufferAttribute(corners.flatMap(() => [0, 0, -1]), 3))
+    g.setAttribute('uv', new Float32BufferAttribute(corners.map(read).flatMap(({ x, y }) => [x / PRINT.width, y / PRINT.height]), 2))
+    return g
+  }
+  const listMaterial = new ShaderMaterial({
+    vertexShader: SOLID.vertexShader, fragmentShader: SOLID.list, uniforms: { ...shared, ...listInk },
+    side: DoubleSide, forceSinglePass: true, blending: NormalBlending, transparent: true, depthWrite: false
+  })
+  const listPrint = group([[sheet(), listMaterial]], lidMatrix)
+  const listOnItsSide = group([[sheet(onItsSide), listMaterial]], lidMatrix)
+  /** @param {List} list @param {number} open */
+  function inkList({ ink, vivid, lit, mark }, open) {
+    listInk.uMark.value = mark
+    listInk.uList.value = ink
+    listInk.uVivid.value.setRGB(vivid[0] / 255, vivid[1] / 255, vivid[2] / 255, SRGBColorSpace)
+    listInk.uInk.value = Math.min(1, Math.max(0, (open - 0.55) / 0.45)) ** 2
+    lit.forEach(({ rect, amount }, i) => {
+      listInk.uLit.value[i] = rect ? amount : 0
+      if (rect) listInk.uRows.value[i].set(rect.x / PRINT.width, rect.y / PRINT.height, rect.width / PRINT.width, rect.height / PRINT.height)
+    })
+  }
+
+  const uGauge = { value: new Vector4() }
+  const uRoll = { value: 0 }
+  const gaugePlate = new BufferGeometry()
+  const near = 6.3
+  gaugePlate.setAttribute('position', new Float32BufferAttribute([-near, -near, near, -near, near, near, -near, -near, near, near, -near, near].flatMap((v, i, all) => (i % 2 ? [] : [v + DISC.x, all[i + 1] + DISC.y, 0.2])), 3))
+  gaugePlate.setAttribute('normal', new Float32BufferAttribute(Array.from({ length: 6 }, () => [0, 0, 1]).flat(), 3))
+  gaugePlate.setAttribute('uv', new Float32BufferAttribute(new Array(12).fill(0), 2))
+  const gaugeInk = new ShaderMaterial({ vertexShader: SOLID.vertexShader, fragmentShader: SOLID.gauge, uniforms: { ...shared, uGauge, uRoll, uRing: { value: RING } }, blending: NormalBlending, transparent: true, depthWrite: false, depthTest: false })
+  const gaugePrint = group([[gaugePlate, gaugeInk]], caseMatrix)
+  // In a case of two discs, the marks lie on the first, which swings out, or on the second, lower down.
+  const gaugeHung = group([[gaugePlate, gaugeInk]], leafMatrix)
+  const gaugeLower = gaugePlate.clone().translate(0, 0, -DROP)
+  const gaugeLow = group([[gaugeLower, gaugeInk]], caseMatrix)
+
+  /** Half the weight, for light drawing: its dark tones are coarser, and the last pass's noise hides it. */
+  const LIGHTER = { type: UnsignedInt101111Type, format: RGBFormat }
+  const picture = () => ({ ...(light ? LIGHTER : { type: HalfFloatType }), minFilter: LinearFilter, magFilter: LinearFilter })
+  /**
+   * Where the cases are drawn, with several samples a pixel: their bevels are thinner than one. `copy` is
+   * that picture with the samples averaged, for the plastic to bend; `shown`, for the last pass, is apart
+   * from it because `copy` is in use while only part of the picture is drawn.
+   */
+  function createCanvas(lighter = light) {
+    const how = { ...picture(), ...(lighter ? LIGHTER : {}), depthBuffer: false }
+    const [target, copy, shown] = [0, 1, 2].map(() => new WebGLRenderTarget(1, 1, how))
+    const own = () => ({ many: gl.createFramebuffer(), colour: gl.createRenderbuffer(), depth: gl.createRenderbuffer() })
+    const made = {
+      target, copy, shown, samples: 0, ...own(),
+      /** After the card was taken away. */
+      again: () => void Object.assign(made, own()),
+      /** Gives back all it took of the card. */
+      dispose() {
+        for (const t of [target, copy, shown]) t.dispose()
+        gl.deleteFramebuffer(made.many)
+        gl.deleteRenderbuffer(made.colour)
+        gl.deleteRenderbuffer(made.depth)
+      },
+      /** @param {number} w @param {number} h @param {number} samples @param {boolean} asks whether the card has to say if there was room @returns {boolean} false when it says there was not */
+      resize(w, h, samples, asks) {
+        for (const t of [target, copy, shown]) t.setSize(w, h)
+        // Missing from three's types; made for headsets, which bring their own framebuffer too. A new size forgets it.
+        ;/** @type {any} */ (renderer).setRenderTargetFramebuffer(target, made.many)
+        renderer.state.bindFramebuffer(gl.FRAMEBUFFER, made.many)
+        for (const [buffer, format, at] of /** @type {const} */ ([[made.colour, lighter ? gl.R11F_G11F_B10F : gl.RGBA16F, gl.COLOR_ATTACHMENT0], [made.depth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]])) {
+          gl.bindRenderbuffer(gl.RENDERBUFFER, buffer)
+          gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, w, h)
+          if (at === gl.COLOR_ATTACHMENT0) made.samples = gl.getRenderbufferParameter(gl.RENDERBUFFER, gl.RENDERBUFFER_SAMPLES)
+          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, buffer)
+        }
+        gl.bindRenderbuffer(gl.RENDERBUFFER, null)
+        const whole = !asks || gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+        renderer.initRenderTarget(copy)
+        renderer.initRenderTarget(shown)
+        return whole
+      }
+    }
+    return made
+  }
+  let fine = createCanvas()
+  /** For the first pictures of a movement, while the card wakes. */
+  let quick = light ? null : createCanvas(true)
+  /** Whether recreating `quick` failed at the current size and light mode: never retried until either changes. */
+  let quickFailed = false
+  /** The one being drawn on. */
+  let on = fine
+  const blurred = () => new WebGLRenderTarget(1, 1, { ...picture(), depthBuffer: false })
+  let [softA, half, softB] = [blurred(), blurred(), blurred()]
+
+  const pass = (/** @type {{ vertexShader: string, fragmentShader: string }} */ shader, /** @type {Record<string, { value: any }>} */ uniforms) => {
+    const mesh = new Mesh(full, new ShaderMaterial({ ...shader, uniforms, depthTest: false, depthWrite: false, blending: NoBlending }))
+    mesh.frustumCulled = false
+    return { scene: new Scene().add(mesh), uniforms }
+  }
+  const blur = pass(BLUR, { uFrom: { value: null }, uStep: { value: new Vector2() } })
+  const finish = pass(phone ? { ...FINISH, fragmentShader: `#define PHONE\n${FINISH.fragmentShader}` } : FINISH, { uSharp: { value: fine.shown.texture }, uSoft: { value: softA.texture }, uTexel: { value: new Vector2() }, uFade: { value: 1 }, uMist: { value: 1 }, uZoom: { value: new Vector3(1, 0, 0) } })
+  // The finished picture, where the screen has more pixels than are drawn.
+  const finished = new WebGLRenderTarget(1, 1, { depthBuffer: false })
+  const stretch = pass(STRETCH, { uFrom: { value: finished.texture }, uDrawn: { value: size }, uEdge: { value: 0.5 }, uSimply: { value: false } })
+  let stretched = false
+
+  // Puts back what was behind a case, as much as the case is gone.
+  const before = new ShaderMaterial({ ...BEFORE, uniforms: { uBefore: { value: fine.shown.texture }, uSize: { value: size }, uGone: { value: 0 } }, depthTest: false, depthWrite: false, transparent: true, blending: NormalBlending })
+  const veil = new Scene().add(Object.assign(new Mesh(full, before), { frustumCulled: false }))
+
+  lightRoom()
+  const camera = new PerspectiveCamera(42.7, 1, 1, 400)
+
+  /** The most samples a pixel can have on this card. */
+  const mostOf = () => /** @type {Int32Array | null} */ (gl.getInternalformatParameter(gl.RENDERBUFFER, light ? gl.R11F_G11F_B10F : gl.RGBA16F, gl.SAMPLES))?.[0] ?? 0 // a card that is away says nothing
+  let most = mostOf()
+  /** What the buffers were made for. */
+  let made = ''
+  /** The most samples the card has said there was room for. */
+  let room = 0
+  /** Whether the rings in the corners go without their lines. */
+  let fewer = false
+  /** The video settings that are drawn, and not made. */
+  const looked = { haze: true, detail: 0 }
+  /**
+   * The settings of the video menu that are drawn and not made: they hold from the next picture, with nothing to wait for.
+   * @param {{ shine?: 'off' | 'soft' | 'full', shadows?: 'off' | 'on', detail?: number }} how `detail`: the nearest cases drawn at their best, 0 for all
+   */
+  function look({ shine, shadows, detail }) {
+    if (shine) shared.uShine.value = shine === 'full' ? 1 : shine === 'soft' ? 0.5 : 0
+    if (shadows) looked.haze = shadows === 'on'
+    if (detail !== undefined) looked.detail = detail
+  }
+
+  /** Gives back the light buffer kept only for waking from rest; made again on the next movement that wants it. */
+  function shed() {
+    if (!quick) return
+    if (on === quick) on = fine
+    quick.dispose()
+    quick = null
+  }
+
+  /**
+   * Draws light or not from now on, as it would have from the start: the buffers are made again, of the other
+   * kind, at the next `resize`. @param {boolean} next @returns {boolean} whether it changed
+   */
+  function setLight(next) {
+    if (next === light) return false
+    light = next
+    for (const c of quick ? [fine, quick] : [fine]) c.dispose()
+    for (const t of [softA, half, softB]) t.dispose()
+    fine = createCanvas()
+    quick = light ? null : createCanvas(true)
+    quickFailed = false
+    on = fine
+    ;[softA, half, softB] = [blurred(), blurred(), blurred()]
+    finish.uniforms.uSharp.value = before.uniforms.uBefore.value = fine.shown.texture
+    finish.uniforms.uSoft.value = softA.texture
+    shared.uBehind.value = fine.copy.texture
+    most = mostOf()
+    made = ''
+    room = 0
+    quickFailed = false
+    return true
+  }
+
+  /** The shape of the window, at once. The buffers stay: while a window is being stretched the page stretches the picture, drawn for its new shape. */
+  function reshape() {
+    camera.aspect = (canvas.clientWidth || 1) / (canvas.clientHeight || 1)
+  }
+
+  /**
+   * Makes the buffers for the window as it is now, unless they already are. Heavy: once the window is still.
+   * @param {import('./quality.js').Level} level @returns {boolean} false when the card has no room for them
+   */
+  function resize({ sharp, samples: wished, clear = false, fullSize = false }) {
+    const samples = Math.min(wished, most)
+    reshape()
+    fewer = clear
+    const ratio = light ? Math.min(phone ? 3 : 2, window.devicePixelRatio || 1) : window.devicePixelRatio || 1
+    const w = canvas.clientWidth || 1
+    const h = canvas.clientHeight || 1
+    const wanted = [w, h, ratio, sharp, samples, fullSize].join()
+    if (lost || wanted === made) return true
+    made = wanted
+    quickFailed = false
+    const own = (w * h * ratio * ratio) / 1e6
+    const k = fineness(own, sharp, fullSize)
+    size.set(Math.round(w * ratio * k), Math.round(h * ratio * k))
+    // The canvas has the screen's pixels whatever the level. On a weak card the page itself stretches it.
+    const shows = ratio * (light ? Math.min(1, k) : shownOf(own))
+    stretched = !light && k < shownOf(own)
+    if (renderer.domElement.width !== Math.floor(w * shows) || renderer.domElement.height !== Math.floor(h * shows)) {
+      renderer.setPixelRatio(shows)
+      renderer.setSize(w, h, false)
+    }
+    // A slower frame must not let a pinch go past what the print can show when the
+    // phone draws at full quality again. Keep the PC's existing drawing dimensions.
+    if (phone) zoomPixels.set(w, h).multiplyScalar(ratio * fineness(own, 1)).floor()
+    else zoomPixels.set(renderer.domElement.width, renderer.domElement.height).min(size)
+    finished.setSize(stretched ? size.x : 1, stretched ? size.y : 1)
+    // Asking the card waits for all it has been given to do, half a second when it is slow. What has fitted once is not asked again.
+    const asks = size.x * size.y * samples > room
+    if (asks) while (gl.getError() !== gl.NO_ERROR); // not ours
+    let full = !fine.resize(size.x, size.y, samples, asks)
+    if (quick && !quick.resize(size.x, size.y, 2, asks)) full = true
+    half.setSize(Math.round((540 * w) / h), 540)
+    softA.setSize(Math.round((270 * w) / h), 270)
+    softB.setSize(Math.round((270 * w) / h), 270)
+    // With a pixel for each of the canvas's, there is nothing to average.
+    finish.uniforms.uTexel.value.set(1 / size.x, 1 / size.y).multiplyScalar(k > 1 ? 1 : 0)
+    // Only the lack of memory counts: after the card comes back, letting go of what it had is an error too.
+    if (asks) for (let e = gl.getError(); e !== gl.NO_ERROR; e = gl.getError()) full ||= e === gl.OUT_OF_MEMORY
+    room = full ? 0 : Math.max(room, size.x * size.y * samples)
+    return !full
+  }
+
+  // three makes its own things again when the card comes back; the buffers of many samples are ours.
+  canvas.addEventListener('webglcontextlost', () => taken?.())
+  canvas.addEventListener('webglcontextrestored', () => {
+    most = mostOf()
+    made = ''
+    room = 0
+    quickFailed = false
+    fine.again()
+    quick?.again()
+    lightRoom()
+    given?.()
+  })
+
+  /** Averages part of the picture: into `copy`, for a case's plastic to bend, or to be shown. @param {Rect} rect */
+  function keepBehind([x, y, w, h], into = on.copy) {
+    const averaged = /** @type {{ __webglFramebuffer: WebGLFramebuffer }} */ (renderer.properties.get(into)).__webglFramebuffer
+    renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, on.many)
+    renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, averaged)
+    gl.blitFramebuffer(x, y, x + w, y + h, x, y, x + w, y + h, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+    renderer.setRenderTarget(on.target)
+  }
+
+  const corner = new Vector3()
+  /** The pixels a case can touch, and `pad` half pictures more, or null when it is off screen. @param {Box3} box @param {number} [pad] @returns {Rect | null} */
+  function coverage(box, pad = 0) {
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
+    for (let i = 0; i < 8; i++) {
+      corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(caseMatrix)
+      if (corner.z > -camera.near) return [0, 0, size.x, size.y] // too near the eye to project
+      corner.project(camera)
+      x0 = Math.min(x0, corner.x)
+      x1 = Math.max(x1, corner.x)
+      y0 = Math.min(y0, corner.y)
+      y1 = Math.max(y1, corner.y)
+    }
+    const px = (/** @type {number} */ v, /** @type {number} */ s) => Math.min(1, Math.max(0, v * 0.5 + 0.5)) * s
+    const [ax, ay] = [px(x0 - pad, size.x), px(y0 - pad, size.y)].map(Math.floor)
+    const [bx, by] = [px(x1 + pad, size.x), px(y1 + pad, size.y)].map(Math.ceil)
+    return bx > ax && by > ay ? [ax, ay, bx - ax, by - ay] : null
+  }
+
+  /** What the plastic bends in from outside its case, in half pictures. */
+  const BENT = 0.04
+  /** The pixels some discs cover, and `pad` picture heights more. @param {Placed[]} cases @param {number} pad @returns {Rect} */
+  function aroundDiscs(cases, pad) {
+    const rects = cases.map((c) => (setMatrices(c), coverage(c.double ? (c.leaf ? FAN : DISC_BOX_DOUBLE) : DISC_BOX, BENT * scale))).filter((rect) => rect !== null)
+    if (!rects.length) return [0, 0, 0, 0]
+    const [x, y, w, h] = around(rects)
+    const more = Math.round(pad * size.y)
+    const [x0, y0] = [Math.max(0, x - more), Math.max(0, y - more)]
+    return [x0, y0, Math.min(size.x, x + w + more) - x0, Math.min(size.y, y + h + more) - y0]
+  }
+
+  const one = new Vector3(1, 1, 1)
+  const step = new Matrix4()
+  function setMatrices(/** @type {Placed} */ p) {
+    caseMatrix.compose(p.position, p.quaternion, one)
+    // `pivot`: the opened pair turns about its own middle, not the tray's.
+    if (p.pivot) caseMatrix.multiply(step.makeTranslation(p.pivot, 0, 0))
+    lidMatrix.copy(caseMatrix)
+    if (p.open > 0) {
+      lidMatrix.multiply(step.makeTranslation(HINGE_X, 0, 0)).multiply(step.makeRotationY(-Math.PI * p.open)).multiply(step.makeTranslation(-HINGE_X, 0, 0))
+    }
+    leafMatrix.copy(caseMatrix)
+    if (p.leaf) leafMatrix.multiply(step.makeTranslation(HINGE_X, 0, 0)).multiply(step.makeRotationY(-Math.PI * p.leaf)).multiply(step.makeTranslation(-HINGE_X, 0, 0))
+  }
+  /** What a case is drawn with: the model of two discs, when it is one and has been loaded. @param {Placed} c */
+  const modelFor = (c) => (c.double && models.double) || models.single
+
+  const eye = new Vector3()
+  const inverse = new Matrix4()
+  let drawn = 0
+  let scale = 1
+
+  /** The disc and the papers of the case the matrices are set for. @param {Placed} c */
+  function printed(c) {
+    const model = modelFor(c)
+    // In a case of two, the one that lies on the base is the second: the first hangs from the spine.
+    const twin = !c.bare && model.leafDisc !== null
+    shared.uPrint.value = twin ? c.skin.print2 ?? c.skin.print : c.skin.print
+    shared.uLabel.value = c.skin.label
+    const localEye = eye.set(0, 0, 0).applyMatrix4(inverse.copy(caseMatrix).invert())
+    const sideFacing = Math.abs(localEye.x) > Math.abs(localEye.z)
+    frontPaper.uniforms.uBlank.value = showFrontSpineLabel(Boolean(c.skin.front), sideFacing) ? 0 : 2
+    sidePaper.uniforms.uBlank.value = showSideSpineLabel(Boolean(c.skin.front), sideFacing) ? 0 : 2
+    // The double case is deeper; leave the print at the width of the single case.
+    sidePaper.uniforms.uWide.value = c.double ? (0.89 + DROP) / 0.89 : 1
+    shared.uSpin.value = twin ? c.spin2 ?? 0 : c.spin
+    bare.uniforms.uCard.value = c.skin.front ? 1 : 0
+    renderer.render(c.bare ? model.disc : model.solids, camera)
+    if (twin && model.leafDisc) {
+      shared.uPrint.value = c.skin.print
+      shared.uSpin.value = c.spin
+      renderer.render(model.leafDisc, camera)
+    }
+    if (c.skin.front && !c.bare) {
+      shared.uFront.value = c.skin.front
+      renderer.render(sheetOf, camera)
+      renderer.render(c.double && models.double ? trayCards.double : trayCards.single, camera)
+    }
+  }
+
+  /** A case in the picture. @typedef {import('./layers.js').Covers & { c: Placed, fade: number, small: boolean, lean: boolean, far: boolean }} Seen `lean`: not one of the nearest, drawn without the plastic's own lines; `far`: too small for the rings in its corners to be seen: it is drawn without them */
+  /**
+   * Draws a case, the matrices set for it. It stops where its plastic bends what is behind: the picture so
+   * far has to be in `copy`, and the matrices its own again. @param {Seen} seen @param {boolean} close @param {boolean} clear @param {boolean} printedFirst
+   */
+  function* drawCase({ c, rect, fade, small, lean, far }, close, clear, printedFirst) {
+    // `shown` is free until the end: the picture without this case waits there.
+    if (fade < 1) keepBehind(rect, on.shown)
+    if (!printedFirst) printed(c)
+    if (c.bare) return
+    const { pieces } = modelFor(c)
+    const fromFront = eye.set(0, 0, 0).applyMatrix4(inverse.copy(caseMatrix).invert()).z > 0
+    // Seen from inside, the ink lies on the plastic; from outside, the plastic covers it.
+    const inside = eye.set(0, 0, 0).applyMatrix4(inverse.copy(lidMatrix).invert()).z < LIST.z
+    // Far to near: the lid is in front of the tray that hangs from the spine, and that of the one that does not.
+    const order = pieces.leaf ? [pieces.body, pieces.leaf, pieces.lid] : [pieces.body, pieces.lid]
+    for (const piece of fromFront ? order : order.reverse()) {
+      shared.uBooklet.value = piece === pieces.lid && c.skin.front ? 1 : 0
+      renderer.render(!close && (lean || (fewer && piece !== pieces.lid)) ? piece.few : piece.lines, camera)
+      const list = piece === pieces.lid && c.open > 0.55 ? c.list : null
+      if (list) inkList(list, c.open)
+      const print = c.tall ? listOnItsSide : listPrint
+      if (list && !inside) renderer.render(print, camera)
+      if (small || (piece === pieces.lid && !close)) {
+        const drawn = /** @type {{ hollow: import('three').Scene, plain: import('three').Scene }} */ (far && piece !== pieces.lid ? /** @type {any} */ (piece).far : piece)
+        renderer.render(drawn.hollow, camera)
+        renderer.render(drawn.plain, camera)
+      } else {
+        yield
+        renderer.render(piece.surface, camera)
+      }
+      if (list && inside) renderer.render(print, camera)
+      // The marks go on the disc that sounds, after the plastic that lies over it.
+      const sounding = pieces.leaf && (c.playing ?? 0) === 0 ? pieces.leaf : pieces.body
+      if (piece === sounding && fromFront && showDiscGauge(Boolean(c.skin.front), c.open) && c.gauge && c.gauge.trackShows + c.gauge.volumeShows > 0) {
+        uRoll.value = c.tall ? (Math.PI / 2) * c.open : 0
+        uGauge.value.set(c.gauge.track, c.gauge.trackShows, c.gauge.volume, c.gauge.volumeShows)
+        gaugeInk.depthTest = Boolean(pieces.leaf && sounding === pieces.body)
+        renderer.render(pieces.leaf ? (sounding === pieces.leaf ? gaugeHung : gaugeLow) : gaugePrint, camera)
+      }
+    }
+    if (fade < 1) {
+      before.uniforms.uGone.value = 1 - fade
+      on.target.scissorTest = true
+      on.target.scissor.set(...rect)
+      renderer.setRenderTarget(on.target)
+      renderer.render(veil, flat)
+      on.target.scissorTest = false
+      renderer.setRenderTarget(on.target)
+    }
+  }
+
+  /** Points the eye as a view asks. @param {{ fov: number, wide: number, zoom: Zoom, slide?: number }} view as for `draw` */
+  function lookFrom(view) {
+    camera.fov = lensFor(view.fov, camera.aspect, view.wide)
+    // A longer lens stands further away: its depth range follows.
+    const away = standBack(view.fov)
+    camera.near = Math.max(4, away - 98)
+    camera.far = away + 175
+    camera.updateProjectionMatrix()
+    // The eye stays where it is and the picture grows: nothing turns nor changes its shape.
+    const { z, x, y } = view.zoom
+    camera.projectionMatrix.premultiply(step.set(z, 0, 0, x + z * (view.slide ?? 0), 0, z, 0, y, 0, 0, 1, 0, 0, 0, 0, 1))
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
+  }
+  /** Whether a closed case would be seen, or nearly: `pad` half pictures away. @param {Pick<Placed, 'position' | 'quaternion'>} pose @param {number} pad */
+  function inFrame(pose, pad) {
+    caseMatrix.compose(pose.position, pose.quaternion, one)
+    return coverage(boxOf(/** @type {Placed} */ (pose)), pad) !== null
+  }
+
+  /**
+   * @param {Placed[]} cases
+   * @param {{ fov: number, wide: number, fade: number, close: number, bend: number, dim: number, flat: number, zoom: Zoom, slide?: number, live?: boolean }} view `slide`: how far aside the whole picture goes, in half windows; `live`: one of many, in movement: it may be light while the card wakes; `wide`: the narrowest window it fits in, by its width over its height; `bend`: how much the plastic bends what is behind, from 0 to 1: only close up, as it moves what is seen through it, and every picture of a movement has to have each thing in its place; `flat`: how much the cases lie at their own depths on one plane, instead of around the viewer
+   * @param {Placed[]} [turned] when nothing but these discs moved since the last picture, only they are drawn again
+   */
+  function draw(cases, view, turned) {
+    if (lost || !made) return // the page can ask for a picture before there is anything to draw it on
+    renderer.info.reset()
+    lookFrom(view)
+    const { z } = view.zoom
+    scale = z
+    finish.uniforms.uZoom.value.set(z, view.zoom.x, view.zoom.y)
+    shared.uClose.value = view.close
+    shared.uDim.value = view.dim
+    shared.uBend.value = 0.0035 * view.bend * z
+    // Only what moves can be light: nobody sees it then. What stands still is always whole.
+    const far = howFar(cases, view.zoom)
+    lightness = view.live && !light && !quickFailed && !turned ? waking.next(performance.now(), far) : 0
+    if (lightness > 1 && !quick) {
+      quick = createCanvas(true)
+      while (gl.getError() !== gl.NO_ERROR);
+      let ok = quick.resize(size.x, size.y, 2, true)
+      for (let e = gl.getError(); e !== gl.NO_ERROR; e = gl.getError()) if (e === gl.OUT_OF_MEMORY) ok = false
+      if (!ok) {
+        quick.dispose()
+        quick = null
+        quickFailed = true
+        lightness = 0
+      }
+    }
+    on = lightness > 1 && quick ? quick : fine
+    shared.uBehind.value = on.copy.texture
+    finish.uniforms.uSharp.value = before.uniforms.uBefore.value = on.shown.texture
+    stretch.uniforms.uSimply.value = lightness > 0
+    const changed = turned ? aroundDiscs(turned, 0.02 * z) : null
+    // Near the edge of what is drawn the plastic bends in an old picture: that rim is not shown.
+    const part = turned ? aroundDiscs(turned, 0.08 * z) : null
+    on.target.scissorTest = Boolean(part)
+    if (part) on.target.scissor.set(...part)
+    renderer.setRenderTarget(on.target)
+    renderer.setClearColor(new Color(0, 0, 0), 1)
+    renderer.clear()
+    drawn = 0
+    const depth = (/** @type {Vector3} */ p) => (p.x * p.x + p.y * p.y) * (1 - view.flat) + p.z * p.z
+    const order = [...cases].sort((a, b) => depth(b.position) - depth(a.position))
+    // One case close up is cheap, and the whole picture: that one bends what is behind.
+    const clear = !view.close
+    /** @type {Seen[]} */
+    const seen = []
+    for (const c of order) {
+      setMatrices(c)
+      const box = c.open > 0.01 ? (c.double ? SWEEP_DOUBLE : SWEEP) : boxOf(c)
+      const rect = coverage(box, BENT * z)
+      c.seen = Boolean(rect)
+      const fade = c.fade ?? 1
+      if (!rect || fade < 0.004 || (part && !touch(rect, part))) continue
+      seen.push({ c, rect, own: coverage(box) ?? rect, fade, alone: fade < 1, small: clear || phone || (rect[3] < SMALL * size.y && c.open === 0), lean: false, far: false })
+    }
+    drawn = seen.length
+    // The cases are in order, the farthest first: the last few are the nearest.
+    if (looked.detail > 0) for (let i = 0; i < seen.length - looked.detail; i++) seen[i].lean = true
+    for (const s of seen) s.far = !view.close && (s.lean || (s.c.open === 0 && s.rect[3] < FAR * size.y))
+    // With nothing to bend, discs and papers can go first, the nearest before: the card skips what they cover.
+    const first = clear && seen.every((s) => !s.alone) // what goes away has to show what is behind it
+    if (first) for (const { c } of [...seen].reverse()) {
+      setMatrices(c)
+      printed(c)
+    }
+    for (const layer of inLayers(seen)) {
+      // All of them up to where their plastic needs the picture so far, which is copied once for all; and on.
+      let going = layer.map((s) => ({ s, steps: drawCase(s, view.close === 1, clear, first) }))
+      for (;;) {
+        going = going.filter(({ s, steps }) => {
+          setMatrices(s.c)
+          shared.uFocus.value = s.c.focus ?? 0
+          return !steps.next().done
+        })
+        if (!going.length) break
+        keepBehind(around(going.map(({ s }) => s.rect)))
+      }
+    }
+    // With time to spare but not yet awake: work for nothing, or the card stays as it is, too slow for a whole picture.
+    if (lightness === 2) for (let i = 0; i < CALLS; i++) keepBehind([0, 0, size.x, size.y])
+    keepBehind(changed ?? [0, 0, size.x, size.y], on.shown)
+    if (phone) gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]) // nor are the tiles kept: the next picture starts empty
+    const haze = !view.close && looked.haze
+    if (haze) {
+      const { uFrom, uStep } = blur.uniforms
+      const run = (/** @type {WebGLRenderTarget} */ from, /** @type {WebGLRenderTarget} */ to, /** @type {number} */ x, /** @type {number} */ y) => {
+        uFrom.value = from.texture
+        uStep.value.set(x / to.width, y / to.height)
+        renderer.setRenderTarget(to)
+        renderer.render(blur.scene, flat)
+      }
+      run(on.shown, half, 0.4, 0.4) // a step of its own, or thin bright lines break up
+      run(half, softB, 1, 0)
+      run(softB, softA, 0, 1)
+    }
+    finish.uniforms.uMist.value = haze ? 1 : 0
+    finish.uniforms.uFade.value = view.fade
+    show()
+    if (lightness) watch(lightness)
+  }
+
+  const waking = createWaking()
+  /** Of the last picture. @type {import('./waking.js').Step} */
+  let lightness = 0
+  /** Sees whether the picture just asked for is done soon. @param {import('./waking.js').Step} step */
+  function watch(step) {
+    const sync = /** @type {WebGLSync} */ (gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0))
+    gl.flush()
+    setTimeout(() => {
+      if (lost) return
+      waking.done(step, gl.clientWaitSync(sync, 0, 0) !== gl.TIMEOUT_EXPIRED)
+      gl.deleteSync(sync)
+    }, SOON)
+  }
+
+  /** Where everything was in the last picture. @type {{ position: Vector3, quaternion: import('three').Quaternion, open: number }[]} */
+  let were = []
+  let wasZoom = [1, 0, 0]
+  /** How far from where it was is what moved most, by what the eye follows and does not look at: about a pixel. @param {Placed[]} cases @param {Zoom} zoom */
+  function howFar(cases, { z, x, y }) {
+    let far = cases.length === were.length ? (Math.abs(z / wasZoom[0] - 1) + Math.abs(x - wasZoom[1]) + Math.abs(y - wasZoom[2])) / 0.002 : Infinity
+    if (far < Infinity) cases.forEach((c, i) => {
+      const was = were[i]
+      far = Math.max(far, c.position.distanceTo(was.position) / 0.045, c.quaternion.angleTo(was.quaternion) / 0.003, Math.abs(c.open - was.open) / 0.002)
+    })
+    were = cases.map(({ position, quaternion, open }) => ({ position, quaternion, open }))
+    wasZoom = [z, x, y]
+    return far
+  }
+
+  /** The finished picture on the canvas. */
+  function show() {
+    renderer.setRenderTarget(stretched ? finished : null)
+    renderer.render(finish.scene, flat)
+    if (!stretched) return
+    renderer.setRenderTarget(null)
+    renderer.render(stretch.scene, flat)
+  }
+
+  /** @param {NonNullable<typeof models.double>} m */
+  const groupsOf = (m) => [
+    m.solids, m.disc, ...(m.leafDisc ? [m.leafDisc] : []),
+    ...Object.values(m.pieces).flatMap((p) => (p ? [p.lines, p.few, p.surface, p.plain, p.hollow, ...('far' in p ? [p.far.hollow, p.far.plain] : [])] : []))
+  ]
+  const groups = [...groupsOf(models.single), ...(models.double ? groupsOf(models.double) : []), sheetOf, listPrint, gaugePrint, ...(models.double ? [gaugeHung, gaugeLow] : [])]
+  /** The card's programs, made while the covers load: made when first needed, one stops the picture for a tenth of a second. */
+  function compile() {
+    renderer.setRenderTarget(on.target)
+    const all = groups.map((scene) => renderer.compileAsync(scene, camera))
+    all.push(renderer.compileAsync(blur.scene, flat), renderer.compileAsync(veil, flat))
+    renderer.setRenderTarget(null)
+    all.push(renderer.compileAsync(finish.scene, flat), renderer.compileAsync(stretch.scene, flat))
+    return Promise.all(all)
+  }
+  /** Draws a case with each, from near and from far, under the first picture: the card's driver finishes a program when something is first drawn with it. */
+  function warm() {
+    camera.updateProjectionMatrix()
+    caseMatrix.makeTranslation(0, 0, -40)
+    lidMatrix.copy(caseMatrix)
+    for (const close of [1, 0]) {
+      shared.uClose.value = close
+      finish.uniforms.uMist.value = 1 - close
+      for (const canvas of quick ? [quick, fine] : [fine]) {
+        on = canvas
+        renderer.setRenderTarget(on.target)
+        for (const scene of groups) renderer.render(scene, camera)
+        renderer.render(veil, flat)
+        show()
+      }
+    }
+  }
+
+  /** On their way to the card, the first first. `gone`: its pixels of some rows already are there. @type {{ texture: DataTexture, on: WebGLTexture | null, gone: number, done: () => void }[]} */
+  const sending = []
+  /**
+   * Gives a texture to the card in parts, as `feed` is called: whole, a large one holds the picture back.
+   * @param {DataTexture} texture @param {boolean} [first] before the ones that wait @returns {Promise<void>} once it can be drawn, or was thrown away
+   */
+  const send = (texture, first = false) => new Promise((done) => {
+    texture.source.dataReady = false
+    const one = { texture, on: null, gone: 0, done }
+    if (first) sending.unshift(one)
+    else sending.push(one)
+    texture.addEventListener('dispose', () => {
+      if (sending.includes(one)) sending.splice(sending.indexOf(one), 1)
+      done()
+    })
+  })
+  /** @param {number} bytes how much goes now, about @returns {boolean} whether there is more */
+  function feed(bytes) {
+    while (bytes > 0 && sending.length && !lost) {
+      const [one] = sending
+      const { texture } = one
+      const { data, width, height } = /** @type {{ data: Uint8Array, width: number, height: number }} */ (texture.image)
+      const held = () => /** @type {{ __webglTexture?: WebGLTexture }} */ (renderer.properties.get(texture)).__webglTexture ?? null
+      if (!one.on || held() !== one.on) {
+        renderer.initTexture(texture) // its room, still empty
+        Object.assign(one, { on: held(), gone: 0 })
+      }
+      renderer.state.bindTexture(gl.TEXTURE_2D, one.on)
+      const rows = Math.min(height - one.gone, Math.max(1, Math.ceil(Math.min(bytes, 1 << 20) / (width * 4))))
+      for (const [what, value] of [[gl.UNPACK_FLIP_Y_WEBGL, 0], [gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0], [gl.UNPACK_ALIGNMENT, 4]]) gl.pixelStorei(what, value)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, one.gone, width, rows, gl.RGBA, gl.UNSIGNED_BYTE, data, one.gone * width * 4)
+      one.gone += rows
+      bytes -= rows * width * 4
+      if (one.gone < height) continue
+      if (texture.generateMipmaps) gl.generateMipmap(gl.TEXTURE_2D)
+      texture.source.dataReady = true
+      sending.shift()
+      one.done()
+    }
+    return sending.length > 0
+  }
+
+  const ray = new Ray()
+  const hit = new Vector3()
+  /** Points `ray` from the eye through a point of the page, in a piece's own coordinates. @param {number} x @param {number} y @param {Matrix4} matrix */
+  function aim(x, y, matrix) {
+    ray.origin.set(0, 0, 0)
+    ray.direction.set((x / canvas.clientWidth) * 2 - 1, 1 - (y / canvas.clientHeight) * 2, 0.5).unproject(camera).normalize()
+    ray.applyMatrix4(inverse.copy(matrix).invert())
+  }
+  /** The nearest case under a point of the page, or -1. @param {Placed[]} cases @param {number} x @param {number} y */
+  function pick(cases, x, y) {
+    let best = -1
+    let near = Infinity
+    cases.forEach((c, i) => {
+      setMatrices(c)
+      aim(x, y, caseMatrix)
+      for (const box of c.open > 0.5 ? [boxOf(c), OPEN_LID, ...(c.double ? [FAN] : [])] : [boxOf(c)]) {
+        if (!ray.intersectBox(box, hit)) continue
+        const d = hit.applyMatrix4(caseMatrix).length()
+        if (d < near) {
+          near = d
+          best = i
+        }
+      }
+    })
+    return best
+  }
+
+  /**
+   * A point of the page on the plane of one of a case's discs, from its centre, and how far along the ray that is. The first disc of a case of
+   * two hangs from the spine; the second lies lower. @param {Placed} c @param {number} x @param {number} y @param {number} [which] 0 or 1
+   */
+  function fromDisc(c, x, y, which = 0) {
+    setMatrices(c)
+    const hung = Boolean(c.double && models.double) && which === 0
+    aim(x, y, hung ? leafMatrix : caseMatrix)
+    const level = c.double && models.double && which === 1 ? 0.16 - DROP : 0.16
+    const far = (level - ray.origin.z) / ray.direction.z
+    hit.copy(ray.origin).addScaledVector(ray.direction, far)
+    return { x: hit.x - DISC.x, y: hit.y - DISC.y, far }
+  }
+  /** Which of a case's discs is under a point of the page, the nearer when two are: 0 or 1, or -1 when none is. @param {Placed} c @param {number} x @param {number} y */
+  function discUnder(c, x, y) {
+    let best = -1
+    let near = Infinity
+    for (const which of c.double && models.double ? [0, 1] : [0]) {
+      const at = fromDisc(c, x, y, which)
+      if (Math.hypot(at.x, at.y) < DISC_RADIUS && at.far > 0 && at.far < near) [best, near] = [which, at.far]
+    }
+    return best
+  }
+  /** Whether a point of the page is on one of a case's discs. @param {Placed} c @param {number} x @param {number} y */
+  const onDisc = (c, x, y) => discUnder(c, x, y) >= 0
+  /** Where a point of the page is round a case's disc: `turn`, from the top and to the right, 0 to 1; `near`: whether it is by the ring that tells how far the track is. Null from behind. @param {Placed} c @param {number} x @param {number} y @param {number} [which] of two discs, 0 or 1 */
+  function roundDisc(c, x, y, which = 0, slack = 0.6) {
+    const at = fromDisc(c, x, y, which)
+    if (ray.direction.z >= 0) return null
+    if (c.double && models.double) {
+      const other = fromDisc(c, x, y, which === 0 ? 1 : 0)
+      if (other.far > 0 && other.far < at.far && Math.hypot(other.x, other.y) < DISC_RADIUS) return null
+    }
+    const far = Math.hypot(at.x, at.y)
+    const up = c.tall ? (Math.PI / 2) * c.open : 0
+    return { turn: (((Math.atan2(at.x, at.y) - up) / (2 * Math.PI)) % 1 + 1) % 1, radius: far / DISC_RADIUS, near: Math.abs(far - RING) < slack }
+  }
+
+  /** The point of the track list under a point of the page, or null: off it, behind the tray or seen from outside. @param {Placed} c @param {number} x @param {number} y */
+  function onList(c, x, y) {
+    setMatrices(c)
+    aim(x, y, caseMatrix)
+    const tray = ray.intersectBox(boxOf(c), hit) ? hit.distanceTo(ray.origin) : Infinity
+    aim(x, y, lidMatrix)
+    const far = (LIST.z - ray.origin.z) / ray.direction.z
+    if (ray.origin.z > LIST.z || far < 0 || far > tray) return null
+    hit.copy(ray.origin).addScaledVector(ray.direction, far)
+    const at = { x: LIST.left - hit.x, y: LIST.top - hit.y }
+    if (!(at.x > 0 && at.x < PRINT.width && at.y > 0 && at.y < PRINT.height)) return null
+    return c.tall ? onItsSide(at) : at
+  }
+
+  /**
+   * Where a case's disc is and its diameter without zoom, at full quality on a phone.
+   * @param {Placed} c @returns {{ x: number, y: number, size: number }}
+   */
+  function discAt(c) {
+    setMatrices(c)
+    const at = (/** @type {number} */ dx, /** @type {number} */ dy) => new Vector3(DISC.x + dx, DISC.y + dy, 0.16).applyMatrix4(caseMatrix).project(camera)
+    const [w, h] = [zoomPixels.x / 2, zoomPixels.y / 2]
+    let widest = 0
+    for (let a = 0; a < Math.PI; a += Math.PI / 8) {
+      const [dx, dy] = [Math.cos(a) * DISC_RADIUS, Math.sin(a) * DISC_RADIUS]
+      const [p, q] = [at(dx, dy), at(-dx, -dy)]
+      widest = Math.max(widest, Math.hypot((p.x - q.x) * w, (p.y - q.y) * h))
+    }
+    const { x, y } = at(0, 0)
+    return { x, y, size: widest / scale }
+  }
+
+  /**
+   * How the page sees the plane of a text on a case: each way of the plane, and its first point, as
+   * x, y and what both are divided by. Null behind the eye. @param {Placed} c @param {import('./views/pose.js').Spot} spot
+   */
+  function planeOf(c, { at, right, up }) {
+    setMatrices(c)
+    const seen = (/** @type {[number, number, number]} */ v, /** @type {0 | 1} */ w) => {
+      const p = new Vector4(...v, w).applyMatrix4(caseMatrix).applyMatrix4(camera.projectionMatrix)
+      return new Vector3(((p.x + p.w) / 2) * canvas.clientWidth, ((p.w - p.y) / 2) * canvas.clientHeight, p.w)
+    }
+    const from = seen(at, 1)
+    return from.z > camera.near ? { from, right: seen(right, 0), up: seen(up, 0) } : null
+  }
+
+  /** The point of a case's own plane in the middle of the page: what is being looked at. Null when it is edge on. @param {Placed} c @returns {[number, number, number] | null} */
+  function lookedAt(c) {
+    setMatrices(c)
+    aim(canvas.clientWidth / 2, canvas.clientHeight / 2, caseMatrix)
+    if (Math.abs(ray.direction.z) < 0.05) return null
+    hit.copy(ray.origin).addScaledVector(ray.direction, (0.16 - ray.origin.z) / ray.direction.z)
+    const left = c.open > 0.5 ? OPEN_LID.min.x : BOX.min.x
+    return [Math.max(left, Math.min(BOX.max.x, hit.x)), Math.max(BOX.min.y, Math.min(BOX.max.y, hit.y)), 0.16]
+  }
+
+  /** Where a point of a case is in the picture without the zoom, from -1 to 1. @param {Placed} c @param {[number, number, number]} point */
+  function inPicture(c, point) {
+    setMatrices(c)
+    corner.set(...point).applyMatrix4(caseMatrix).project(camera)
+    const [z, x, y] = finish.uniforms.uZoom.value.toArray()
+    return { x: (corner.x - x) / z, y: (corner.y - y) / z }
+  }
+
+  /**
+   * The part of the picture some cases take, as it is without the zoom: left, bottom, right and top, from -1 to 1.
+   * @param {Placed[]} cases @returns {[number, number, number, number]}
+   */
+  function extent(cases) {
+    let [x0, y0, x1, y1] = [1, 1, -1, -1]
+    const [z, x, y] = finish.uniforms.uZoom.value.toArray()
+    for (const c of cases) {
+      setMatrices(c)
+      for (const box of c.open > 0.5 ? [boxOf(c), OPEN_LID, ...(c.double ? [FAN] : [])] : c.words ? [boxOf(c), WORDS] : [boxOf(c)]) {
+        for (let i = 0; i < 8; i++) {
+          corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(caseMatrix)
+          if (corner.z > -camera.near) continue
+          corner.project(camera)
+          const [px, py] = [(corner.x - x) / z, (corner.y - y) / z]
+          ;[x0, y0, x1, y1] = [Math.min(x0, px), Math.min(y0, py), Math.max(x1, px), Math.max(y1, py)]
+        }
+      }
+    }
+    return [Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1)]
+  }
+
+  return { get modest() { return light }, setLight, shed, hasQuick: () => Boolean(quick), card: name, look, lookFrom, inFrame, draw, compile, warm, send, feed, reshape, extent, planeOf, lookedAt, inPicture, pick, onDisc, discUnder, roundDisc, discAt, onList, resize, renderer, anisotropy, size, drawn: () => drawn, videoState: () => ({ ...looked, shine: shared.uShine.value, clear: fewer, light, samples: fine.samples, maxSamples: most }), /** Whether the last picture was light: one more has to come. */ light: () => lightness > 0 }
+}
