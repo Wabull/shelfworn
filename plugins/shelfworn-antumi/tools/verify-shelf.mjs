@@ -238,6 +238,8 @@ async function compare({ runDir, bundle, pluginPageType, fixtures, request }) {
         await page.setViewportSize({ width: 690, height: 760 })
         assert.match(await caption.innerText(), /Twin Horizons/)
         await scoped.locator('#sw-open[aria-pressed="true"]').waitFor()
+        // Expanded art textures and the resize pose may settle after the open button changes.
+        await page.waitForTimeout(2200)
         await page.screenshot({ path: join(evidence, name + '-wide.png') })
         await play.click()
         await scoped.locator('#sw-play[aria-label="Pause"]').waitFor()
