@@ -1390,7 +1390,9 @@ export async function mountLocalPanel(rootEl, {
       }
     }
 
-    if ((moving || snapshot.playing || gaugeUi.ringDragging) && !disposed && !isDocHidden()) {
+    // Only a disc on view turns: with the case shut, music needs no pictures.
+    const turning = snapshot.playing && snapshot.opened && snapshot.playingAlbumId === snapshot.album?.id
+    if ((moving || turning || gaugeUi.ringDragging) && !disposed && !isDocHidden()) {
       rafId = window.requestAnimationFrame(frame)
     } else {
       lastFrameMs = 0

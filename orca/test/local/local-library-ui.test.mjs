@@ -236,6 +236,7 @@ function installDom(t, request, stageRect = { width: 360, height: 640 }) {
       rafQueue.clear()
       for (const [, cb] of entries) { cb(100 + steps * 20); steps++ }
     }
+    return rafQueue.size
   }
   return { stageRect, flush }
 }
@@ -406,6 +407,14 @@ test('mountLocalPanel: multi-case 3D shelf, double.glb leaf swing, single-click 
   // Multi-case 3D shelf draws neighbor cases (not just 1 lone case).
   const shelfFrame = drawnFrames.at(-1)
   assert.ok(shelfFrame.cases.length >= 2, `multi-case 3D shelf drew ${shelfFrame.cases.length} cases`)
+
+  // With the case shut nothing turns: once the shelf is still, music alone asks for no more frames.
+  assert.ok(handle.flow)
+  handle.flow.onPlayerChanged({ playing: true, albumId: ALBUM_A.id, trackId: TRACKS_BY_ALBUM[ALBUM_A.id][0].id })
+  let waiting = 1
+  for (let i = 0; i < 50 && waiting; i++) waiting = flush()
+  assert.equal(waiting, 0, 'a shut case draws nothing while music plays')
+  handle.flow.onPlayerChanged({ playing: false, albumId: null, trackId: null })
 
   // Human view labels from WORDS.en (Cascade, Wave, Shelf, Arc, Crate, Floor)
   const stageEl = findById(rootEl, 'local-stage')
