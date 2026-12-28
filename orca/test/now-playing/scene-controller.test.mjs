@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { computeCaseFraming, createSceneController, SPIN_WHIRL } from '../../panel/src/now-playing/scene-controller.js'
+import { computeCaseFraming, createSceneController, partUnder, SPIN_WHIRL } from '../../panel/src/now-playing/scene-controller.js'
 
 test('computeCaseFraming keeps entire jewel case inside frame at 240, 320, 400 CSS px (closed, mid-swing, open)', () => {
   const viewports = [
@@ -24,6 +24,20 @@ test('computeCaseFraming keeps entire jewel case inside frame at 240, 320, 400 C
       assert.ok(f.position.z < -15, `${vp.w}x${vp.h} open=${open}: safe camera distance`)
     }
   }
+})
+
+test('partUnder tells the disc from the rest of the case and from nothing, upright and lying', () => {
+  // Upright, the disc is in the upper half and the cover in the lower one; lying, it is on the right.
+  const tall = { width: 383, height: 745, open: 1 }
+  assert.equal(partUnder({ ...tall, x: 191, y: 210 }), 'disc')
+  assert.equal(partUnder({ ...tall, x: 191, y: 540 }), 'case')
+  assert.equal(partUnder({ ...tall, x: 191, y: 8 }), '')
+  assert.equal(partUnder({ ...tall, x: 4, y: 372 }), '')
+  const wide = { width: 600, height: 300, open: 1 }
+  assert.equal(partUnder({ ...wide, x: 430, y: 150 }), 'disc')
+  assert.equal(partUnder({ ...wide, x: 170, y: 150 }), 'case')
+  assert.equal(partUnder({ ...tall, x: 191, y: 372, open: 0 }), 'case')
+  assert.equal(partUnder({ ...tall, x: 191, y: 60, open: 0 }), '')
 })
 
 test('case starts open and disc eases through play, pause and resume with an immediate reduced-motion stop', () => {

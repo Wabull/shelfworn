@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { EventEmitter, once } from 'node:events'
-import { mkdtemp, realpath, rmdir, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -161,6 +161,21 @@ test('fixed identity refuses tampered and unlisted files', async () => {
     await unlink(extra).catch(() => {})
     await rmdir(folder)
   }
+})
+
+test('fixed identity works below a link and refuses a folder that is one', async t => {
+  const base = await mkdtemp(join(testDir, 'identity-link-'))
+  t.after(() => rm(base, { recursive: true, force: true }))
+  const kind = process.platform === 'win32' ? 'junction' : 'dir'
+  const folder = join(base, 'bin')
+  await mkdir(folder)
+  await writeFile(join(folder, 'Shelfworn.Media.exe'), 'inert content')
+  const digests = { 'Shelfworn.Media.exe': createHash('sha256').update('inert content').digest('hex') }
+  await symlink(base, join(base, 'alias'), kind)
+  await symlink(folder, join(base, 'linked-bin'), kind)
+  const real = await realpath(join(folder, 'Shelfworn.Media.exe'))
+  assert.equal(await verifiedExecutable(join(base, 'alias', 'bin'), digests), real)
+  await assert.rejects(verifiedExecutable(join(base, 'linked-bin'), digests), { code: 'unavailable' })
 })
 
 test('an oversized stdio frame closes the helper connection without forwarding data', async () => {

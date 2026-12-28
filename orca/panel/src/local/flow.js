@@ -217,10 +217,8 @@ export function createLocalFlow({ bridge, player, onChange = () => {} }) {
       return snapshot()
     }
 
+    // Looking at another album leaves the music on, as in Shelfworn; only another folder stops it.
     const token = ++selectionToken
-    await stopPlayback()
-    if (token !== selectionToken) return snapshot()
-
     const nextTracks = await bridge.tracks(nextAlbum.id)
     if (token !== selectionToken) return snapshot()
 
@@ -232,6 +230,12 @@ export function createLocalFlow({ bridge, player, onChange = () => {} }) {
     layout = listLayout(tracks.length, discCountsOf(discs, tracks.length))
     lengths = null
     selectedIndex = tracks.length ? 0 : -1
+    // Back at the album that sounds, its own track and disc are the ones shown.
+    const sounding = nowState.albumId === album.id ? rowOfTrack(nowState.trackId) : -1
+    if (sounding >= 0) {
+      selectedIndex = sounding
+      syncDiscToIndex(sounding)
+    }
     opened = Boolean(open && tracks.length > 0)
     notice = ''
     changed()
@@ -388,16 +392,25 @@ export function createLocalFlow({ bridge, player, onChange = () => {} }) {
     return playIndex(idx >= 0 ? idx : 0)
   }
 
+  /** Whether a paused track is what play goes on with: any on the shelf, only its own disc in an open case. */
+  function pausedHere() {
+    if (nowState.playing || !nowState.trackId) return false
+    if (!opened) return true
+    return nowState.albumId === album?.id &&
+      (discs.length <= 1 || discOfTrack(tracks, nowState.trackId) === activeDiscIndex)
+  }
+
+  /** Pauses whatever sounds and goes on with what was paused, open or closed. False when there is nothing to do. */
   async function playOrPause() {
-    if (!album || !opened || selectedIndex < 0) return
-    const track = tracks[selectedIndex]
     if (nowState.playing) {
       await player.pause()
-    } else if (nowState.albumId === album.id && nowState.trackId === track?.id) {
-      await player.resume()
-    } else {
-      await playSelected()
+      return true
     }
+    if (pausedHere()) {
+      await player.resume()
+      return true
+    }
+    return playSelected()
   }
 
   /** @param {number} seconds */

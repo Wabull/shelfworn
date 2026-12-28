@@ -14,12 +14,15 @@ import { createSkin, DEFAULT_SKIN } from '../../../../src/skin.js'
 import { pull } from '../../../../src/spring.js'
 import { VIEWS } from '../../../../src/views/index.js'
 import { languageFor, WORDS } from '../../../../src/words.js'
+import { setButtonIcon } from '../shared/icons.js'
 import { mapFolderError, mapMediaTrouble } from '../shared/media-errors.js'
+import { createQuiet } from '../shared/quiet.js'
 import { decodeCover, listMaskPixels, paintCoverThumb, renderLocalList as defaultRenderLocalList, renderLocalTextures as defaultRenderLocalTextures } from './artwork.js'
 import { createLocalBridge } from './bridge.js'
 import { createLocalFlow } from './flow.js'
 import { mountHolidayCard } from './holiday-card.js'
 import { createLocalPlayer as defaultCreateLocalPlayer } from './player.js'
+import { recall, remember } from './remember.js'
 import { bindLocalScratch } from './scratch.js'
 import {
   createLocalStage as defaultCreateLocalStage,
@@ -28,6 +31,7 @@ import {
   neighborRange,
   sidebarShelfFrame
 } from './stage-wrapper.js'
+import { createWheelSteps } from './wheel.js'
 
 const MAX_COVER_CACHE = 64
 const MAX_COVER_WARM_COUNT = 16
@@ -36,6 +40,9 @@ const MAX_SHELF_SKINS = 24
 const VOLUME_STEP = 0.05
 const SEEK_STEP_SECONDS = 5
 const DRAG_THRESHOLD_PX = 6
+// A notch of a wheel is 80 to 120 pixels: one disc, or 4 to 6% of the volume.
+const WHEEL_DISC_PX = 72
+const WHEEL_VOLUME_PX = 20
 
 /** @param {number} value @param {number} goal @param {number} rate @param {number} dt */
 const toward = (value, goal, rate, dt) =>
@@ -43,72 +50,6 @@ const toward = (value, goal, rate, dt) =>
 
 /** @param {unknown} error */
 const errMsg = (error) => (error instanceof Error ? error.message : String(error ?? ''))
-
-const SVG_NS = 'http://www.w3.org/2000/svg'
-
-/** @type {Record<string, Array<[string, Record<string, string>]>>} */
-const ICONS = {
-  prev: [
-    ['rect', { x: '3', y: '3', width: '1.6', height: '10', rx: '0.8', fill: 'currentColor' }],
-    ['path', { d: 'M12.6 3.5a.7.7 0 0 1 1.05.61v7.78a.7.7 0 0 1-1.05.61L5.85 8.61a.7.7 0 0 1 0-1.22L12.6 3.5Z', fill: 'currentColor' }]
-  ],
-  next: [
-    ['path', { d: 'M3.4 3.5a.7.7 0 0 0-1.05.61v7.78a.7.7 0 0 0 1.05.61l6.75-3.89a.7.7 0 0 0 0-1.22L3.4 3.5Z', fill: 'currentColor' }],
-    ['rect', { x: '11.4', y: '3', width: '1.6', height: '10', rx: '0.8', fill: 'currentColor' }]
-  ],
-  play: [
-    ['path', { d: 'M5.2 3.1a.75.75 0 0 1 1.13-.65l7.2 4.4a.75.75 0 0 1 0 1.3l-7.2 4.4a.75.75 0 0 1-1.13-.65V3.1Z', fill: 'currentColor' }]
-  ],
-  pause: [
-    ['rect', { x: '4', y: '3', width: '2.7', height: '10', rx: '0.9', fill: 'currentColor' }],
-    ['rect', { x: '9.3', y: '3', width: '2.7', height: '10', rx: '0.9', fill: 'currentColor' }]
-  ],
-  volume: [
-    ['path', { d: 'M2.5 6.2h2.4l3.3-2.7a.5.5 0 0 1 .8.4v8.2a.5.5 0 0 1-.8.4L4.9 9.8H2.5a.8.8 0 0 1-.8-.8V7a.8.8 0 0 1 .8-.8Z', fill: 'currentColor' }],
-    ['path', { d: 'M11.2 5.7a3.2 3.2 0 0 1 0 4.6', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.35', 'stroke-linecap': 'round' }],
-    ['path', { d: 'M13 4a5.6 5.6 0 0 1 0 8', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.35', 'stroke-linecap': 'round' }]
-  ],
-  muted: [
-    ['path', { d: 'M2.5 6.2h2.4l3.3-2.7a.5.5 0 0 1 .8.4v8.2a.5.5 0 0 1-.8.4L4.9 9.8H2.5a.8.8 0 0 1-.8-.8V7a.8.8 0 0 1 .8-.8Z', fill: 'currentColor' }],
-    ['path', { d: 'M11.1 6.1l3.2 3.8M14.3 6.1l-3.2 3.8', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round' }]
-  ],
-  chevronLeft: [
-    ['path', { d: 'M10 3.5 5.5 8 10 12.5', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]
-  ],
-  chevronRight: [
-    ['path', { d: 'M6 3.5 10.5 8 6 12.5', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]
-  ]
-}
-
-/** @param {string} tag */
-function createSvgNode(tag) {
-  return typeof document.createElementNS === 'function'
-    ? document.createElementNS(SVG_NS, tag)
-    : document.createElement(tag)
-}
-
-/** @param {string} name */
-function makeIcon(name) {
-  const svg = createSvgNode('svg')
-  svg.setAttribute('viewBox', '0 0 16 16')
-  svg.setAttribute('aria-hidden', 'true')
-  svg.setAttribute('focusable', 'false')
-  for (const [tag, attrs] of ICONS[name] ?? []) {
-    const child = createSvgNode(tag)
-    for (const [k, v] of Object.entries(attrs)) child.setAttribute(k, v)
-    svg.append(child)
-  }
-  return svg
-}
-
-/** @param {HTMLElement} button @param {string} iconName */
-function setButtonIcon(button, iconName) {
-  if (button.dataset?.icon === iconName) return
-  button.textContent = ''
-  if (Array.isArray(button.children)) button.children.length = 0
-  button.append(makeIcon(iconName))
-  if (button.dataset) button.dataset.icon = iconName
-}
 
 /**
  * @template {keyof HTMLElementTagNameMap} K
@@ -218,27 +159,161 @@ export async function mountLocalPanel(rootEl, {
   rootEl.className = 'sw-local'
 
   // --- DOM ----------------------------------------------------------------------------------------
-  const header = element('header', 'sw-local-header')
-  const headerTop = element('div', 'sw-local-header-top')
-  const title = element('h1', 'sw-local-title', 'Shelfworn')
-  const statusEl = element('span', 'sw-local-status', 'Connecting')
+  // The stage fills the panel. At rest there is only the case and, while it is shut, its name; the rest
+  // comes and goes over it (shared/quiet.js) or is in the menu. What went wrong is always shown.
+  const title = element('h1', 'sw-unseen', 'Shelfworn')
+  const statusEl = element('span', 'sw-unseen', 'Connecting')
   statusEl.setAttribute('role', 'status')
   statusEl.setAttribute('aria-live', 'polite')
 
-  const headerActions = element('div', 'sw-header-actions')
-  const drawerToggleBtn = element('button', 'sw-local-btn sw-drawer-toggle', 'List')
+  const stageEl = element('div', 'sw-stage')
+  stageEl.id = 'local-stage'
+  stageEl.tabIndex = 0
+  stageEl.setAttribute('role', 'button')
+  stageEl.setAttribute('aria-label', '3D CD shelf. Press Enter to open the focused case, or Left and Right to browse.')
+  const canvas = document.createElement('canvas')
+  canvas.className = 'sw-canvas'
+  canvas.setAttribute('aria-hidden', 'true')
+  stageEl.append(canvas)
+
+  // --- Below the case: its name, what went wrong, and the few controls of the music ----------------
+  const foot = element('section', 'sw-foot')
+  foot.setAttribute('aria-label', 'Playback')
+
+  const noticeEl = element('p', 'sw-local-notice')
+  noticeEl.setAttribute('role', 'alert')
+  noticeEl.hidden = true
+
+  const emptyActions = element('div', 'sw-empty-actions')
+  emptyActions.hidden = true
+  const emptyBrowseBtn = element('button', 'sw-local-btn', 'Choose folder…')
+  emptyBrowseBtn.type = 'button'
+  const emptyResetBtn = element('button', 'sw-local-btn', 'Sample')
+  emptyResetBtn.type = 'button'
+  emptyActions.append(emptyBrowseBtn, emptyResetBtn)
+
+  const focusCaption = element('div', 'sw-focus-caption')
+  const focusTitleEl = element('span', 'sw-focus-title', '')
+  const focusArtistEl = element('span', 'sw-focus-artist', '')
+  focusCaption.append(focusTitleEl, focusArtistEl)
+
+  const controls = element('div', 'sw-transport')
+  const openBtn = element('button', 'sw-icon-btn')
+  openBtn.id = 'local-open'
+  openBtn.type = 'button'
+  openBtn.setAttribute('aria-label', 'Open case')
+  setButtonIcon(openBtn, 'back')
+
+  const discSwitchWrap = element('div', 'sw-disc-switch')
+  discSwitchWrap.setAttribute('role', 'group')
+  discSwitchWrap.setAttribute('aria-label', 'Switch disc')
+  discSwitchWrap.hidden = true
+
+  const prevBtn = element('button', 'sw-icon-btn')
+  prevBtn.type = 'button'
+  prevBtn.setAttribute('aria-label', 'Previous track')
+  prevBtn.title = 'Previous track (,)'
+  setButtonIcon(prevBtn, 'prev')
+
+  const playBtn = element('button', 'sw-icon-btn')
+  playBtn.id = 'local-play'
+  playBtn.type = 'button'
+  playBtn.setAttribute('aria-label', words.play)
+  playBtn.title = `${words.play} (Space)`
+  setButtonIcon(playBtn, 'play')
+
+  const nextBtn = element('button', 'sw-icon-btn')
+  nextBtn.type = 'button'
+  nextBtn.setAttribute('aria-label', 'Next track')
+  nextBtn.title = 'Next track (.)'
+  setButtonIcon(nextBtn, 'next')
+  controls.append(openBtn, discSwitchWrap, prevBtn, playBtn, nextBtn)
+  foot.append(noticeEl, emptyActions, focusCaption, controls)
+
+  // --- The menu -------------------------------------------------------------------------------------
+  const menuBtn = element('button', 'sw-icon-btn sw-menu-btn')
+  menuBtn.id = 'local-menu-toggle'
+  menuBtn.type = 'button'
+  menuBtn.setAttribute('aria-label', words.menu)
+  menuBtn.setAttribute('aria-controls', 'local-menu')
+  menuBtn.title = `${words.menu} (O)`
+  setButtonIcon(menuBtn, 'menu')
+
+  const menu = element('div', 'sw-menu')
+  menu.id = 'local-menu'
+  menu.setAttribute('role', 'dialog')
+  menu.setAttribute('aria-label', words.menu)
+
+  const viewsWrap = element('div', 'sw-local-views')
+  viewsWrap.setAttribute('role', 'group')
+  viewsWrap.setAttribute('aria-label', words.views)
+  /** @type {Map<string, HTMLButtonElement>} */
+  const viewButtons = new Map()
+  for (const [idx, view] of VIEWS.entries()) {
+    const label = words[/** @type {keyof typeof words} */ (view.id)] ?? view.id
+    const button = element('button', 'sw-view-btn', label)
+    button.type = 'button'
+    button.dataset.view = view.id
+    button.title = `${label} (${idx + 1})`
+    button.setAttribute('aria-pressed', 'false')
+    button.addEventListener('click', () => {
+      if (flow.snapshot().opened) return
+      selectView(view.id)
+    })
+    viewButtons.set(view.id, button)
+    viewsWrap.append(button)
+  }
+
+  const line = (/** @type {string} */ label, /** @type {HTMLElement[]} */ ...what) => {
+    const row = element('div', 'sw-line')
+    row.append(element('span', 'sw-line-label', label), ...what)
+    return row
+  }
+
+  const sortBtn = element('button', 'sw-meta-btn', words.artist)
+  sortBtn.id = 'local-sort'
+  sortBtn.type = 'button'
+  sortBtn.setAttribute('aria-label', `${words.menu_order}: ${words.artist}`)
+  sortBtn.title = 'Cycle sort order (S)'
+
+  const skinBtn = element('button', 'sw-meta-btn', words.skin_translucent)
+  skinBtn.id = 'local-skin'
+  skinBtn.type = 'button'
+  skinBtn.setAttribute('aria-label', `${words.menu_case_style}: ${words.skin_translucent}`)
+  skinBtn.setAttribute('aria-pressed', 'false')
+  skinBtn.title = 'Toggle case style'
+
+  const muteBtn = element('button', 'sw-icon-btn sw-mute-btn')
+  muteBtn.id = 'local-mute'
+  muteBtn.type = 'button'
+  muteBtn.setAttribute('aria-label', words.menu_mute)
+  muteBtn.setAttribute('aria-pressed', 'false')
+  muteBtn.title = `${words.menu_mute} (M)`
+  setButtonIcon(muteBtn, 'volume')
+
+  const volumeSlider = document.createElement('input')
+  volumeSlider.className = 'sw-volume-slider'
+  volumeSlider.id = 'local-volume'
+  volumeSlider.type = 'range'
+  volumeSlider.min = '0'
+  volumeSlider.max = '100'
+  volumeSlider.step = '1'
+  volumeSlider.value = '80'
+  volumeSlider.style?.setProperty?.('--vol-pct', '80%')
+  volumeSlider.setAttribute('aria-label', words.menu_volume)
+
+  const drawerToggleBtn = element('button', 'sw-row-btn')
   drawerToggleBtn.id = 'local-drawer-toggle'
   drawerToggleBtn.type = 'button'
   drawerToggleBtn.setAttribute('aria-expanded', 'false')
-  drawerToggleBtn.setAttribute('aria-label', 'Toggle album list drawer')
+  const shelf = element('section', 'sw-local-shelf')
+  shelf.setAttribute('aria-label', 'Album list')
+  shelf.hidden = true
 
-  const folderToggleBtn = element('button', 'sw-local-btn sw-folder-toggle', 'Folder')
+  const folderToggleBtn = element('button', 'sw-row-btn', words.menu_folders)
   folderToggleBtn.id = 'local-folder-toggle'
   folderToggleBtn.type = 'button'
   folderToggleBtn.setAttribute('aria-expanded', 'false')
-  headerActions.append(drawerToggleBtn, folderToggleBtn)
-  headerTop.append(title, statusEl, headerActions)
-
   const folderForm = element('form', 'sw-folder-bar')
   folderForm.hidden = true
   const folderMeta = element('div', 'sw-folder-meta', 'Source: Bundled sample')
@@ -262,165 +337,25 @@ export async function mountLocalPanel(rootEl, {
   const resetFolderBtn = element('button', 'sw-local-btn sw-folder-reset', 'Sample')
   resetFolderBtn.id = 'local-folder-reset'
   resetFolderBtn.type = 'button'
-  folderRow.append(browseFolderBtn, folderInput, applyFolderBtn, resetFolderBtn)
+  folderRow.append(browseFolderBtn, resetFolderBtn, folderInput, applyFolderBtn)
   folderForm.append(folderMeta, folderRow)
-  header.append(headerTop, folderForm)
 
-  // Compact optional album drawer (collapsed by default so the 3D shelf gets maximum height).
-  const shelf = element('section', 'sw-local-shelf')
-  shelf.setAttribute('aria-label', 'Album list')
-  shelf.hidden = true
-
-  const stageSection = element('section', 'sw-local-stage-wrap')
-  const stageEl = element('div', 'sw-stage')
-  stageEl.id = 'local-stage'
-  stageEl.tabIndex = 0
-  stageEl.setAttribute('role', 'button')
-  stageEl.setAttribute('aria-label', '3D CD shelf. Press Enter to open the focused case, or Left and Right to browse.')
-  const canvas = document.createElement('canvas')
-  canvas.className = 'sw-canvas'
-  canvas.setAttribute('aria-hidden', 'true')
-  stageEl.append(canvas)
-  stageSection.append(stageEl)
-
-  // --- Bottom Control Dock (Hardware-minimal 3-row layout) --------------------------------------
-  const footer = element('section', 'sw-dock')
-  footer.setAttribute('aria-label', 'Playback and shelf controls')
-
-  const noticeEl = element('p', 'sw-local-notice')
-  noticeEl.hidden = true
-
-  // Row 1: Album / Track identity + quiet Open/Close & optional 2-disc switcher
-  const identityRow = element('div', 'sw-dock-identity')
-  const focusCaption = element('div', 'sw-focus-caption')
-  const focusTitleEl = element('span', 'sw-focus-title', '')
-  const focusArtistEl = element('span', 'sw-focus-artist', '')
-  focusCaption.append(focusTitleEl, focusArtistEl)
-
-  const identityActions = element('div', 'sw-identity-actions')
-  const albumNavWrap = element('div', 'sw-album-nav')
-  albumNavWrap.setAttribute('role', 'group')
-  albumNavWrap.setAttribute('aria-label', 'Switch album')
-  albumNavWrap.hidden = true
-  const prevAlbumBtn = element('button', 'sw-icon-btn sw-nav-btn')
-  prevAlbumBtn.type = 'button'
-  prevAlbumBtn.setAttribute('aria-label', 'Previous album')
-  prevAlbumBtn.title = 'Previous album (←)'
-  setButtonIcon(prevAlbumBtn, 'chevronLeft')
-  const albumCounterEl = element('span', 'sw-album-counter', '1 / 1')
-  const nextAlbumBtn = element('button', 'sw-icon-btn sw-nav-btn')
-  nextAlbumBtn.type = 'button'
-  nextAlbumBtn.setAttribute('aria-label', 'Next album')
-  nextAlbumBtn.title = 'Next album (→)'
-  setButtonIcon(nextAlbumBtn, 'chevronRight')
-  albumNavWrap.append(prevAlbumBtn, albumCounterEl, nextAlbumBtn)
-
-  const discSwitchWrap = element('div', 'sw-disc-switch')
-  discSwitchWrap.setAttribute('role', 'group')
-  discSwitchWrap.setAttribute('aria-label', 'Switch disc')
-  discSwitchWrap.hidden = true
-
-  const openBtn = element('button', 'sw-hinge-btn', 'Open')
-  openBtn.id = 'local-open'
-  openBtn.type = 'button'
-  openBtn.setAttribute('aria-label', 'Open case')
-  openBtn.setAttribute('aria-pressed', 'false')
-  openBtn.title = 'Open or close case (Enter / Esc)'
-
-  identityActions.append(albumNavWrap, discSwitchWrap, openBtn)
-  identityRow.append(focusCaption, identityActions)
-
-  // Row 2: Tactile SVG audio transport + custom ultra-slim volume strip
-  const controls = element('div', 'sw-local-controls')
-  const transportGroup = element('div', 'sw-transport-group')
-  const prevBtn = element('button', 'sw-icon-btn')
-  prevBtn.type = 'button'
-  prevBtn.setAttribute('aria-label', 'Previous track')
-  prevBtn.title = 'Previous track (,)'
-  setButtonIcon(prevBtn, 'prev')
-
-  const playBtn = element('button', 'sw-local-play')
-  playBtn.id = 'local-play'
-  playBtn.type = 'button'
-  playBtn.setAttribute('aria-label', words.play)
-  playBtn.title = `${words.play} (Space)`
-  setButtonIcon(playBtn, 'play')
-
-  const nextBtn = element('button', 'sw-icon-btn')
-  nextBtn.type = 'button'
-  nextBtn.setAttribute('aria-label', 'Next track')
-  nextBtn.title = 'Next track (.)'
-  setButtonIcon(nextBtn, 'next')
-  transportGroup.append(prevBtn, playBtn, nextBtn)
-
-  const volumeGroup = element('div', 'sw-volume-group')
-  const muteBtn = element('button', 'sw-icon-btn sw-mute-btn')
-  muteBtn.id = 'local-mute'
-  muteBtn.type = 'button'
-  muteBtn.setAttribute('aria-label', words.menu_mute)
-  muteBtn.setAttribute('aria-pressed', 'false')
-  muteBtn.title = `${words.menu_mute} (M)`
-  setButtonIcon(muteBtn, 'volume')
-
-  const volumeSlider = document.createElement('input')
-  volumeSlider.className = 'sw-volume-slider'
-  volumeSlider.id = 'local-volume'
-  volumeSlider.type = 'range'
-  volumeSlider.min = '0'
-  volumeSlider.max = '100'
-  volumeSlider.step = '1'
-  volumeSlider.value = '80'
-  volumeSlider.style?.setProperty?.('--vol-pct', '80%')
-  volumeSlider.setAttribute('aria-label', words.menu_volume)
-  volumeGroup.append(muteBtn, volumeSlider)
-  controls.append(transportGroup, volumeGroup)
-
-  // Row 3: Whisper-quiet segmented view bar + borderless Sort / Skin toggles
-  const stageBar = element('div', 'sw-local-bar')
-  const viewsWrap = element('div', 'sw-local-views')
-  viewsWrap.setAttribute('role', 'group')
-  viewsWrap.setAttribute('aria-label', words.views)
-  /** @type {Map<string, HTMLButtonElement>} */
-  const viewButtons = new Map()
-  for (const [idx, view] of VIEWS.entries()) {
-    const label = words[/** @type {keyof typeof words} */ (view.id)] ?? view.id
-    const button = element('button', 'sw-view-btn', label)
-    button.type = 'button'
-    button.dataset.view = view.id
-    button.title = `${label} (${idx + 1})`
-    button.setAttribute('aria-pressed', 'false')
-    button.addEventListener('click', () => {
-      if (flow.snapshot().opened) return
-      selectView(view.id)
-    })
-    viewButtons.set(view.id, button)
-    viewsWrap.append(button)
-  }
-
-  const styleGroup = element('div', 'sw-bar-group')
-  const sortBtn = element('button', 'sw-meta-btn', words.artist)
-  sortBtn.id = 'local-sort'
-  sortBtn.type = 'button'
-  sortBtn.setAttribute('aria-label', `${words.menu_order}: ${words.artist}`)
-  sortBtn.title = 'Cycle sort order (S)'
-
-  const skinBtn = element('button', 'sw-meta-btn', words.skin_translucent)
-  skinBtn.id = 'local-skin'
-  skinBtn.type = 'button'
-  skinBtn.setAttribute('aria-label', `${words.menu_case_style}: ${words.skin_translucent}`)
-  skinBtn.setAttribute('aria-pressed', 'false')
-  skinBtn.title = 'Toggle case style'
-  styleGroup.append(sortBtn, skinBtn)
-  stageBar.append(viewsWrap, styleGroup)
-
-  footer.append(noticeEl, identityRow, controls, stageBar)
-  rootEl.append(header, shelf, stageSection, footer)
+  menu.append(
+    viewsWrap,
+    line(words.menu_order, sortBtn),
+    line(words.menu_case_style, skinBtn),
+    line(words.menu_volume, muteBtn, volumeSlider),
+    drawerToggleBtn, shelf,
+    folderToggleBtn, folderForm
+  )
+  rootEl.append(title, statusEl, stageEl, foot, menuBtn, menu)
   const disposeHolidayCard = mountHolidayCard(rootEl)
 
   // --- State --------------------------------------------------------------------------------------
   const params = new URLSearchParams(window.location.search)
-  let currentViewId = viewOf(params.get('view') ?? '').id
-  const skinState = createSkin({ read: () => DEFAULT_SKIN, write: () => {} })
+  const left = recall()
+  let currentViewId = viewOf(params.get('view') ?? left.view ?? '').id
+  const skinState = createSkin({ read: () => left.skin ?? DEFAULT_SKIN, write: () => {} })
   const reducedQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)')
   let reducedMotion = Boolean(reducedQuery?.matches)
   const pluginApi = window.orca?.plugin
@@ -429,7 +364,7 @@ export async function mountLocalPanel(rootEl, {
 
   /** @type {{ playing: boolean, albumId: string | null, trackId: string | null }} */
   const now = { playing: false, albumId: null, trackId: null }
-  const sound = { level: 0.8, muted: false }
+  const sound = { level: left.volume ?? 0.8, muted: left.muted ?? false }
   /** @type {any} */
   let realPlayer = null
   /** @type {any} */
@@ -458,6 +393,7 @@ export async function mountLocalPanel(rootEl, {
   let listKey = ''
   /** @type {string | null} */
   let lastAlbumId = null
+  let lastAlbumIndex = -1
   /** @type {number | null} */
   let lastDiscNumber = null
   let visualGeneration = 0
@@ -467,6 +403,8 @@ export async function mountLocalPanel(rootEl, {
   let drawerOpen = false
   /** @type {string | null} */
   let lastRenderedFolderPath = null
+  /** @type {string | null} */
+  let shelfKey = null
   let suppressVisualSync = false
 
   /** @type {Map<string, any>} */
@@ -503,6 +441,16 @@ export async function mountLocalPanel(rootEl, {
     moved: false
   }
 
+  const quiet = createQuiet({
+    root: rootEl,
+    controls: [controls, menuBtn],
+    menu,
+    button: menuBtn,
+    home: stageEl,
+    busy: () => pointer.down || Boolean(canvas.classList.contains?.('dragging')),
+    first: Object.keys(left).length === 0
+  })
+
   let rafId = 0
   let lastFrameMs = 0
   /** @type {any} */
@@ -527,6 +475,10 @@ export async function mountLocalPanel(rootEl, {
         turn.pitch = 0
         turn.dyaw = 0
         turn.dpitch = 0
+      }
+      // Another order moves the album to another place, and the shelf goes there with it.
+      if (albumChanged || snapshot.albumIndex !== lastAlbumIndex) {
+        lastAlbumIndex = snapshot.albumIndex
         if (snapshot.albumIndex >= 0) {
           shelfScroll.goal = snapshot.albumIndex
           if (reducedMotion || Math.abs(shelfScroll.pos - snapshot.albumIndex) > Math.max(4, snapshot.albums.length / 2)) {
@@ -534,6 +486,8 @@ export async function mountLocalPanel(rootEl, {
             shelfScroll.vel = 0
           }
         }
+      }
+      if (albumChanged) {
         disposeLidList()
         if (stage && snapshot.album && !suppressVisualSync) void syncActiveVisuals()
       } else if (discChanged) {
@@ -685,9 +639,19 @@ export async function mountLocalPanel(rootEl, {
   /** @param {boolean} open */
   function setDrawerOpen(open) {
     drawerOpen = Boolean(open)
-    const snap = flow.snapshot()
-    shelf.hidden = !drawerOpen && !(snap.loaded && snap.albums.length === 0)
     drawerToggleBtn.setAttribute('aria-expanded', String(drawerOpen))
+    updateShelf(flow.snapshot())
+    if (drawerOpen) shelf.querySelector?.('[aria-current]')?.scrollIntoView({ block: 'nearest' })
+  }
+
+  /** So the next visit finds the shelf as it was left. */
+  function keepChoices() {
+    remember({ view: currentViewId, order: flow.snapshot().order, skin: skinState.get(), volume: sound.level, muted: sound.muted })
+  }
+
+  function cycleSort() {
+    flow.cycleOrder()
+    keepChoices()
   }
 
   /** @param {string} viewId */
@@ -700,6 +664,7 @@ export async function mountLocalPanel(rootEl, {
       mix = only(currentViewId)
       mixSpeed = only()
     }
+    keepChoices()
     updateViewButtons()
     requestRender()
   }
@@ -724,6 +689,7 @@ export async function mountLocalPanel(rootEl, {
     const effective = sound.muted ? 0 : sound.level
     playerProxy.volume(effective)
     syncVolumeUi(effective)
+    keepChoices()
     if (showGauge) {
       gaugeUi.volumeUntil = performance.now() + 1800
       requestRender()
@@ -735,6 +701,7 @@ export async function mountLocalPanel(rootEl, {
     const effective = sound.muted ? 0 : sound.level
     playerProxy.volume(effective)
     syncVolumeUi(effective)
+    keepChoices()
     gaugeUi.volumeUntil = performance.now() + 1800
     requestRender()
   }
@@ -742,6 +709,7 @@ export async function mountLocalPanel(rootEl, {
   function toggleSkin() {
     const next = skinState.get() === 'translucent' ? 'classic' : 'translucent'
     skinState.set(next)
+    keepChoices()
     updateStyleButtons(flow.snapshot())
     // Rebuild cached textures cleanly without touching coverCache.
     disposeAllSkins()
@@ -814,32 +782,23 @@ export async function mountLocalPanel(rootEl, {
     applyFolderBtn.disabled = folderBusy
     resetFolderBtn.disabled = folderBusy || !isFolder
     folderInput.disabled = folderBusy
-    if (snapshot.loaded && isFolder && cfg.status !== 'ready') {
-      setFolderPanelOpen(true)
-    }
+    emptyBrowseBtn.disabled = folderBusy
+    emptyResetBtn.disabled = folderBusy
+    emptyActions.hidden = !snapshot.loaded || Boolean(snapshot.album)
+    emptyResetBtn.hidden = !isFolder
   }
 
   /** @param {any} snapshot */
   function updateShelf(snapshot) {
+    shelf.hidden = !drawerOpen || snapshot.albums.length <= 1
+    if (shelf.hidden) return
+    // Made again only when it would look different: a list that is made again loses its place and its focus.
+    const key = JSON.stringify([snapshot.album?.id, snapshot.opened, snapshot.albums.map((/** @type {{ id: string }} */ { id }) => [id, coverCache.has(id)])])
+    if (key === shelfKey) return
+    shelfKey = key
+    const focused = /** @type {HTMLElement | null | undefined} */ (document.activeElement)?.dataset?.album
     shelf.textContent = ''
     if (Array.isArray(shelf.children)) shelf.children.length = 0
-
-    if (snapshot.loaded && snapshot.albums.length === 0) {
-      shelf.hidden = false
-      const empty = element('div', 'sw-shelf-empty')
-      const msg = element('p', 'sw-shelf-empty-msg', snapshot.notice || 'No albums available.')
-      empty.append(msg)
-      if (snapshot.config?.mode === 'folder') {
-        const backBtn = element('button', 'sw-local-btn', 'Reset to bundled sample')
-        backBtn.type = 'button'
-        backBtn.addEventListener('click', () => { void handleResetFolder() })
-        empty.append(backBtn)
-      }
-      shelf.append(empty)
-      return
-    }
-
-    shelf.hidden = !drawerOpen
     for (const album of snapshot.albums) {
       const active = snapshot.album?.id === album.id
       const button = element('button', 'sw-shelf-case')
@@ -878,8 +837,10 @@ export async function mountLocalPanel(rootEl, {
         } else {
           void switchAlbum(album.id, { open: current.opened })
         }
+        quiet.closeMenu()
       })
       shelf.append(button)
+      if (album.id === focused) button.focus?.()
     }
   }
 
@@ -918,21 +879,19 @@ export async function mountLocalPanel(rootEl, {
     rootEl.dataset.skin = skinState.get()
     rootEl.dataset.order = snapshot.order
 
-    statusEl.textContent = statusText(snapshot, { scanning: folderBusy })
-    statusEl.title = album ? `${album.title} — ${album.artist}` : ''
+    const status = statusText(snapshot, { scanning: folderBusy })
+    statusEl.textContent = !album && snapshot.notice ? '' : status
 
-    focusCaption.hidden = !album
-    const activeTrack = snapshot.playing && snapshot.playingAlbumId === album?.id
-      ? snapshot.tracks.find((/** @type {{ id: string }} */ tr) => tr.id === snapshot.playingTrackId)
-      : null
-    focusTitleEl.textContent = activeTrack ? activeTrack.title : (album ? album.title : '')
-    focusArtistEl.textContent = activeTrack && album
-      ? `${album.artist} · ${album.title}`
-      : (album ? album.artist : '')
+    // An open case says its own name, and its list which track sounds. While there is no case yet, what is being done.
+    const waiting = folderBusy || !snapshot.loaded
+    focusCaption.hidden = waiting ? Boolean(snapshot.notice) : !album || snapshot.opened
+    focusTitleEl.textContent = waiting ? '' : (album?.title ?? '')
+    focusArtistEl.textContent = waiting ? status : (album?.artist ?? '')
 
-    openBtn.textContent = snapshot.opened ? 'Close' : 'Open'
+    // On the shelf the case itself is the button; without a picture of it, this one.
+    openBtn.hidden = !snapshot.opened && !stageFailed
     openBtn.setAttribute('aria-label', snapshot.opened ? 'Close case' : 'Open case')
-    openBtn.setAttribute('aria-pressed', String(snapshot.opened))
+    openBtn.title = snapshot.opened ? 'Close case (Esc)' : 'Open case (Enter)'
     openBtn.disabled = !album || snapshot.tracks.length === 0
 
     stageEl.hidden = Boolean(snapshot.loaded && !album)
@@ -940,27 +899,29 @@ export async function mountLocalPanel(rootEl, {
       ? 'Open jewel case. Click a track to play, click the disc to play or scratch, or drag the ring to seek.'
       : '3D CD shelf. Click or press Enter to open, drag or use Left and Right to browse.')
 
-    albumNavWrap.hidden = snapshot.opened || snapshot.albums.length <= 1
     drawerToggleBtn.hidden = snapshot.albums.length <= 1
-    if (snapshot.albums.length > 1) {
-      albumCounterEl.textContent = `${snapshot.albumIndex + 1} / ${snapshot.albums.length}`
-    }
+    drawerToggleBtn.textContent = words.discs.replace('{n}', String(snapshot.albums.length))
 
     const playLabel = snapshot.playing ? words.pause : words.play
     playBtn.setAttribute('aria-label', playLabel)
     playBtn.title = `${playLabel} (Space)`
     setButtonIcon(playBtn, snapshot.playing ? 'pause' : 'play')
-    playBtn.disabled = !snapshot.opened || snapshot.tracks.length === 0
-    prevBtn.disabled = !snapshot.opened || snapshot.tracks.length === 0
-    nextBtn.disabled = !snapshot.opened || snapshot.tracks.length === 0
+    // Music that is on, or paused, answers to them on the shelf too.
+    const silent = !snapshot.playingTrackId
+    playBtn.disabled = silent && (!snapshot.opened || snapshot.tracks.length === 0)
+    playBtn.hidden = playBtn.disabled
+    prevBtn.disabled = prevBtn.hidden = silent
+    nextBtn.disabled = nextBtn.hidden = silent
+    controls.hidden = openBtn.hidden && playBtn.hidden
     viewsWrap.hidden = snapshot.opened || !album
     updateViewButtons()
     updateStyleButtons(snapshot)
     updateDiscButtons(snapshot)
     updateFolderUi(snapshot)
 
+    rootEl.dataset.empty = String(Boolean(snapshot.loaded && !album))
     noticeEl.hidden = !snapshot.notice
-    noticeEl.textContent = snapshot.notice
+    if (noticeEl.textContent !== snapshot.notice) noticeEl.textContent = snapshot.notice
     updateShelf(snapshot)
     requestRender()
   }
@@ -1052,6 +1013,7 @@ export async function mountLocalPanel(rootEl, {
     shelfScroll.vel = 0
     suppressVisualSync = false
     if (next.config?.status === 'ready') setFolderPanelOpen(false)
+    quiet.closeMenu()
     await syncActiveVisuals()
     warmShelfCovers(next.albums)
   }
@@ -1109,7 +1071,6 @@ export async function mountLocalPanel(rootEl, {
     render(flow.snapshot())
     try {
       const next = await flow.resetFolder()
-      setFolderPanelOpen(false)
       await finishLibrarySwitch(next)
     } catch (error) {
       suppressVisualSync = false
@@ -1377,7 +1338,9 @@ export async function mountLocalPanel(rootEl, {
       }
     }
 
-    if ((moving || snapshot.playing || gaugeUi.ringDragging) && !disposed && !isDocHidden()) {
+    // Only a disc on view turns: with the case shut, music needs no pictures.
+    const turning = snapshot.playing && snapshot.opened && snapshot.playingAlbumId === snapshot.album?.id
+    if ((moving || turning || gaugeUi.ringDragging) && !disposed && !isDocHidden()) {
       rafId = window.requestAnimationFrame(frame)
     } else {
       lastFrameMs = 0
@@ -1404,6 +1367,13 @@ export async function mountLocalPanel(rootEl, {
     const { x, y } = localXY(event)
     const slack = event.pointerType === 'touch' ? 1.15 : 0.65
     return stage.roundDisc(lastOpenPlaced, x, y, flow.snapshot().activeDiscIndex, slack)
+  }
+
+  /** Which of the cases on view is under the hand, or -1. */
+  const caseUnder = (/** @type {PointerEvent} */ event) => {
+    if (!stage || !lastPlaced.length) return -1
+    const { x, y } = localXY(event)
+    return stage.pick(lastPlaced, x, y)
   }
 
   /** @param {PointerEvent} event */
@@ -1476,7 +1446,10 @@ export async function mountLocalPanel(rootEl, {
     }
 
     if (event.pointerType === 'touch' || !stage) return
-    if (!snapshot.opened) return
+    if (!snapshot.opened) {
+      canvas.style.cursor = caseUnder(event) >= 0 ? 'pointer' : ''
+      return
+    }
 
     const at = listPoint(event)
     const row = at ? flow.rowAtPoint(at, false) : -1
@@ -1516,7 +1489,7 @@ export async function mountLocalPanel(rootEl, {
       pointer.mode = 'none'
       pointer.id = -1
       pointer.moved = false
-    }
+    } else return
 
     if (wasMode === 'ring') {
       gaugeUi.ringDragging = false
@@ -1547,16 +1520,11 @@ export async function mountLocalPanel(rootEl, {
     if (cancelled || !snapshot.album) return
 
     if (!snapshot.opened) {
-      // Closed shelf click: clicking a neighbor scrolls to it; clicking the focused case opens it.
-      if (stage && lastPlaced.length > 1) {
-        const { x, y } = localXY(event)
-        const picked = stage.pick(lastPlaced, x, y)
-        if (picked >= 0 && lastPlaced[picked] && lastPlaced[picked].album !== snapshot.album.id) {
-          void switchAlbum(lastPlaced[picked].album, { open: false })
-          return
-        }
-      }
-      void openCase()
+      // Closed shelf click: a neighbor comes to the middle, the case in the middle opens, and nothing brings the controls.
+      const picked = lastPlaced[caseUnder(event)]
+      if (!picked) quiet.tapped()
+      else if (picked.album === snapshot.album.id) void openCase()
+      else void switchAlbum(picked.album, { open: false })
       return
     }
 
@@ -1569,19 +1537,41 @@ export async function mountLocalPanel(rootEl, {
       return
     }
     // 2. Single-click disc face when stopped/paused -> play or resume that disc.
-    if (stage && lastOpenPlaced && !snapshot.playing) {
+    // Also while another album, or the other disc of this one, sounds. The disc that sounds
+    // belongs to the hand on it (scratch.js), which pauses it with a tap.
+    if (stage && lastOpenPlaced) {
       const { x, y } = localXY(event)
       const which = stage.discUnder(lastOpenPlaced, x, y)
-      if (which >= 0) {
+      const sounds = snapshot.playing && snapshot.playingAlbumId === snapshot.album.id && which === snapshot.activeDiscIndex
+      if (which >= 0 && !sounds) {
         void flow.playDisc(which)
       }
+      if (which >= 0) return
     }
+    // 3. Off the case: a click shuts it, a tap brings the controls.
+    if (caseUnder(event) >= 0) return
+    if (event.pointerType === 'touch') quiet.tapped()
+    else flow.closeCase()
   }
 
+  // A screen reader or a voice presses the case with a click and no pointer: it opens it, or plays and pauses.
+  let pointed = false
+  // Heard on the way down: the disc that plays keeps the press for the hand on it (scratch.js).
+  const onStagePressed = () => { pointed = true }
+  const onStageClick = () => {
+    const byPointer = pointed
+    pointed = false
+    if (byPointer) return
+    if (flow.snapshot().opened) void flow.playOrPause()
+    else void openCase()
+  }
   /** @param {PointerEvent} event */
   const onStagePointerUp = (event) => finishPointer(event, false)
   /** @param {PointerEvent} event */
   const onStagePointerCancel = (event) => finishPointer(event, true)
+
+  const wheelDiscs = createWheelSteps(WHEEL_DISC_PX)
+  const wheelVolume = createWheelSteps(WHEEL_VOLUME_PX, 10)
 
   /** @param {WheelEvent} event */
   const onStageWheel = (event) => {
@@ -1589,15 +1579,14 @@ export async function mountLocalPanel(rootEl, {
     if (!snapshot.album) return
     if (snapshot.opened) {
       event.preventDefault()
-      const step = event.deltaY < 0 ? VOLUME_STEP : -VOLUME_STEP
-      applyVolume(sound.level + step)
+      const steps = wheelVolume(event)
+      if (steps) applyVolume(sound.level - steps / 100)
       return
     }
     if (snapshot.albums.length <= 1) return
     event.preventDefault()
-    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY
-    if (delta === 0) return
-    void stepAlbum(delta > 0 ? 1 : -1)
+    const steps = wheelDiscs(event)
+    if (steps) void stepAlbum(steps)
   }
 
   /** @param {KeyboardEvent} event */
@@ -1614,7 +1603,7 @@ export async function mountLocalPanel(rootEl, {
     }
     if (lower === 's') {
       event.preventDefault()
-      flow.cycleOrder()
+      cycleSort()
       return
     }
     if (!snapshot.opened && /^[1-6]$/.test(event.key)) {
@@ -1627,7 +1616,13 @@ export async function mountLocalPanel(rootEl, {
     }
 
     if (!snapshot.opened) {
-      if (event.key === 'Enter' || event.key === ' ') {
+      if (event.key === ' ' && snapshot.playingTrackId) {
+        event.preventDefault()
+        void flow.playOrPause()
+      } else if (event.key === ',' || event.key === '.') {
+        event.preventDefault()
+        if (snapshot.playingTrackId) void flow.skip(event.key === '.' ? 1 : -1)
+      } else if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault()
         void openCase()
       } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -1683,13 +1678,21 @@ export async function mountLocalPanel(rootEl, {
     void handleApplyFolder(folderInput.value)
   }
   const onFolderResetClick = () => { void handleResetFolder() }
-  const onPrevAlbumClick = () => { void stepAlbum(-1) }
-  const onNextAlbumClick = () => { void stepAlbum(1) }
-  const onSortClick = () => { flow.cycleOrder() }
+  const onSortClick = () => { cycleSort() }
   const onSkinClick = () => { toggleSkin() }
   const onOpenClick = () => {
-    if (flow.snapshot().opened) flow.closeCase()
-    else void openCase()
+    if (flow.snapshot().opened) {
+      flow.closeCase()
+      stageEl.focus?.()
+    } else void openCase()
+  }
+  // The keys of the shelf work before anything has the focus, and from its buttons too, but for those a button has a use for.
+  /** @param {KeyboardEvent} event */
+  const onKeyDown = (event) => {
+    const target = /** @type {HTMLElement | null} */ (event.target)
+    if (event.defaultPrevented || target === stageEl || quiet.menuOpen() || quiet.covered() || target?.closest?.('input')) return
+    if (target?.tagName === 'BUTTON' && (event.key === 'Enter' || event.key === ' ')) return
+    onStageKeyDown(event)
   }
   const onPlayClick = () => { void flow.playOrPause() }
   const onPrevClick = () => { void flow.skip(-1) }
@@ -1706,8 +1709,9 @@ export async function mountLocalPanel(rootEl, {
   browseFolderBtn.addEventListener('click', onBrowseFolderClick)
   folderForm.addEventListener('submit', onFolderSubmit)
   resetFolderBtn.addEventListener('click', onFolderResetClick)
-  prevAlbumBtn.addEventListener('click', onPrevAlbumClick)
-  nextAlbumBtn.addEventListener('click', onNextAlbumClick)
+  emptyBrowseBtn.addEventListener('click', onBrowseFolderClick)
+  emptyResetBtn.addEventListener('click', onFolderResetClick)
+  document.addEventListener('keydown', onKeyDown)
   sortBtn.addEventListener('click', onSortClick)
   skinBtn.addEventListener('click', onSkinClick)
   openBtn.addEventListener('click', onOpenClick)
@@ -1717,6 +1721,8 @@ export async function mountLocalPanel(rootEl, {
   muteBtn.addEventListener('click', onMuteClick)
   volumeSlider.addEventListener('input', onVolumeInput)
   stageEl.addEventListener('keydown', onStageKeyDown)
+  stageEl.addEventListener('click', onStageClick)
+  stageEl.addEventListener('pointerdown', onStagePressed, { capture: true })
   stageEl.addEventListener('pointerdown', onStagePointerDown)
   stageEl.addEventListener('pointermove', onStagePointerMove)
   stageEl.addEventListener('pointerleave', onStagePointerLeave)
@@ -1756,13 +1762,15 @@ export async function mountLocalPanel(rootEl, {
     })
     realPlayer = made.player
     playerHandle = made
-    playerProxy.volume(sound.level)
+    playerProxy.volume(sound.muted ? 0 : sound.level)
   } catch (error) {
     flow.setNotice(`Audio player unavailable: ${errMsg(error)}`)
   }
 
   let ready = null
   try {
+    syncVolumeUi(sound.muted ? 0 : sound.level)
+    if (left.order) flow.setOrder(left.order)
     ready = await flow.browse()
   } catch (error) {
     flow.setNotice(`Local library could not be read: ${errMsg(error)}`)
@@ -1818,6 +1826,7 @@ export async function mountLocalPanel(rootEl, {
     })
   }
 
+  keepChoices()
   render(flow.snapshot())
 
   // With whenHidden: "keep", switching away from the sidebar pauses only the 3D rAF loop
@@ -1856,8 +1865,9 @@ export async function mountLocalPanel(rootEl, {
     browseFolderBtn.removeEventListener('click', onBrowseFolderClick)
     folderForm.removeEventListener('submit', onFolderSubmit)
     resetFolderBtn.removeEventListener('click', onFolderResetClick)
-    prevAlbumBtn.removeEventListener('click', onPrevAlbumClick)
-    nextAlbumBtn.removeEventListener('click', onNextAlbumClick)
+    emptyBrowseBtn.removeEventListener('click', onBrowseFolderClick)
+    emptyResetBtn.removeEventListener('click', onFolderResetClick)
+    document.removeEventListener('keydown', onKeyDown)
     sortBtn.removeEventListener('click', onSortClick)
     skinBtn.removeEventListener('click', onSkinClick)
     openBtn.removeEventListener('click', onOpenClick)
@@ -1867,6 +1877,8 @@ export async function mountLocalPanel(rootEl, {
     muteBtn.removeEventListener('click', onMuteClick)
     volumeSlider.removeEventListener('input', onVolumeInput)
     stageEl.removeEventListener('keydown', onStageKeyDown)
+    stageEl.removeEventListener('click', onStageClick)
+    stageEl.removeEventListener('pointerdown', onStagePressed, { capture: true })
     stageEl.removeEventListener('pointerdown', onStagePointerDown)
     stageEl.removeEventListener('pointermove', onStagePointerMove)
     stageEl.removeEventListener('pointerleave', onStagePointerLeave)
@@ -1876,6 +1888,7 @@ export async function mountLocalPanel(rootEl, {
     window.removeEventListener('pagehide', dispose)
     window.removeEventListener('beforeunload', dispose)
     disposeHolidayCard()
+    quiet.dispose()
     scratch?.destroy()
     scratch = null
     try {

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, readdir, realpath } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { artworkUrl, controlResults, isNativeRevision, objectWith, validateState } from './contract.mjs'
 
@@ -24,8 +24,9 @@ async function digest(file, signal) {
 /** @param {string} directory @param {Record<string, string>} expected @param {AbortSignal} [signal] */
 export async function verifiedExecutable(directory, expected, signal) {
   if (!objectWith(expected, Object.keys(expected)) || !Object.hasOwn(expected, executableName)) throw staticError('unavailable')
+  // The folder itself may not be a link. Those above it may, or be written short (RUNNER~1): from here on only the real path is used.
+  if (!(await lstat(directory)).isDirectory()) throw staticError('unavailable')
   const checkedDir = await realpath(directory)
-  if (checkedDir.toLowerCase() !== directory.toLowerCase()) throw staticError('unavailable')
   const names = await readdir(checkedDir)
   if (names.length !== Object.keys(expected).length) throw staticError('unavailable')
   /** @type {Array<[string, import('node:fs').BigIntStats]>} */
@@ -61,7 +62,7 @@ export async function launchHelper(signal, listeners) {
     if (/^(systemroot|windir)$/iu.test(key)) env[key] = value
   }
   const child = spawn(executable, [], {
-    cwd: directory, env, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore']
+    cwd: dirname(executable), env, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore']
   })
   return connectHelper(child, listeners)
 }

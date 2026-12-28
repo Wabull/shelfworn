@@ -108,13 +108,16 @@ test('panel sources and docs keep GPL notices clean and free of XSS, localStorag
     resolve(ORCA_DIR, 'test', 'local', 'holiday-card.test.mjs')
   ])
 
+  // How the shelf was left: view, order, case style and volume (local-slice.test.mjs checks it keeps no more).
+  const REMEMBERS = resolve(PANEL_DIR, 'src', 'local', 'remember.js')
+
   const srcFiles = await walkFiles(join(PANEL_DIR, 'src'))
   for (const file of srcFiles) {
     const raw = await readFile(file, 'utf8')
     const code = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1')
     const isHolidayCard = HOLIDAY_ALLOWLIST.has(resolve(file))
     assert.equal(/\binnerHTML\b|\bouterHTML\b|\binsertAdjacentHTML\b|\bdocument\.write\b/.test(code), false, `${file}: no HTML interpolation`)
-    if (!isHolidayCard) {
+    if (!isHolidayCard && resolve(file) !== REMEMBERS) {
       assert.equal(/\blocalStorage\b|\bsessionStorage\b/.test(code), false, `${file}: no session persistence`)
     }
     const withoutSvgNs = code.replaceAll('http://www.w3.org/2000/svg', '')
