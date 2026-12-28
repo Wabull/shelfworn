@@ -1,0 +1,2986 @@
+// The page: which view, which case is in focus, what the person's hand does, and playing the album.
+import { signature } from './signature.js' // before the rest: it plays while the rest loads
+import { Euler, Quaternion, Vector3 } from 'three'
+import { seeded } from './art.js'
+import { keyGroups } from './keys.js'
+import { createLyrics } from './lyrics.js'
+import { createNotices } from './notices.js'
+import { createVerses, ROOM, seenAt } from './verses.js'
+import { albumAt, CLOSE_UP, lensAt, normalIn, only, poseAmong, poseBetween, readIn, REST, reachOf, restIn, share, spotOf, strideOf, viewOf, windowOn } from './layouts.js'
+import { bringing, FARTHEST, farthestIn, heavier, remembered, seenBy, settled, slack } from './zoom.js'
+import { groups, orderFor, ORDERS, placeOncePerGroup } from './order.js'
+import { askOnlineConsent, connected, fill, forVersion, libraryNow, openMusic } from './library.js'
+import { askUntil, stuckPanel } from './start.js'
+import { headset } from './players/headset.js'
+import { createPlayer } from './players/player.js'
+import { createQuality, finest, isModest, LIGHT, needs, PHONE } from './quality.js'
+import { bindScratch } from './scratch.js'
+import { cadence, change, choose as chooseVideo, every, ladder, pick, PRESETS, qualityMode, read as readVideo, valuesOf, write as writeVideo } from './video.js'
+import { reportAddress } from './report.js'
+import { createRows } from './rows.js'
+import { createBeams, colourOf } from './beams.js'
+import { createGesture, createSerpent, DISC, FAR, lens, unit } from './serpent.js'
+import { pull } from './spring.js'
+import { printed, sinceStart, stage as reached } from './stages.js'
+import { createStage, maskTexture, skinTexture } from './stage.js'
+import { discsOf, firstOfDisc } from './discs.js'
+import { getSkin, needsRedraw, onSkinChange, setSkin } from './skin.js'
+import { createGlass } from './glass.js'
+import { createHud, FIRST, LONGER, TOUCH_STAY } from './hud.js'
+import { createMenu, icon } from './menu.js'
+import { createTutorial, isExistingUser, STEPS as TUTORIAL_STEPS } from './tutorial.js'
+import { stand, touch } from './standing.js'
+import { createTouches } from './touches.js'
+import { keepUnderBar } from './strip.js'
+import { mayStay } from './clear.js'
+import { keepNone } from './kept.js'
+import { createGlimpses, madeOf } from './glimpses.js'
+import { createPainters } from './painters.js'
+import { createTouchGestures, pullScale } from './touch-gestures.js'
+import { listLayout, rowAt, rowAtTouch } from './tracklist.js'
+import { VIEWS } from './views/index.js'
+import { easeOut, ENTER, GUIDE } from './views/pose.js'
+import { decadeIn, KEYS, languageFor, LANGUAGES, WORDS } from './words.js'
+
+/** @typedef {import('./art.js').Album} Album */
+/** @typedef {import('./stage.js').Placed} Placed */
+/** @typedef {import('./stage.js').Skin} Skin */
+/** @typedef {import('./painter.js').Pixels} Pixels */
+
+const query = new URLSearchParams(location.search)
+const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
+const canvas = /** @type {HTMLCanvasElement} */ ($('stage'))
+/** @param {string} what @param {AbortSignal} [signal] */
+const answer = async (what, signal) => {
+  const res = await fetch(what, { signal })
+  if (!res.ok) throw new Error(`${what}: ${res.status}`)
+  return res.json()
+}
+let language = languageFor(remember('language') ?? navigator.language)
+let words = WORDS[language]
+document.documentElement.lang = language
+/** Lifts the signature, and waits until it has gone: what is to be decided or said is not shown over it. */
+async function uncovered() {
+  signature?.ready()
+  await signature?.over
+  const intro = document.getElementById('signature')
+  if (intro) await Promise.all(intro.getAnimations().map((animation) => animation.finished.catch(() => {})))
+}
+/** @typedef {{ output: string, away: boolean, library: boolean, lyrics?: boolean, about?: { version: string, windows?: string, android?: string } }} Config */
+/** The discs, how this is, and how the collection is: null away from the PC, where its folders cannot be touched. */
+const [albums, config, atFirst] = /** @type {[Album[], Config, import('./library.js').Status | null]} */ (await askUntil(async (signal) => {
+  const config = /** @type {Promise<Config>} */ (answer('/api/config', signal))
+  const got = await Promise.all([answer(`/api/albums?n=${query.get('n') ?? 'all'}`, signal), config, config.then((c) => (c.library ? libraryNow(signal) : null))])
+  if (!Array.isArray(got[0])) throw new Error('no list of albums')
+  return got
+}, stuckPanel({ says: { slow: words.start_slow, failed: words.start_failed, again: words.start_again }, again: words.retry, uncovered })))
+reached('albums known')
+const { output, away, lyrics: canRead = false } = config
+if (!away) new EventSource('/api/alive') // the server stops by itself when the last window closes
+if (atFirst?.needsOnlineConsent) {
+  await uncovered()
+  await askOnlineConsent(words, atFirst)
+}
+if (!albums.length) {
+  // Nothing to show yet: where the music is comes first, and then the page starts again.
+  keepNone()
+  signature?.ready()
+  await signature?.over
+  if (atFirst) await openMusic(words, null)
+  else $('note-says').textContent = words.from_pc
+  $('note').classList.toggle('on', !atFirst)
+  await new Promise(() => {})
+}
+const missingNames = new Map(albums.map((album) => [album.id, { title: !album.title, artist: !album.artist }]))
+for (const album of albums) Object.assign(album, { title: album.title || words.loose, artist: album.artist || words.unknown_artist })
+/** What is remembered from one day to the next: the volume and the language. @param {string} key @param {string} [value] */
+function remember(key, value) {
+  try {
+    if (value !== undefined) localStorage.setItem(key, value)
+    return localStorage.getItem(key)
+  } catch {
+    return null // a browser that keeps nothing
+  }
+}
+/** The music's folders that are not connected now. */
+const folders = { away: /** @type {Set<string>} */ (new Set()) }
+const touched = matchMedia('(pointer: coarse)').matches
+/** Whether it is held in the hand: a small screen, and less memory. */
+const handheld = touched && Math.min(screen.width, screen.height) <= 600
+/** Painters, and prints ordered at once: each has its next one, for the page is busy at times and cannot give it. */
+const PAINTERS = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) >> 1))
+const AT_ONCE = PAINTERS * 2
+const KEEP = handheld ? 18 : 72 // skins kept on the graphics card; the ones not seen for longest go first
+
+/** The video settings: what was said, and for this card what they come to. */
+let video = readVideo(remember('video'))
+/** Whether a card is the processor's own, which starts with the light drawing. The web page has its own way of finding out. @param {string} card */
+const weak = (card) => !away && isModest(card)
+/** Whether it draws light with these values: away from the PC, or with simple glass. `?light` and `?full` say it whatever the card is. @param {import('./video.js').Values} values */
+const lightWith = (values) => away || query.has('light') || (!query.has('full') && values.glass === 'simple')
+const rows = createRows(albums, orderFor(remember('order')))
+/** What is said over the discs: src/notices.js. */
+const notices = createNotices((notice) => {
+  const note = $('note')
+  // What leaves keeps its words while it fades.
+  if (notice) {
+    $('note-says').textContent = notice.text()
+    note.classList.toggle('word', notice.kind === 'word')
+  }
+  note.classList.toggle('on', Boolean(notice))
+  note.classList.toggle('wrong', notice?.kind === 'wrong')
+  $('note-close').hidden = notice?.kind !== 'wrong'
+})
+$('note-close').append(icon('close'))
+$('note-close').addEventListener('click', () => void notices.close())
+/** Without the card there is nothing but black: it is said, and stays said. */
+const noCard = () => notices.wrong('card', () => words.no_card, { stays: true })
+let unanswered = 0
+/** Pictures since anything but a steady disc moved. */
+let calm = 0
+/** Whether a case in this collection holds exactly two discs: a boxed set of more is one disc and a longer list.  @param {Album} album */
+const isDouble = (album) => album.discs === 2
+// `?skin=classic` says it whatever was kept, for the tools.
+if (query.has('skin')) setSkin(query.get('skin') ?? '')
+// Before the stage, which takes its time: what was kept is read meanwhile.
+const painters = createPainters(PAINTERS, away)
+/** Until what was kept is known, nothing is made. */
+let unread = true
+/** @type {{ id: string, kept: import('./kept.js').Kept }[]} */
+const fromBefore = []
+const readBefore = away ? Promise.resolve() : painters.kept((id, kept) => { if (unread) fromBefore.push({ id, kept }) })
+const stage = await createStage(canvas, {
+  doubles: albums.some(isDouble),
+  phone: handheld,
+  light: (card) => lightWith(valuesOf(video, card, weak)),
+  taken() {
+    clearTimeout(unanswered)
+    unanswered = window.setTimeout(noCard, 8000)
+    rest() // a picture that was being drawn may have broken off half way: with the card back, all starts again
+    quality.worse(performance.now())
+  },
+  given() {
+    clearTimeout(unanswered)
+    notices.gone('card')
+    glimpses?.drop() // only the card had them
+    fit()
+    wake()
+  }
+}).catch(async (error) => {
+  console.error(error)
+  signature?.ready()
+  await signature?.over
+  noCard()
+  return new Promise(() => {})
+})
+reached('stage made')
+/** Whether it draws light now. In the app it follows the video settings, as the stage does; away, the page decides once. */
+let light = away || stage.modest
+/** The pixels of a print in a row, and of one close up. A telephone's screen is small, and graphics without a card of their own take the PC's memory. */
+const printsFor = (/** @type {boolean} */ light) => light ? [512, 1024] : [768, 1400]
+let [LIST_PRINT, CLOSE_PRINT] = printsFor(light)
+/** What is drawn with now. */
+let values = valuesOf(video, stage.card, weak)
+/** The levels of quality it moves along. Away from the PC the page has its own. @type {import('./quality.js').Level[]} */
+let levels = away ? handheld ? PHONE : LIGHT : ladder(values).map((level) => video.preset === 'auto' ? level : { ...level, fullSize: true })
+/** For the tools: `?sharp=1.25` draws always the same. */
+const fixed = query.has('sharp') ? { ...levels[0], sharp: Number(query.get('sharp')) } : null
+/** Quality stepping and starting level for the current video settings. */
+const mode = () => qualityMode({ values, preset: video.preset, away, levels: levels.length })
+let quality = (() => {
+  const { start, modest } = mode()
+  return createQuality(levels.length, start, modest)
+})()
+/** Milliseconds between two pictures at most, 0 for as many as the screen has. */
+let gap = every(values.cap)
+let capped = cadence(values.cap)
+stage.look(values)
+document.body.classList.toggle('simple-glass', values.glass === 'simple')
+const beams = createBeams(stage.renderer)
+const glass = createGlass(stage.renderer, () => again(), { clear: light })
+/** Makes the picture's buffers for the window and the quality of now, or for less when the card has no room. */
+function fit() {
+  while (!stage.resize(fixed ?? levels[quality.level()]) && quality.worse(performance.now()));
+  taken = need()[quality.level()]
+  calm = 0
+}
+/** Since when the picture has to be drawn at another level, or 0. Each change is seen: it waits for things to stand still, or for the next second. */
+let owed = 0
+/** Milliseconds more for a finer one: nothing is wrong, and making its buffers in the middle of a movement costs two pictures. */
+const FINER_WAITS = 3000
+/** A phone waits for the hand to go and for all to stand still: there it would be seen. */
+const finerWaits = handheld ? Infinity : FINER_WAITS
+/** Megabytes of the card the buffers take. */
+let taken = 0
+const need = () => needs(canvas.clientWidth, canvas.clientHeight, devicePixelRatio, levels)
+/**
+ * Asks how much of the card is free, and keeps the quality within it. An answer that takes longer than
+ * `patience` milliseconds is not waited for: it counts when it comes.
+ * @returns {Promise<boolean>} whether the quality changed
+ */
+async function askRoom(patience = 700) {
+  if (fixed || light || document.hidden) return false // light takes little, and a telephone's card is not the PC's
+  lastRoom = performance.now()
+  const asked = fetch('/api/card').then(async (res) => (res.ok ? /** @type {number | null} */ ((await res.json()).free) : null), () => null)
+  let late = 0
+  const free = await Promise.race([asked, new Promise((resolve) => { late = window.setTimeout(resolve, patience, 'late') })])
+  clearTimeout(late)
+  if (free !== 'late') return quality.limit(finest(need(), taken, free))
+  void asked.then((free) => {
+    if (quality.limit(finest(need(), taken, free))) owed ||= performance.now()
+    wake()
+  })
+  return quality.limit(finest(need(), taken, null))
+}
+
+// --- Skins: each album's textures, made when its case comes near -----------------------------------
+
+/** `style`: the look it was made for; `size`: its print's pixels; `busy`: another is being made to take its place; `sum`: it was kept from another day, and is still to be made again to see whether it is the same. @type {Map<string, { skin: Skin | null, used: number, style: import('./skin.js').Skin, size: number, busy?: boolean, sum?: number }>} */
+const skins = new Map()
+/** @type {Album[]} */
+let wanted = []
+let making = 0
+
+/** @type {(album: Album, how: { least: number, most: number, label: number, skin: import('./skin.js').Skin, keeps?: boolean, sum?: number, unseen?: boolean, of?: string }, glimpsed?: (glimpse: import('./glimpses.js').Glimpse | null) => void) => Promise<import('./kept.js').Prints & { blind: boolean, same?: boolean, took: Record<string, number> }>} */
+const paint = painters.order
+/** @type {(album: Album, tracks: List['tracks'], wide?: number) => Promise<{ ink: Pixels, lengths: number[], vivid: [number, number, number] }>} */
+const paintList = (album, tracks, wide) => painters.order(album, { least: 48, most: 48, label: 0, titles: tracks.map((t) => t.title), quiet: tracks.flatMap((t, i) => (isQuiet(t) ? [i] : [])), wide, discs: discsOf(tracks).map((d) => d.count) })
+/** Whether it cannot sound. AIMP plays formats the app does not. @param {List['tracks'][number]} track */
+const isQuiet = ({ trouble }) => Boolean(trouble) && !(output === 'aimp' && trouble === 'format')
+
+/** Whether an album has no skin yet, or has one made for another look of the case, and is not being made now. @param {Album} album */
+const isStale = (album) => {
+  const entry = skins.get(album.id)
+  return !entry || ((entry.style !== getSkin() || entry.size !== LIST_PRINT || entry.sum !== undefined) && !entry.busy)
+}
+
+/** Where a phone's cases in sight are when nothing moves, from the one in front, the nearest first. @type {number[]} */
+let atRest = []
+/** Whether a phone's shelf is on its way somewhere: what it goes past is gone before it is painted. */
+const passing = () => handheld && Math.abs(state.goal - state.scroll) > 1
+/** The next album to paint: one on screen, or else one that soon could be, while there is room. */
+function nextToPaint() {
+  if (passing()) {
+    const there = atRest.map((o) => rows.album(Math.round(state.goal) + o)).find((album) => !skins.has(album.id))
+    if (there) return there
+  }
+  const seen = wanted.find((album) => !skins.has(album.id) && !(passing() && glimpses?.of(album.id))) ?? wanted.find(isStale)
+  if (seen || skins.size >= Math.min(KEEP, albums.length)) return seen
+  const centre = Math.round(state.goal)
+  for (let k = 0; k <= albums.length; k++) {
+    for (const slot of [centre + k, centre - k]) {
+      const album = rows.album(slot)
+      if (isStale(album)) return album
+    }
+  }
+}
+
+const MOVING = handheld ? 5e5 : 1.5e6 // bytes of textures that go to the card with each picture
+const RESTING = handheld ? 2e6 : 8e6
+let feeding = false
+/** Under the signature nobody sees a picture that is late. */
+let covered = Boolean(signature)
+void signature?.over.then(() => { covered = false })
+/** Gives a texture to the card a little with each picture, and faster when there are none. @param {import('three').DataTexture} texture @param {boolean} [first] before the ones that wait */
+function send(texture, first) {
+  const sent = stage.send(texture, first)
+  const rest = () => {
+    feeding = stage.feed(running && !document.hidden && !covered ? 0 : RESTING)
+    if (feeding) setTimeout(rest, 4)
+  }
+  if (!feeding) rest()
+  return sent
+}
+
+/** Gives back what a skin took of the card. @param {Partial<Skin>} skin */
+const freeSkin = (skin) => void [skin.print, skin.print2, skin.front, skin.label].forEach((t) => t?.dispose())
+/** What a painter made, or was kept, on the card. @param {import('./kept.js').Prints} prints @param {boolean} blind @returns {Promise<Skin>} */
+async function skinFrom({ print, print2, front, spine, native }, blind) {
+  const texture = (/** @type {Pixels} */ pixels) => skinTexture(pixels, stage.anisotropy)
+  const skin = { print: texture(print), label: texture(/** @type {Pixels} */ (spine)), native, blind, ...(print2 ? { print2: texture(print2) } : {}), ...(front ? { front: texture(front) } : {}) }
+  await Promise.all([skin.print, skin.print2, skin.front, skin.label].flatMap((t) => (t ? [send(t)] : [])))
+  return skin
+}
+/** @template {number | undefined} [T=undefined] @param {Album} album @param {number} size the print's pixels @param {number} spineWide @param {import('./skin.js').Skin} [style] @param {T} [sum] of the one on its case, if it is from another day @returns {Promise<Skin | (T extends number ? null : never)>} null: it is the same */
+async function makeSkin(album, size, spineWide, style = getSkin(), sum) {
+  const asked = sinceStart()
+  const keeps = size === LIST_PRINT && atStart().includes(album)
+  if (keeps) keptIn.set(album.id, `${style} ${size}`)
+  // The app opens first; what is painted later leaves its glimpse too.
+  const of = !covered && glimpses?.wants(album) ? madeOf(album) : undefined
+  const made = await paint(album, { least: size, most: size, label: spineWide, skin: style, keeps, sum, of }, (glimpse) => glimpses?.made(album, glimpse, style, of ?? ''))
+  if (made.same) return /** @type {any} */ (null)
+  const painted = sinceStart()
+  const skin = await skinFrom(made, made.blind)
+  printed({ asked, painted, sent: sinceStart(), in: wanted.includes(album), ...made.took })
+  return skin
+}
+
+// --- The prints kept for the next day: those of the discs that are seen as the app opens ------------
+
+const MOST_KEPT = 24 // a megabyte or two each
+/** The places on the shelf that are seen as the app opens, before anything moves it. @type {Set<number>} */
+const first = new Set()
+/** The albums that would be there if it opened now. */
+const atStart = () => (away ? [] : [...new Set([...first].map(rows.album))].slice(0, MOST_KEPT))
+/** The look of each one made today and kept. @type {Map<string, string>} */
+const keptIn = new Map()
+/** What it was last seen to be all kept for. */
+let keptFor = ''
+/** Once all is quiet: what the app would open with now and has not been made in this look is made for that, and the rest is let go. */
+async function keepStart() {
+  const [style, size, all] = [getSkin(), LIST_PRINT, atStart()]
+  const look = `${style} ${size}`
+  const said = [look, ...all.map((a) => a.id)].join()
+  if (said === keptFor) return
+  keptFor = said
+  painters.keepOnly(all.map((a) => a.id))
+  for (const album of all) {
+    if (said !== keptFor) return
+    if (document.hidden) return void (keptFor = '') // it goes on once it is back
+    if (keptIn.get(album.id) === look) continue
+    keptIn.set(album.id, look)
+    await paint(album, { least: size, most: size, label: 128, skin: style, keeps: true, unseen: true })
+  }
+}
+
+
+/** Puts on their cases the prints kept from another day, which have been read. */
+async function wearKept() {
+  unread = false
+  const [style, size] = [getSkin(), LIST_PRINT]
+  await Promise.all(fromBefore.splice(0).map(async ({ id, kept }) => {
+    if (kept.skin !== style || kept.size !== size || skins.has(id) || !albums.some((a) => a.id === id)) return
+    const entry = { skin: /** @type {Skin | null} */ (null), used: performance.now(), style, size, sum: kept.sum, busy: true }
+    skins.set(id, entry)
+    entry.skin = await skinFrom(kept, false)
+    entry.busy = false
+  }))
+  reached('kept prints on the card')
+  trimSkins()
+  wake()
+}
+
+async function makeNext() {
+  if (unread || making >= (passing() ? PAINTERS : AT_ONCE) || document.hidden) return
+  const album = nextToPaint()
+  if (!album) return void (making || keepStart().then(tendGlimpses))
+  // One from another day is there to be seen: it is made again when nobody waits for anything.
+  if (skins.get(album.id)?.sum !== undefined && (covered || making)) return
+  making++
+  const [style, size] = [getSkin(), LIST_PRINT]
+  const entry = skins.get(album.id) ?? { skin: /** @type {Skin | null} */ (null), used: performance.now(), style, size }
+  entry.busy = true
+  skins.set(album.id, entry)
+  void makeNext()
+  // What was there stays on the case until its new look is ready.
+  const made = await makeSkin(album, size, 128, style, entry.style === style && entry.size === size ? entry.sum : undefined)
+  if (made && entry.skin) freeSkin(entry.skin)
+  Object.assign(entry, { skin: made ?? entry.skin, style, size, busy: false, sum: undefined })
+  making--
+  trimSkins()
+  if (wanted.includes(album)) wake()
+  if (wanted.length && wanted.every((a) => skins.get(a.id)?.skin)) reached('all in sight have their own')
+  void makeNext()
+}
+
+/** Lets go of what is past the number kept and out of the picture: those not seen for longest. */
+function trimSkins() {
+  for (const [id, old] of [...skins].sort((a, b) => a[1].used - b[1].used)) {
+    if (skins.size <= KEEP) break
+    if (!old.skin || old.busy || wanted.some((a) => a.id === id)) continue
+    freeSkin(old.skin)
+    skins.delete(id)
+  }
+}
+
+// The person's choice of skin, for every view, or of the prints' size: what is on the screen is made again, one case after another.
+function paintAgain() {
+  glimpses?.again()
+  dropReady()
+  dropNear(() => false)
+  const c = state.chosen
+  if (c) {
+    if (c.finer) freeSkin(c.finer)
+    c.finer = null
+    void printClose(c)
+  }
+  wake()
+}
+onSkinChange(paintAgain)
+
+// Zoomed in, the few cases looked at get finer textures, and lose them when the picture goes back.
+const NEAR = { most: 4, print: away || handheld ? CLOSE_PRINT : 2048, spine: 384, list: handheld ? 2048 : 2816 }
+/** @type {Map<string, { skin: Skin | null }>} */
+const near = new Map()
+
+function dropNear(/** @type {(id: string) => boolean} */ keep) {
+  for (const [id, { skin }] of near) {
+    if (keep(id)) continue
+    if (skin) freeSkin(skin)
+    near.delete(id)
+  }
+}
+
+/** Asks for the finer textures of what is in the middle of the picture, one at a time. */
+async function lookNear() {
+  // Where they are no finer than those of a case close up, that one has them already.
+  if (zoom.toZ < 1.15 || (state.chosen && NEAR.print === CLOSE_PRINT)) return dropNear(() => false)
+  const inSight = placed.map((p) => ({ id: p.album, at: stage.discAt(p) })).filter(({ at }) => Math.max(Math.abs(at.x), Math.abs(at.y)) < 1.6)
+  const ids = [...new Set(inSight.sort((a, b) => Math.hypot(a.at.x, a.at.y) - Math.hypot(b.at.x, b.at.y)).map((p) => p.id))].slice(0, NEAR.most)
+  dropNear((id) => ids.includes(id))
+  if ([...near.values()].some((n) => !n.skin)) return
+  const id = ids.find((id) => !near.has(id))
+  const album = albums.find((a) => a.id === id)
+  if (!album) return
+  const entry = { skin: /** @type {Skin | null} */ (null) }
+  near.set(album.id, entry)
+  const skin = await makeSkin(album, NEAR.print, NEAR.spine)
+  if (near.get(album.id) === entry) {
+    entry.skin = skin
+    wake()
+  } else freeSkin(skin)
+  void lookNear()
+}
+
+const skinOf = (/** @type {Album} */ album) => {
+  const fine = near.get(album.id)?.skin
+  if (fine) return fine
+  const entry = skins.get(album.id)
+  if (entry) entry.used = performance.now()
+  return entry?.skin ?? null
+}
+
+/** One flat colour. @param {number} r @param {number} g @param {number} b */
+const flat = (r, g, b) => skinTexture({ data: new Uint8ClampedArray([r, g, b, 255]), width: 1, height: 1 }, 1)
+/**
+ * What a phone's cases wear until their own prints are made: the opening and a swipe bring them sooner than that, and
+ * without it there was nothing on the screen.
+ */
+const plain = { translucent: { print: flat(74, 72, 82), label: flat(196, 190, 178), native: 4096 }, classic: { print: flat(205, 208, 213), label: flat(60, 58, 66), front: flat(74, 72, 82), native: 4096 } }
+/** And what they wear of their own, small, once it was made: src/glimpses.js. */
+const glimpses = handheld && !away ? createGlimpses({
+  albums,
+  at: rows.album,
+  look: getSkin,
+  list: () => painters.glimpsesOf(albums.map((a) => a.id)),
+  read: painters.glimpses,
+  make: (album, skin) => new Promise((resolve) => void painters.order(album, { least: 256, most: 256, label: 0, skin, of: madeOf(album), glimpse: true }, resolve)),
+  /** @returns {Promise<Skin>} */
+  async wear({ cover, spine }, look) {
+    const [front, label] = [cover, spine].map((pixels) => skinTexture(pixels, stage.anisotropy))
+    const sizes = [cover, spine].map(({ width, height }) => ({ data: null, width, height }))
+    await Promise.all([front, label].map((t) => send(t, true)))
+    // The card has them: what is here would only take the same again.
+    for (const [k, t] of [front, label].entries()) t.source.data = sizes[k]
+    return look === 'classic' ? { ...plain.classic, front, label } : { ...plain.translucent, print: front, label }
+  },
+  free(skin) {
+    for (const t of [skin.front ?? skin.print, skin.label]) t.dispose()
+  },
+  changed(album) {
+    if (album && wanted.includes(album) && !skins.get(album.id)?.skin) wake()
+    void makeNext()
+  }
+}) : null
+/** What a phone's case wears until its own print is there. @param {Album} album @returns {Skin} */
+const meanwhile = (album) => glimpses?.of(album.id) ?? plain[getSkin()]
+/** The app has opened: the first covers are there, or it is in sight. */
+let opened = false
+function tendGlimpses() {
+  opened ||= !unread && (!covered || (wanted.length > 0 && wanted.every((a) => skins.get(a.id)?.skin)))
+  if (opened && !document.hidden) glimpses?.tend(state.goal, !covered && !making && !hand.down && state.scroll === state.goal)
+}
+
+// --- What is on screen ------------------------------------------------------------------------------
+
+/** Each album's own chances, the same every day. @type {Map<string, [number, number, number]>} */
+const chances = new Map(albums.map(({ id }) => {
+  const random = seeded(`${id} place`)
+  return [id, [random(), random(), random()]]
+}))
+/**
+ * The track list inside the lid. `lit`: the line that sounds, the one that did, the one under the hand.
+ * @typedef {{ tracks: import('./players/direct.js').Track[], layout: import('./tracklist.js').Layout, lengths: number[], ink: import('three').Texture,
+ *   wide: number, vivid: [number, number, number], mark: number, lit: { row: number, rect: import('./tracklist.js').Row | null, amount: number }[], over: number }} List `over`: the line under the hand, or the keyboard
+ * @typedef {{ album: Album, finer: Partial<Skin> | null, kept?: { yaw: number, pitch: number, low: number } | null, list: List | null, listing?: boolean, yaw: number, pitch: number, dyaw: number, dpitch: number,
+ *   open: number, opening: boolean, reading: number, words: number }} Chosen `reading`: how far it has gone to leave room for the lyrics; `words`: how much of them there is
+ */
+const state = {
+  /** The view's id. */
+  view: viewOf(query.get('view') ?? '').id,
+  /** Seconds since the view, or the chosen case, started coming in. */
+  since: 0,
+  scroll: 0,
+  goal: 0,
+  /** Where they lie in rows, how far the picture is below the row in focus, in rows. */
+  side: 0,
+  /** @type {Chosen | null} */
+  chosen: null,
+  fade: 1,
+  /** What to do once the picture has gone dark. @type {(() => void) | null} */
+  then: null
+}
+/** @type {(Placed & { album: string })[]} */
+let placed = []
+/** The place on the shelf of each one in `placed`. @type {number[]} */
+let slots = []
+const now = { playing: false, albumId: /** @type {string | null} */ (null), trackId: /** @type {string | null} */ (null) }
+/** `moves`: it carries the picture, and not what is in it, until it lets go; `rings`: it takes the track along the ring round the disc. */
+const hand = { down: false, moves: false, rings: false, x: 0, y: 0, far: 0, at: 0, missed: 0 }
+/** Whether the last thing used was the keyboard, and how much what it is on stands out. */
+const keyboard = { used: false, glow: 0, repeats: false }
+/** The marks round the disc: each shows until a moment, and then goes by itself. */
+const gauge = { track: 0, trackShows: 0, trackUntil: 0, volume: 0, volumeShows: 0, volumeUntil: 0 }
+/** The picture's size and place, and where they are going. `asked`: the size the hand asks for, before it stops at normal. */
+const zoom = { z: 1, x: 0, y: 0, toZ: 1, toX: 0, toY: 0, asked: 1 }
+const sound = { level: Math.min(1, Math.max(0, Number(remember('volume') ?? 0.8) || 0)), muted: false }
+/** Where in the track the arrows are taking the disc, before it gets there. @type {number | null} */
+let seeking = null
+
+const EXIT = 0.16 // seconds to go dark between one thing and the next
+const toward = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ rate, /** @type {number} */ dt) =>
+  Math.abs(b - a) < 0.0004 ? b : b + (a - b) * Math.exp(-rate * dt)
+
+// Changing views: each view's share is a spring, so a change of mind half way bends the path
+// instead of starting it again. Cases further from the focus live a little in the past.
+const LAG = 0.03 // seconds per place
+let mix = only(state.view)
+let mixSpeed = only()
+let clock = 0
+/** @type {{ at: number, mix: import('./layouts.js').Mix, shares: import('./rows.js').Shares }[]} */
+let trail = []
+
+function settleView() {
+  rows.settle()
+  mix = only(state.view)
+  mixSpeed = only()
+  trail = []
+}
+
+const serpent = createSerpent()
+const wakes = createGesture()
+const restful = matchMedia('(prefers-reduced-motion: reduce)')
+/** The window's shape. */
+const aspect = () => (canvas.clientWidth || 1) / (canvas.clientHeight || 1)
+/**
+ * Serpent. `head`: the place in the row of the disc that sounds when it wakes, the first of them;
+ * `awaits`: the album that was put on for it, until it sounds.
+ * @type {{ on: boolean, head: number, ear: ReturnType<NonNullable<import('./players/player.js').Player['ear']>>, awaits: string | null }}
+ */
+const snake = { on: false, head: 0, ear: null, awaits: null }
+/** Who is in it, from the lowest notes to the highest. The row goes round, so a small collection fills it too. */
+const inSnake = () => Array.from({ length: serpent.room().n }, (_, k) => rows.album(snake.head + k))
+/** Each cover's own colour, by its album. @type {Map<string, [number, number, number]>} */
+const colours = new Map()
+
+/** It comes with what sounds; in silence, it puts on the disc in front and comes with it. */
+function callSnake() {
+  if (snake.on || snake.awaits || state.chosen || restful.matches || !player.ear) return
+  if (now.playing) return wakeSnake()
+  const { id } = rows.album(Math.round(state.goal))
+  snake.awaits = id
+  void (id === now.albumId ? player.resume() : player.play(id))
+}
+function wakeSnake() {
+  const at = rows.placeOf(now.albumId)
+  if (snake.on || state.chosen || !now.playing || at < 0 || restful.matches || !player.ear) return
+  // If it is still on its way back, it is the same snake.
+  if (!serpent.here()) snake.head = at
+  snake.on = true
+  beams.warm()
+  zoomRest()
+  wake()
+}
+function calmSnake() {
+  snake.on = false
+  snake.awaits = null
+  wake()
+}
+function deafen() {
+  snake.ear?.stop()
+  snake.ear = null
+}
+/** Returns whether it is in the picture, and moves. */
+function stepSnake(/** @type {number} */ dt) {
+  const { n } = serpent.room()
+  if (snake.ear && (snake.ear.n !== n || snake.ear.over())) deafen()
+  if (snake.on) snake.ear ??= player.ear?.(n) ?? null
+  const ready = inSnake().every((a) => skins.get(a.id)?.skin)
+  const moves = serpent.step(dt, { on: snake.on, ready, aspect: aspect(), notes: now.playing && snake.ear ? snake.ear.hear() : null })
+  if (!snake.on && !serpent.here()) deafen()
+  return moves
+}
+/** Its discs, where the stage wants them. */
+function arrangeSnake() {
+  const all = inSnake()
+  wanted = [...new Set(all)]
+  void makeNext()
+  const size = unit(serpent.room())
+  const middle = new Vector3(-DISC.x, 0, -DISC.z)
+  serpent.discs().forEach((d, k) => {
+    const skin = all[k] && skinOf(all[k])
+    if (!skin) return
+    const quaternion = new Quaternion().setFromEuler(new Euler(d.lean, 0, 0))
+    const position = new Vector3(d.x * size, d.y * size, -FAR).add(middle.clone().applyQuaternion(quaternion))
+    placed.push({ position, quaternion, skin, open: 0, spin: d.spin, bare: true, album: all[k].id })
+    slots.push(snake.head + k)
+  })
+}
+/** The light they stand on. */
+function drawBeams() {
+  const all = inSnake()
+  beams.draw(serpent.discs().map((d, k) => {
+    const { id } = all[k]
+    const data = colours.has(id) ? null : skinOf(all[k])?.print.image.data
+    if (data) colours.set(id, colourOf(data))
+    return { ...d, colour: colours.get(id) ?? [0.5, 0.5, 0.5] }
+  }), serpent.room(), serpent.floor)
+}
+
+/** Returns whether any case is still on its way to the view. */
+function travel(/** @type {number} */ dt) {
+  clock += dt
+  // With the system's less motion, a change of view is made at once.
+  if (restful.matches) {
+    const changes = rows.step(dt) || mix[state.view] !== 1
+    if (changes) settleView()
+    return changes
+  }
+  const goal = only(state.view)
+  let far = 0
+  const next = { ...mix }
+  for (const { id: v } of VIEWS) {
+    ;[next[v], mixSpeed[v]] = pull(mix[v], mixSpeed[v], goal[v], dt)
+    far = Math.max(far, Math.abs(next[v] - goal[v]), Math.abs(mixSpeed[v]))
+  }
+  if (far < 0.0006) {
+    mix = goal
+    mixSpeed = only()
+  } else mix = next
+  const sorting = rows.step(dt)
+  if (far < 0.0006 && !sorting && !trail.length) return false
+  trail.push({ at: clock, mix, shares: rows.shares() })
+  while (trail.length && clock - trail[0].at > 0.5) trail.shift()
+  if (trail.every((s) => s.mix[state.view] === 1 && s.shares[rows.newest()] === 1)) {
+    trail = []
+    rows.settle()
+  }
+  return true
+}
+
+/** How it all was a moment ago, for a case that far from the focus. @param {number} o */
+function pastFor(o) {
+  const at = clock - LAG * Math.min(12, Math.abs(o))
+  let i = trail.length - 1
+  while (i > 0 && trail[i].at > at) i--
+  const a = trail[i]
+  const b = trail[i + 1]
+  if (!a) return { mix, shares: rows.shares() }
+  if (!b || a.at >= at) return a
+  const k = (at - a.at) / (b.at - a.at)
+  // What was not there yet had no share.
+  const between = (/** @type {Record<string, number>} */ p, /** @type {Record<string, number>} */ q) =>
+    Object.fromEntries(Object.keys(q).map((key) => [key, (p[key] ?? 0) + (q[key] - (p[key] ?? 0)) * k]))
+  return { mix: between(a.mix, b.mix), shares: between(a.shares, b.shares) }
+}
+
+/** Lights the line that sounds and the one under the hand, and lets go of the others. @param {List} list @param {string} albumId @param {number} dt */
+function lightList(list, albumId, dt) {
+  const sounds = now.albumId === albumId ? list.tracks.findIndex((t) => t.id === now.trackId) : -1
+  const { lit } = list
+  const line = (/** @type {number} */ row) => ({ row, rect: list.layout.rows[row] ?? null, amount: 0 })
+  if (lit[0].row !== sounds) [lit[1], lit[0]] = [lit[0], lit[1].row === sounds ? lit[1] : line(sounds)]
+  if (lit[2].row !== list.over && list.over >= 0) lit[2] = line(list.over)
+  const goals = [sounds >= 0 ? 1 : 0, 0, list.over >= 0 ? 1 : 0]
+  const mark = keyboard.used && list.over >= 0 ? 1 : 0
+  let moving = list.mark !== mark
+  list.mark = toward(list.mark, mark, 14, dt)
+  lit.forEach((l, i) => {
+    moving ||= l.amount !== goals[i]
+    l.amount = toward(l.amount, goals[i], i === 2 ? 14 : 5, dt)
+  })
+  return moving
+}
+
+// --- The lyrics -------------------------------------------------------------------------------------
+
+const lyrics = createLyrics({
+  ask: async (track) => (canRead ? answer(`/api/lyrics/${track}`) : null), // where there is nobody to ask, nobody is
+  at: () => seeking ?? player.position()?.at ?? null,
+  came: () => wake()
+})
+/** Whether the person wants them, also for the next song and tomorrow. */
+let reads = remember('lyrics') === 'on'
+const verses = createVerses($('guides'), (at) => { if (showsWords()) void player.seek(at).then(wake) }, () => output !== 'aimp')
+/** Whether the case close up is the one that sounds, shut: the words go where its lid would open. */
+const sounds = (/** @type {Chosen | null} */ c) => c !== null && !c.opening && c.album.id === now.albumId
+const showsWords = () => reads && lyrics.now() !== null && sounds(state.chosen)
+
+/** Shows them, or hides them. Where they cannot be seen, it goes to where they can. */
+function toggleLyrics() {
+  if (!lyrics.now() || state.then) return
+  const c = state.chosen
+  reads = !showsWords()
+  remember('lyrics', reads ? 'on' : 'off')
+  if (c?.album.id !== now.albumId) return choose(slotOf(rows.placeOf(now.albumId)))
+  if (c?.opening) return toggleLid() // which is heard by itself
+  touches.did(reads ? 'take' : 'back')
+  wake()
+}
+
+/** The person goes on, or back, in the ones that do not follow the song. @param {1 | -1} by @param {number} [lines] @returns {boolean} whether there was anything to move */
+function readOn(by, lines = 6) {
+  if (!showsWords() || lyrics.now()?.times) return false
+  verses.move(by * lines)
+  return true
+}
+
+/** Returns whether the case is on its way to leave them room, or back, or they to be seen. @param {Chosen} c @param {number} dt */
+function stepLyrics(c, dt) {
+  const words = lyrics.now()
+  const shows = showsWords()
+  if (shows && words) {
+    if (!c.reading || !c.words) verses.bring(words)
+    if (verses.has(words)) verses.light(lyrics.line())
+  }
+  // Between two songs it waits: the next one may have them too.
+  const room = shows || (reads && lyrics.asking() && sounds(c) && c.reading > 0) ? 1 : 0
+  const seen = shows && verses.has(words) && c.reading > 0.35 ? 1 : 0
+  const moving = c.reading !== room || c.words !== seen
+  c.reading = room ? Math.min(1, c.reading + dt / 0.6) : Math.max(0, c.reading - dt / 0.5)
+  c.words = seen ? Math.min(1, c.words + dt / 0.35) : Math.max(0, c.words - dt / 0.2)
+  return moving
+}
+
+/** Where the words go: under the case only on a screen that is touched. In a narrow window of a PC they stay at its side. */
+const reading = () => readIn(touched ? aspect() : 1)
+/** The case and the words beside it are one thing, that turns about its own middle. @template {Placed} P @param {P} p the case as it is without them @param {Chosen} c @returns {P} */
+function withWords(p, c) {
+  if (!c.reading) return p
+  const k = c.reading * c.reading * (3 - 2 * c.reading)
+  const at = reading()
+  const turned = new Quaternion().setFromEuler(new Euler(0, (at.yaw - REST.yaw) * k, 0))
+  return { ...p, position: p.position.clone().lerp(new Vector3(at.x, at.y, at.z), k), quaternion: turned.multiply(p.quaternion), pivot: mixed(p.pivot ?? 0, at.pivot, k), words: k > 0.5 }
+}
+/** Puts them in the plane of their case, wherever it is. */
+function placeVerses() {
+  const c = state.chosen
+  const shut = placed[0]
+  const much = c && shut ? c.words * state.fade * Math.min(1, state.since / 0.6) : 0
+  if (much && reading().stacked) {
+    verses.placeStacked()
+    return verses.show(much)
+  }
+  const plane = much && shut ? stage.planeOf(shut, { at: [ROOM.left, ROOM.top, 0], right: [1, 0, 0], up: [0, 1, 0], left: 0 }) : null
+  if (!plane || !shut) return verses.show(0)
+  const middle = new Vector3(ROOM.left + ROOM.width / 2 + (shut.pivot ?? 0), 0, 0).applyQuaternion(shut.quaternion).add(shut.position)
+  verses.place(plane)
+  verses.show(much * seenAt(middle, new Vector3(0, 0, 1).applyQuaternion(shut.quaternion)))
+}
+
+/** Returns whether the marks, or the light on what the keyboard is on, are still changing. @param {number} dt */
+function stepMarks(dt) {
+  const t = performance.now()
+  const glow = keyboard.used && !state.chosen ? 1 : 0
+  const moving = gauge.trackShows + gauge.volumeShows > 0 || t < gauge.trackUntil || t < gauge.volumeUntil || keyboard.glow !== glow
+  keyboard.glow = toward(keyboard.glow, glow, 9, dt)
+  const place = player.position()
+  gauge.trackShows = toward(gauge.trackShows, t < gauge.trackUntil && place ? 1 : 0, t < gauge.trackUntil ? 14 : 4, dt)
+  if (place) gauge.track = (seeking ?? place.at) / place.of
+  gauge.volumeShows = toward(gauge.volumeShows, t < gauge.volumeUntil ? 1 : 0, t < gauge.volumeUntil ? 14 : 4, dt)
+  gauge.volume = toward(gauge.volume, sound.muted ? 0 : sound.level, 22, dt)
+  return moving
+}
+
+/** @param {number} dt */
+function stepZoom(dt) {
+  if (zoom.z === zoom.toZ && zoom.x === zoom.toX && zoom.y === zoom.toY) return false
+  // All three at the same pace: so the point under the pointer stays under it all the way.
+  zoom.z = toward(zoom.z, zoom.toZ, 9, dt)
+  zoom.x = toward(zoom.x, zoom.toX, 9, dt)
+  zoom.y = toward(zoom.y, zoom.toY, 9, dt)
+  return true
+}
+
+/** The picture never shows what is outside of it, and there is always some case in its middle. */
+function holdZoom() {
+  const most = zoom.toZ === normalSize() ? 0 : slack(zoom.toZ, farthest()) // at normal size it is in the middle
+  const [x0, y0, x1, y1] = stage.extent(placed)
+  const within = (/** @type {number} */ v, /** @type {number} */ from, /** @type {number} */ to) =>
+    Math.max(-most, -Math.max(0, to) * zoom.toZ, Math.min(most, -Math.min(0, from) * zoom.toZ, v))
+  zoom.toX = within(zoom.toX, x0, x1)
+  zoom.toY = within(zoom.toY, y0, y1)
+}
+
+/** Moves the closer picture, in half pictures. @param {number} x @param {number} y @param {boolean} [softly] instead of with the hand */
+function moveZoom(x, y, softly = false) {
+  if (zoom.toZ === normalSize()) return
+  const { toX, toY } = zoom
+  zoom.toX += x
+  zoom.toY += y
+  holdZoom()
+  if (!softly) {
+    zoom.x += zoom.toX - toX
+    zoom.y += zoom.toY - toY
+  }
+  nearSoon()
+  wake()
+}
+
+/** While the discs go by, the picture goes along so that the one in front is in sight, whatever moves them. */
+function keepFront() {
+  if (state.chosen || zoom.toZ === normalSize() || fingers.pinching()) return
+  const [x, y] = spotOf(viewOf(state.view), aspect(), handheld, 0, 0, chances.get(rows.album(Math.round(state.goal))?.id ?? ''))
+  Object.assign(zoom, { toX: bringing(x, zoom.toZ, zoom.toX), toY: bringing(y, zoom.toZ, zoom.toY) })
+  holdZoom()
+  nearSoon()
+}
+/** How many times farther than at normal size a hand goes now, across and down. @param {number} [scale] what a pixel across takes, against the view's own @returns {[number, number]} */
+function heavy(scale = 1) {
+  const view = viewOf(state.view)
+  const [across, down] = strideOf(view, aspect(), handheld)
+  return [heavier(zoom.z, (across * canvas.clientWidth) / 2, view.pull[0] * scale), heavier(zoom.z, (down * canvas.clientHeight) / 2, view.pull[1])]
+}
+
+/** Of the view that has them, also while going to another. */
+const ROWS = Math.max(0, ...VIEWS.map((v) => v.rows ?? 0))
+/** Turned while it is close, a case turns about what is being looked at: that point of it stays where it is in the picture. @type {{ point: [number, number, number], x: number, y: number } | null} */
+let pin = null
+function keepPin() {
+  const c = state.chosen
+  const turning = c && ((hand.down && !hand.moves) || c.dyaw !== 0 || c.dpitch !== 0)
+  if (!turning || zoom.toZ <= 1 || zoom.z !== zoom.toZ || !placed[0]) pin = null
+}
+/** Before the case turns. */
+function pinHere() {
+  if (pin || zoom.toZ <= 1 || zoom.z !== zoom.toZ || !placed[0]) return
+  const point = stage.lookedAt(placed[0])
+  if (!point) return
+  const at = stage.inPicture(placed[0], point)
+  pin = { point, x: at.x * zoom.z + zoom.x, y: at.y * zoom.z + zoom.y }
+}
+function followPin() {
+  if (!pin) return
+  const at = stage.inPicture(placed[0], pin.point)
+  const most = zoom.z - 1
+  zoom.x = zoom.toX = Math.max(-most, Math.min(most, pin.x - at.x * zoom.z))
+  zoom.y = zoom.toY = Math.max(-most, Math.min(most, pin.y - at.y * zoom.z))
+}
+
+const CLOSEST = handheld ? 3.5 : 4.5
+const COARSE = handheld ? 1.7 : 2.2 // screen pixels for each of the cover's
+/** How close some cases can come before the cover of any looks coarse. @param {Placed[]} cases */
+function closest(cases) {
+  // Edge on, what is looked at is the spine, which is drawn as fine as needed.
+  if (!state.chosen && viewOf(state.view).spines) return CLOSEST
+  // A larger original cannot add detail past the phone's close-up texture.
+  const print = (/** @type {Placed} */ p) => handheld ? Math.min(CLOSE_PRINT, p.skin.native) : p.skin.native
+  return Math.max(handheld ? 1.4 : 1.6, Math.min(CLOSEST, ...cases.map((p) => (print(p) * COARSE) / stage.discAt(p).size)))
+}
+
+/** The words of a song are beside its case, and not under it: the two are one thing that already fills the window. */
+const wordsBeside = () => Boolean(state.chosen?.reading) && !reading().stacked
+/** The farthest it goes now: a view's own, or the one case close up, which with words beside it goes no farther than normal. */
+const farthest = () => (!state.chosen ? farthestIn(viewOf(state.view), aspect()) : wordsBeside() ? 1 : FARTHEST)
+/** Normal size now. A case is taken out to be looked at: it fills the window, at 1. */
+const normalSize = () => (state.chosen ? 1 : normalIn(aspect(), handheld))
+/** The person has a size for the collection and another for the case taken out. */
+const sizeKey = () => (state.chosen ? 'case-size' : 'size')
+
+/** What is still to be written down of the person's size. @type {[string, string] | null} */
+let unkept = null
+let keepTimer = 0
+function keep() {
+  clearTimeout(keepTimer)
+  if (unkept) remember(...unkept)
+  unkept = null
+}
+function restingSize() {
+  keep()
+  return Math.max(farthest(), remembered(remember(sizeKey())) ?? normalSize())
+}
+
+/** How close it can come about some of the cases, by their places, and the one in front. @param {number[]} [places] */
+function closestAt(places = []) {
+  const front = state.chosen ? 0 : slots.indexOf(Math.round(state.goal))
+  return closest([...new Set([...places, front])].flatMap((i) => placed[i] ?? []))
+}
+
+/**
+ * Brings the picture closer, or further, about a point of it. @param {number} times @param {number} x @param {number} y from -1 to 1
+ * @param {boolean} [held] by fingers, which it follows at once
+ * @returns {number} how much of `times` there was room for
+ */
+function zoomBy(times, x, y, held = false) {
+  const page = [((x + 1) / 2) * canvas.clientWidth, ((1 - y) / 2) * canvas.clientHeight]
+  const under = stage.pick(placed, page[0], page[1])
+  const was = zoom.asked
+  zoom.asked = Math.max(farthest(), Math.min(Math.max(zoom.toZ, closestAt([under])), zoom.asked * times))
+  const to = settled(zoom.asked, normalSize())
+  zoom.toX = x - ((x - zoom.toX) * to) / zoom.toZ
+  zoom.toY = y - ((y - zoom.toY) * to) / zoom.toZ
+  zoom.toZ = to
+  holdZoom()
+  if (held) Object.assign(zoom, { z: zoom.toZ, x: zoom.toX, y: zoom.toY })
+  keepSize(held)
+  nearSoon()
+  wake()
+  return zoom.asked / was
+}
+
+/**
+ * A size up to 1 is the person's once the hand rests there; closer is for looking at something, and ends with it.
+ * Resting at normal is having no size of their own: what is normal can change as the telephone turns.
+ * @param {boolean} held by fingers, which can stay still a while and go on: theirs is written down when the last one lifts
+ */
+function keepSize(held) {
+  clearTimeout(keepTimer)
+  // Where it can go no farther than normal, normal says nothing of what the person likes.
+  unkept = zoom.toZ <= 1 && farthest() < 1 ? [sizeKey(), zoom.toZ === normalSize() ? '' : String(zoom.toZ)] : null
+  if (unkept && !held) keepTimer = window.setTimeout(keep, 300)
+}
+
+/** To the person's size, in the middle. @param {boolean} [atOnce] in the dark, between one thing and the next */
+function zoomRest(atOnce = false) {
+  const size = restingSize()
+  Object.assign(zoom, { toZ: size, toX: 0, toY: 0, asked: size }, atOnce ? { z: size, x: 0, y: 0 } : {})
+  nearSoon()
+  wake()
+}
+/** To normal size, forgetting the person's own. */
+function zoomNormal() {
+  unkept = farthest() < 1 ? [sizeKey(), ''] : null
+  zoomRest()
+}
+
+let nearTimer = 0
+/** Once the hand rests, and the picture is nearly there. */
+function nearSoon() {
+  clearTimeout(nearTimer)
+  nearTimer = window.setTimeout(() => {
+    trimSkins()
+    void lookNear()
+    void fineList()
+  }, 260)
+}
+
+/** The track list, finer while it is looked at closely. */
+async function fineList() {
+  const c = state.chosen
+  const list = c?.list
+  if (handheld && !c?.opening) return // under the lid nobody reads it
+  const wide = zoom.toZ > 1.3 ? NEAR.list : 1408
+  if (!c || !list || list.wide === wide) return
+  list.wide = wide
+  const { ink } = await paintList(c.album, list.tracks, wide)
+  const finer = maskTexture(ink, stage.anisotropy)
+  if (state.chosen === c && list.wide === wide) await send(finer)
+  if (state.chosen !== c || list.wide !== wide) return finer.dispose()
+  list.ink.dispose()
+  list.ink = finer
+  wake()
+}
+
+const WHIRL = 1.25 // radians a second: a turn every five, slow enough to read the art
+/**
+ * The discs that are not at rest. `left`: how far one that no longer plays has to go to be straight;
+ * `out`: how far its case stands out of the row, from 0 to 1.
+ * @type {Map<string, { spin: number, whirl: number, left: number | null, out: number }>}
+ */
+const discs = new Map()
+const AT_REST = { spin: 0, whirl: 0, left: /** @type {number | null} */ (null), out: 0 }
+const discOf = (/** @type {string} */ id) => discs.get(id) ?? AT_REST
+const TURN = Math.PI * 2
+/** The speed at which a disc coming home slows down to nothing just as it gets there: the last third of a turn, in four seconds. */
+const homing = (/** @type {number} */ left) => WHIRL * (left / 1.8) ** (2 / 3)
+
+/**
+ * The disc that plays turns, and takes its time to start and to stop. Paused it stays where it is;
+ * once another plays, or nothing does, it goes on the same way until its print is straight.
+ * @param {number} dt @returns {'still' | 'steady' | 'changing'}
+ */
+function turnDiscs(dt) {
+  if (now.playing && now.albumId && !discs.has(now.albumId)) discs.set(now.albumId, { ...AT_REST })
+  /** @type {'still' | 'steady' | 'changing'} */
+  let how = 'still'
+  for (const [id, disc] of discs) {
+    const mine = now.albumId === id
+    const plays = mine && now.playing
+    const seen = placed.some((p) => p.seen && p.album === id)
+    const { whirl, out } = disc
+    if (!seen && !mine) {
+      discs.delete(id) // nobody sees it
+      continue
+    }
+    disc.out = seen ? toward(out, plays ? 1 : 0, plays ? 1.5 : 1.1, dt) : plays ? 1 : 0
+    if (mine) {
+      disc.left = null
+      if (scratch.follow(disc, dt)) {
+        if (seen && how !== 'changing') how = disc.out === out && Boolean(whirl) === Boolean(disc.whirl) ? 'steady' : 'changing'
+        continue
+      }
+      disc.whirl = seen ? toward(whirl, plays ? WHIRL : 0, plays ? 1.5 : 1.1, dt) : plays ? WHIRL : 0
+      if (seen) disc.spin = (disc.spin + disc.whirl * dt) % TURN
+    } else {
+      disc.left ??= (TURN - disc.spin) % TURN
+      // Too near to stop in time: once more round.
+      if (homing(disc.left) < whirl - 0.02) disc.left += TURN
+      disc.whirl = Math.min(toward(whirl, WHIRL, 1.5, dt), homing(disc.left))
+      disc.left = Math.max(0, disc.left - disc.whirl * dt)
+      if (disc.left < 0.0005) Object.assign(disc, { left: 0, whirl: 0 })
+      disc.spin = (TURN - (disc.left % TURN)) % TURN
+      if (!disc.left && !disc.out) discs.delete(id)
+    }
+    if (!seen) continue
+    if (disc.whirl !== whirl || disc.out !== out) how = 'changing'
+    else if (disc.whirl && how === 'still') how = 'steady'
+  }
+  return how
+}
+
+let besideWords = false
+/** Moves everything but the discs on by dt seconds. Returns whether anything is still moving. */
+function step(/** @type {number} */ dt) {
+  state.since += dt
+  // Each touch move wakes the page. Between them a held case needs no duplicate pictures.
+  let moving = (hand.down && !(handheld && state.chosen)) || state.then !== null || state.since < ENTER + 0.8 || state.scroll !== state.goal || state.side !== 0
+  if (state.then) {
+    state.fade = Math.max(0, state.fade - dt / EXIT)
+    if (state.fade === 0) {
+      state.then()
+      state.then = null
+      state.since = restful.matches ? 60 : 0
+      state.fade = 1
+    }
+  }
+  if (state.scroll !== state.goal || state.side) keepFront()
+  // With less motion, what is on its way is there.
+  state.scroll = restful.matches ? state.goal : toward(state.scroll, state.goal, 9, dt)
+  if (!hand.down) state.side = restful.matches ? 0 : toward(state.side, 0, 9, dt)
+  keepPin()
+  if (stepSnake(dt)) moving = true
+  if (travel(dt)) moving = true
+  if (stepMarks(dt)) moving = true
+  if (stepZoom(dt)) moving = true
+  const c = state.chosen
+  if (!c) return moving
+  if (stepLyrics(c, dt)) moving = true
+  if (wordsBeside() !== besideWords) {
+    besideWords = !besideWords
+    if (zoom.toZ <= 1) zoomRest()
+  }
+  const goal = c.opening ? 1 : 0
+  moving ||= c.open !== goal
+  c.open = restful.matches ? goal : toward(c.open, goal, 7.5, dt)
+  if (!restful.matches && !hand.down && Math.abs(c.dyaw) + Math.abs(c.dpitch) > 0.002) {
+    c.yaw += c.dyaw * dt
+    c.pitch += c.dpitch * dt
+    c.dyaw *= Math.exp(-3.2 * dt)
+    c.dpitch *= Math.exp(-3.2 * dt)
+    moving = true
+  } else if (!hand.down) c.dyaw = c.dpitch = 0
+  c.pitch = Math.max(-1.35, Math.min(1.35, c.pitch))
+  if (c.list && lightList(c.list, c.album.id, dt)) moving = true
+  return moving
+}
+
+/**
+ * The row each case is in, where they lie in rows, for as long as anything is on its way: at the end
+ * of a row it would go on at the other side of the next, in sight of everyone. By layer and place.
+ * @type {Map<string, number>}
+ */
+const held = new Map()
+function rowFor(/** @type {string} */ key, /** @type {number} */ o, /** @type {number} */ wider) {
+  if (!trail.length || !ROWS) return undefined
+  const most = Math.ceil(18 * wider)
+  const row = held.get(key) ?? Math.round(Math.max(-most, Math.min(most, o)) / ROWS)
+  held.set(key, row)
+  return row
+}
+
+/** The CD each track of a case of two is on, by the track's id: 0 or 1. @type {Map<string, number>} */
+const trackDisc = new Map()
+/** Which CD of the album that sounds sounds: the first, until it is known. */
+const playingDisc = () => (now.trackId ? trackDisc.get(now.trackId) ?? 0 : 0)
+/** Learns which of the two CDs each track of a case is on. @param {string} albumId */
+async function learnDiscs(albumId) {
+  const tracks = /** @type {import('./discs.js').Tracked[]} */ (await answer(`/api/tracks/${albumId}`).catch(() => []))
+  discsOf(tracks).forEach((d, i) => tracks.slice(d.from, d.from + d.count).forEach((t) => trackDisc.set(t.id, Math.min(i, 1))))
+  wake()
+}
+/** How far the first tray of a case of two swings from the spine when the lid is open, in half turns: far enough for both discs to show. */
+const LEAF = [0.33, 0.5]
+/** Where the first tray is, case by case: it glides to the new place when the other CD begins to sound, and does not jump. @type {Map<string, { at: number, time: number }>} */
+const leafAt = new Map()
+/** @param {string} id @param {number} target */
+function leafFor(id, target) {
+  const time = performance.now()
+  const seen = leafAt.get(id) ?? { at: target, time }
+  seen.at += (target - seen.at) * (1 - Math.exp(-Math.min(0.1, (time - seen.time) / 1000) * 8))
+  seen.time = time
+  if (Math.abs(target - seen.at) > 0.002) wake()
+  else seen.at = target
+  leafAt.set(id, seen)
+  return seen.at
+}
+/**
+ * What is placed for the discs of a case: one that turns, or for two, which of them does. The disc that sounds is the one that turns.
+ * @param {Album} album @param {number} spin where the disc that turns is @param {number} open how far the lid is open
+ */
+function discsFor(album, spin, open) {
+  if (!isDouble(album)) return { spin }
+  const on = now.albumId === album.id ? playingDisc() : 0
+  const swing = Math.max(0, (open - 0.3) / 0.7)
+  return { double: true, playing: on, leaf: leafFor(album.id, LEAF[on]) * swing * swing * (3 - 2 * swing), spin: on === 0 ? spin : 0, spin2: on === 1 ? spin : 0 }
+}
+
+/** Where the buttons under a case begin, in pixels from the top; far below when there are none. */
+function controlsTop() {
+  const tops = [...$('close-up').querySelectorAll('button')].filter((b) => b.getClientRects().length > 0).map((b) => b.getBoundingClientRect().top)
+  return tops.length ? Math.min(...tops) : Infinity
+}
+let clearing = false
+/**
+ * A case turned by hand goes no lower behind the buttons than it was: what is not allowed is given up, first for one of its two
+ * turns and then for both. Close up, with the zoom, nothing is held.
+ * @param {Chosen} c
+ */
+function keepClear(c) {
+  if (zoom.toZ > 1) return void (c.kept = null)
+  const rect = canvas.getBoundingClientRect()
+  const lowest = () => rect.top + ((1 - (stage.extent(placed.slice(0, 1))[1] * zoom.z + zoom.y)) / 2) * rect.height
+  const top = controlsTop()
+  let low = lowest()
+  const was = c.kept ?? null
+  // Only a turn is held: a case that grows as its lid opens is not a case turned by hand.
+  if (was && (was.yaw !== c.yaw || was.pitch !== c.pitch) && !mayStay({ low, was: was.low, top })) {
+    const [yaw, pitch] = [c.yaw, c.pitch]
+    clearing = true
+    try {
+      for (const [y, p] of [[yaw, was.pitch], [was.yaw, pitch], [was.yaw, was.pitch]]) {
+        Object.assign(c, { yaw: y, pitch: p })
+        arrange()
+        low = lowest()
+        if (mayStay({ low, was: was.low, top })) break
+      }
+    } finally { clearing = false }
+    if (c.yaw !== yaw) c.dyaw = 0
+    if (c.pitch !== pitch) c.dpitch = 0
+  }
+  c.kept = { yaw: c.yaw, pitch: c.pitch, low }
+}
+function arrange() {
+  placed = []
+  slots = []
+  const c = state.chosen
+  if (c) {
+    const skin = skinOf(c.album) ?? (handheld ? meanwhile(c.album) : null)
+    if (!skin) return
+    const come = easeOut(state.since / 0.85)
+    const o = c.open
+    const { tall, roll, y } = restIn(aspect(), handheld)
+    placed.push(withWords({
+      position: new Vector3(REST.shut.x, y * o, REST.shut.z + (REST.open.z - REST.shut.z) * o - 9 * (1 - come)),
+      quaternion: new Quaternion().setFromEuler(new Euler(c.pitch + REST.pitch, c.yaw + REST.yaw * (1 - o * 0.55) - 0.16 * (1 - come), 0)).multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), roll * o)),
+      skin: near.get(c.album.id)?.skin ?? { ...skin, ...c.finer, ...(c.finer ? { front: c.finer.front, print2: c.finer.print2 } : {}) },
+      open: o,
+      ...discsFor(c.album, discOf(c.album.id).spin + roll * o, o), // what is on the disc stays upright
+      tall,
+      album: c.album.id,
+      list: c.list,
+      gauge,
+      pivot: REST.open.x * o
+    }, c))
+    slots.push(0)
+    followPin()
+    // Phone controls are temporary overlays. In landscape even the resting lid
+    // reaches behind them, so using them as a stop can block the entire turn.
+    if (!handheld && !clearing) keepClear(c)
+    return
+  }
+  if (serpent.here()) return arrangeSnake()
+  const seen = VIEWS.filter(({ id: v }) => v === state.view || mix[v] !== 0 || trail.some((s) => s.mix[v] !== 0))
+  // While the order changes the reach is always the same, so no disc on its way is left out, or let in, half way.
+  // Farther than normal more of the row comes into the picture, from the start of the way there.
+  const wider = Math.max(seenBy(zoom), seenBy({ z: zoom.toZ, x: zoom.toX, y: zoom.toY }))
+  const [before, after] = [0, 1].map((side) => Math.max(...(rows.changing() ? VIEWS : seen).map((v) => reachOf(v, light, wider)[side])))
+  const fov = lensAt(mix)
+  if (!trail.length) held.clear()
+  const beside = (viewOf(state.view).rows ?? 0) * state.side
+  const reach = /** @type {[number, number]} */ ([before - Math.min(0, beside), after + Math.max(0, beside)])
+  const inReach = rows.inReach(state.scroll, ...reach)
+  // The ones nearest the focus are made first.
+  const byFocus = [...inReach].sort((a, b) => Math.abs(a.slot - state.scroll) - Math.abs(b.slot - state.scroll))
+  /** @type {Map<(typeof inReach)[number], import('./layouts.js').Pose>} */
+  const posed = new Map(handheld ? inReach.map((each) => [each, poseOf(each)]) : [])
+  if (handheld) stage.lookFrom(shelfView())
+  // A phone's window is narrow: it loads what is seen through it, or soon will be, and not all in reach.
+  // What soon could be seen is a margin round the picture: in the cases' size, which farther off is smaller.
+  const margin = 0.3 * Math.min(1, zoom.z)
+  const nearest = handheld ? byFocus.filter((each) => stage.inFrame(/** @type {import('./layouts.js').Pose} */ (posed.get(each)), margin)) : byFocus
+  wanted = [...new Set([...(snake.on ? inSnake() : []), ...nearest.map(({ album }) => album)])]
+  if (!state.scroll && !state.goal && state.view === VIEWS[0].id) for (const { slot } of nearest) first.add(slot)
+  if (handheld && state.scroll === state.goal) atRest = nearest.filter((each) => stage.inFrame(/** @type {import('./layouts.js').Pose} */ (posed.get(each)), 0)).map(({ slot }) => slot - Math.round(state.goal))
+  void makeNext()
+  tendGlimpses()
+  const waiting = new Set(handheld ? nearest : [])
+  /** Where a case goes. @param {(typeof inReach)[number]} each */
+  function poseOf({ album, at }) {
+    const { mix: parts, shares } = pastFor(at.reduce((sum, { o, share }) => sum + share * Math.min(12, Math.abs(o)), 0))
+    const chance = chances.get(album.id) ?? [0.5, 0.5, 0.5]
+    const pose = poseAmong(
+      at.map((l) => ({
+        share: shares[l.layer] ?? 0,
+        pose: () => poseBetween(parts, l.o, state.since, fov, { chance, slot: l.slot, side: state.side, light, row: rowFor(`${l.layer} ${l.slot}`, l.o, wider), wider })
+      })),
+      chance[0]
+    )
+    pose.position.z -= through().back
+    const { out } = discOf(album.id)
+    if (out) pose.position.add(new Vector3(...[0, 1, 2].map((axis) => out * share(parts, (v) => v.out?.[axis] ?? 0))))
+    return pose
+  }
+  for (const each of inReach) {
+    const { album, slot } = each
+    const { id } = album
+    const skin = skinOf(album) ?? (waiting.has(each) ? meanwhile(album) : null)
+    if (!skin) continue
+    const pose = posed.get(each) ?? poseOf(each)
+    // In the views the volume shows on the disc that sounds, or else on the one in front.
+    const marked = now.albumId ? now.albumId === id : slot === Math.round(state.goal)
+    placed.push({ ...pose, skin, open: 0, ...discsFor(album, discOf(id).spin, 0), album: id, focus: slot === Math.round(state.goal) ? keyboard.glow : 0, ...(marked ? { gauge: { ...gauge, trackShows: 0 } } : {}) })
+    slots.push(slot)
+  }
+}
+
+/** How the views are seen now: on a phone held upright, through a tall window. */
+const through = () => windowOn(mix, aspect(), handheld)
+const WHOLE = { z: 1, x: 0, y: 0 }
+const mixed = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ t) => a + (b - a) * t
+/** The shelf, as the stage is asked for it. */
+const shelfView = () => ({ fov: lensAt(mix), wide: through().wide, zoom: { ...zoom, x: zoom.x + serpent.view().moved }, slide: through().x })
+/** @param {boolean} [onlyDiscs] when nothing else moved since the last picture */
+function render(onlyDiscs = false) {
+  arrange()
+  if (serpent.here()) {
+    stage.draw(placed, { fov: lens(serpent.room()), wide: 0, fade: 1, close: 0, bend: 0, dim: 0, flat: 1, zoom: WHOLE, live: running })
+    drawBeams()
+  } else {
+    const { light: lit, moved } = serpent.view()
+    const c = state.chosen
+    const rest = restIn(aspect(), handheld)
+    const seenFrom = c ? { fov: mixed(rest.lens, CLOSE_UP, c.reading), wide: mixed(mixed(rest.shut, rest.wide, c.open), reading().wide, c.reading), zoom: { ...zoom, x: zoom.x + moved } } : shelfView()
+    stage.draw(placed, { ...seenFrom, fade: state.fade * lit, close: state.chosen ? 1 : 0, bend: state.chosen ? state.chosen.open : 0, dim: state.chosen ? 0 : share(mix, (v) => v.dim ?? 0), flat: state.chosen ? 0 : share(mix, (v) => (v.rows ? 1 : 0)), live: running }, onlyDiscs ? placed.filter((p) => discOf(p.album).whirl) : undefined)
+  }
+  glass.draw(state.scroll - state.goal)
+  if (onlyDiscs) return
+  placeGuides()
+  placeVerses()
+}
+
+const guides = { /** The view they have come to. */ view: '', on: remember('guides') === 'on', by: /** @type {object | null} */ (null), says: /** @type {ReturnType<typeof groups>} */ ([]), /** By disc; `spot`: which of the view's places it is at; `slot`: the disc's place. @type {Map<string, { e: HTMLElement, spot: number, slot: number }>} */ shown: new Map() }
+
+function groupsNow() {
+  if (guides.by !== rows.row()) Object.assign(guides, { by: rows.row(), says: groups(rows.row(), rows.by()) })
+  return guides.says
+}
+/** @param {NonNullable<ReturnType<typeof groups>[number]>} says */
+const groupName = (says) => ('letter' in says ? says.letter : says.year === null ? words.no_year : says.decade ? decadeIn(language, says.year) : String(says.year))
+
+/** The room around a guide's letters, in their own size: as in the style sheet. */
+const GUIDE_PAD = 0.3
+const guideText = () => $('guides').appendChild(document.createElement('span'))
+/** A view's own place for a text, or its first when it has not that many. @param {import('./views/pose.js').View} v @param {number} n */
+const spotIn = (v, n) => (v.guide ?? GUIDE)[n] ?? (v.guide ?? GUIDE)[0]
+
+/** @param {DOMRect} box */
+const cornersOf = ({ left, top, right, bottom }) => [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }]
+
+/** The letter or the year of each group, standing on its first disc's case: only where it is read, and covers no disc nor another text. */
+function placeGuides() {
+  /** @type {Set<string>} */
+  const used = new Set()
+  if (guides.on && !state.chosen && !state.then && !snake.on && serpent.view().gone === 0) {
+    const groupAt = groupsNow()
+    const font = parseFloat(getComputedStyle($('guides')).fontSize)
+    // On the way between two views it goes from its place in one to its place in the other.
+    const blend = (/** @type {number} */ n, /** @type {'at' | 'right' | 'up'} */ what) => /** @type {[number, number, number]} */ ([0, 1, 2].map((axis) => share(mix, (v) => spotIn(v, n)[what][axis])))
+    const places = (viewOf(state.view).guide ?? GUIDE).length
+    const settled = mix[state.view] > 0.98
+    const arrived = settled && guides.view !== state.view
+    guides.view = settled ? state.view : ''
+    /** @type {{ x: number, y: number }[][]} */
+    const taken = handheld ? ['more', 'views'].map((id) => cornersOf($(id).getBoundingClientRect())) : []
+    const nearest = placed.map((p, i) => ({ p, i, slot: slots[i] })).filter(({ p }) => p.seen).sort((a, b) => Math.abs(a.slot - state.scroll) - Math.abs(b.slot - state.scroll))
+    placeOncePerGroup(nearest, groupAt, ({ p, i, slot }, index) => {
+      const says = /** @type {NonNullable<ReturnType<typeof groups>[number]>} */ (groupAt[index])
+      const key = `${p.album} ${Math.floor(slot / albums.length)}`
+      const guide = guides.shown.get(key) ?? { e: guideText(), spot: 0, slot }
+      guides.shown.set(key, guide)
+      guide.slot = slot
+      const text = groupName(says)
+      const write = () => guide.e.textContent !== text && (guide.e.textContent = text)
+      write()
+      const box = { width: guide.e.offsetWidth, height: guide.e.offsetHeight, font, pad: font * GUIDE_PAD }
+      /** How it would stand at one of its places, if there it is read whole and nothing else is there. @param {number} n */
+      const look = (n) => {
+        const plane = stage.planeOf(p, { at: blend(n, 'at'), right: blend(n, 'right'), up: blend(n, 'up'), left: 0 })
+        const stands = plane && stand(plane, box, share(mix, (v) => spotIn(v, n).left))
+        if (!stands) return null
+        const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([right, down]) => stands.at(right, down))
+        if (corners.some(({ x, y }) => x < 4 || y < 4 || x > canvas.clientWidth - 4 || y > canvas.clientHeight - 4)) return null
+        if (taken.some((other) => touch(other, corners))) return null
+        const covers = [[0.1, 0.3], [0.5, 0.3], [0.9, 0.3], [0.1, 0.7], [0.5, 0.7], [0.9, 0.7]].some(([right, down]) => {
+          const { x, y } = stands.at(right, down)
+          const under = stage.pick(placed, x, y)
+          return under >= 0 && under !== i && (placed[under].position.z > p.position.z || stage.onDisc(placed[under], x, y))
+        })
+        return covers ? null : { ...stands, corners, n }
+      }
+      // It stays at the place it had for as long as there is room, and looks for the best one when a view has come in.
+      let there = arrived ? null : look(guide.spot)
+      for (let n = 0; n < places && !there; n++) if (arrived || n !== guide.spot) there = look(n)
+      if (there && there.n !== guide.spot) {
+        // It does not jump: it goes out there and comes up here.
+        if (guide.e.classList.contains('on')) {
+          const old = guide.e
+          old.className = 'gone'
+          setTimeout(() => old.remove(), 300)
+          guide.e = guideText()
+          write()
+          void guide.e.offsetWidth
+        }
+        guide.spot = there.n
+      }
+      if (there) {
+        guide.e.style.transform = there.transform
+        taken.push(there.corners)
+      }
+      guide.e.classList.toggle('on', Boolean(there))
+      used.add(key)
+      return Boolean(there)
+    })
+  }
+  for (const [key, { e }] of guides.shown) {
+    if (used.has(key)) continue
+    e.remove()
+    guides.shown.delete(key)
+  }
+}
+
+let before = 0
+let running = false
+/** The picture that was asked for. */
+let next = 0
+let frozen = false
+let paceWanted = false
+let paceRaf = 0
+let paceTurn = 0
+let roomTimer = 0
+let lastRoom = 0
+let shedTimer = 0
+/** When the last whole picture was drawn, if it was the one before. */
+let lastWhole = 0
+/** Milliseconds the page itself took for the last picture, and from how many on it may be the one that is late, and not the card. */
+let worked = 0
+const WORKS = 9
+/** The last intervals between frames, in milliseconds. @type {number[]} */
+const frames = []
+
+function frame(/** @type {number} */ t) {
+  // Fewer pictures than the screen has: this one is left for the next turn.
+  if (capped(t)) {
+    next = requestAnimationFrame(frame)
+    return
+  }
+  if (before) frames.push(t - before)
+  if (frames.length > 2000) frames.shift()
+  const dt = before ? Math.min(0.05, (t - before) / 1000) : 1 / 60
+  const moving = step(dt)
+  const discs = turnDiscs(dt)
+  before = t
+  scratch.look(Boolean(state.chosen?.opening && now.albumId === state.chosen.album.id))
+  touches.look({ id: state.chosen?.album.id ?? null, opened: Boolean(state.chosen?.opening), goal: state.goal, busy: hand.down || keyboard.repeats })
+  if (!moving && document.title !== caption) document.title = caption
+  calm = moving || discs === 'changing' ? 0 : calm + 1
+  syncRoom()
+  const from = performance.now()
+  render(calm > 2)
+  stage.feed(MOVING)
+  // Only whole pictures say what the card can do, and not the first after a rest.
+  const was = quality.level()
+  if (!owed && lastWhole && calm <= 2 && !(handheld && worked > WORKS && t - lastWhole < worked * 2.2) && quality.frame(t - lastWhole, t)) owed = quality.level() < was ? t + finerWaits : t
+  // On a phone it is often the page that is late, with many cases to tell the card about: fewer pixels would only be uglier.
+  worked = performance.now() - from
+  if (handheld) makeReady()
+  // So slow that it stands still by itself: at once.
+  let emptied = false
+  if (owed && (!moving || t - owed > 1000 || (owed < Infinity && lastWhole && t - lastWhole > 100))) {
+    owed = 0
+    fit()
+    emptied = true // new buffers have no picture: one more, though all is still
+  }
+  lastWhole = calm <= 2 ? t : 0
+  const turning = discs !== 'still' || (now.playing && Boolean(now.albumId) && placed.some((p) => p.seen && p.album === now.albumId))
+  if ((emptied || moving || stage.light() || turning || glass.changing()) && !document.hidden && !frozen) next = requestAnimationFrame(frame)
+  else rest()
+}
+/** No more pictures until somebody asks. */
+function rest() {
+  cancelAnimationFrame(next)
+  running = false
+  before = 0
+  lastWhole = 0
+  syncRoom()
+  runPace()
+}
+/** Nothing is drawn while nothing moves: a still shelf costs the graphics card nothing. */
+function wake() {
+  calm = 0
+  again()
+}
+/** More pictures of what there is, when only the controls change. */
+function again() {
+  if (running || frozen || document.hidden) return
+  running = true
+  stopPace()
+  syncRoom()
+  next = requestAnimationFrame(frame)
+}
+
+// --- Going places -----------------------------------------------------------------------------------
+
+function cut(/** @type {() => void} */ then) {
+  state.then = then
+  wake()
+}
+
+$('views').append(...VIEWS.map(({ id }) => {
+  const b = document.createElement('button')
+  Object.assign(b.dataset, { view: id, word: id })
+  return b
+}))
+
+/** Puts every text of the page in a language. @param {import('./words.js').Language} to */
+function speak(to) {
+  const changed = language !== to
+  language = to
+  words = WORDS[to]
+  if (changed) {
+    for (const album of albums) {
+      const missing = missingNames.get(album.id)
+      if (!missing?.title && !missing?.artist) continue
+      if (missing.title) album.title = words.loose
+      if (missing.artist) album.artist = words.unknown_artist
+      const skin = skins.get(album.id)?.skin
+      if (skin) skin.blind = true
+      dropNear((id) => id !== album.id)
+      if (ready?.album === album) dropReady()
+      if (state.chosen?.album === album) void printClose(state.chosen)
+    }
+    if (albums.some((album) => missingNames.get(album.id)?.title || missingNames.get(album.id)?.artist)) {
+      const moved = rows.change(rows.by(), Math.round(state.goal))
+      rows.settle()
+      state.scroll += moved
+      state.goal += moved
+      void drawAgain()
+    }
+  }
+  document.documentElement.lang = to
+  const text = (/** @type {string | undefined} */ key) => words[/** @type {keyof typeof words} */ (key)]
+  for (const e of document.querySelectorAll('[data-word]')) e.textContent = text(/** @type {HTMLElement} */ (e).dataset.word)
+  for (const e of document.querySelectorAll('[data-label]')) e.setAttribute('aria-label', text(/** @type {HTMLElement} */ (e).dataset.label))
+  $('keys').replaceChildren(...keyGroups(KEYS, words))
+  for (const b of $('languages').children) b.setAttribute('aria-pressed', String(/** @type {HTMLElement} */ (b).lang === to))
+  notices.draw()
+  menu.speak(words)
+  drawTutorial()
+  for (const e of document.querySelectorAll('#guides .gone')) e.remove()
+  // For the server, which has a page of its own when the library cannot be read.
+  document.cookie = `language=${to}; max-age=31536000; samesite=strict`
+  controls()
+  wake()
+}
+
+const help = /** @type {HTMLDialogElement} */ ($('help'))
+function showHelp() {
+  help.showModal()
+  ;/** @type {HTMLElement | null} */ (help.querySelector('#languages button[aria-pressed="true"]'))?.focus()
+}
+$('languages').append(...Object.entries(LANGUAGES).map(([lang, name]) => Object.assign(document.createElement('button'), { lang, textContent: name })))
+$('languages').addEventListener('click', (e) => {
+  const lang = e.target instanceof HTMLButtonElement ? e.target.lang : ''
+  if (lang in LANGUAGES) speak(languageFor(remember('language', lang) ?? lang))
+})
+// Outside the panel is its backdrop, which is the dialog itself.
+help.addEventListener('click', (e) => {
+  const box = help.getBoundingClientRect()
+  if (e.target === help && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom)) help.close()
+})
+help.addEventListener('close', () => hud.come())
+
+/** The window's title. Writing it can hold the picture for a tenth of a second, so it waits until nothing moves. */
+let caption = ''
+function controls() {
+  const c = state.chosen
+  // Others came: they are shown, whatever brought them.
+  if ($('views').hidden !== Boolean(c) || $('play').hidden === Boolean(c?.opening)) hud.come()
+  $('views').hidden = Boolean(c)
+  $('close-up').hidden = !c
+  $('play').hidden = !c?.opening
+  $('disc-pad-hint').hidden = !(c?.opening && isDouble(c.album))
+  for (const b of $('views').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.view === state.view))
+  const mine = now.playing && now.albumId === c?.album.id
+  $('play').querySelector('span')?.replaceChildren(words[mine ? 'pause' : 'play'])
+  $('play').querySelector('path')?.setAttribute('d', mine ? 'M2 1h3v10H2zM7 1h3v10H7z' : 'M2.5 1.2v9.6L10.5 6z')
+  caption = c ? `${c.album.title} · ${c.album.artist}` : 'Shelfworn'
+  if (!running) document.title = caption
+}
+
+function show(/** @type {string} */ view) {
+  if (state.chosen || state.then) return
+  if (view !== state.view) touches.did('view')
+  state.view = view
+  state.goal = Math.round(state.goal)
+  zoomRest()
+  controls()
+  wake()
+}
+
+/** The next order. The disc that sounds, if it is in sight, stays where it is; or else the one in front. */
+const nextOrder = () => orderBy(ORDERS[(ORDERS.indexOf(rows.by()) + 1) % ORDERS.length])
+/** @param {typeof ORDERS[number]} by */
+function orderBy(by) {
+  if (state.then || by === rows.by()) return
+  touches.did('order')
+  const sounding = state.chosen ? -1 : placed.findIndex((p) => p.seen && p.album === now.albumId)
+  const moved = rows.change(by, slots[sounding] ?? Math.round(state.goal))
+  glimpses?.again()
+  if (state.chosen) rows.settle()
+  state.scroll += moved
+  state.goal += moved
+  remember('order', by)
+  say(() => words[by], 1000)
+  wake()
+}
+
+/** Brings one album's case close. @param {Album} album @param {Partial<Chosen>} [pose] */
+function bringClose(album, pose) {
+  putBack()
+  /** @type {Chosen} */
+  const c = { album, finer: null, list: null, yaw: 0, pitch: 0, dyaw: 0, dpitch: 0, open: 0, opening: false, reading: 0, words: 0, ...pose }
+  state.chosen = c
+  zoomRest(true)
+  if (showsWords()) c.reading = 1 // it comes to its place already
+  controls()
+  return Promise.all([printClose(c), printList(c)])
+}
+
+/** The print of an album close up: it deserves every pixel the cover has. It has still to go to the card. @param {Album} album @param {import('./skin.js').Skin} style @returns {Promise<Partial<Skin>>} */
+async function closePrint(album, style) {
+  // The spine has the same care: the shelf's label is made for a case far off, and blurs when it is looked at.
+  const { print, print2, front, spine } = await paint(album, { least: LIST_PRINT, most: CLOSE_PRINT, label: NEAR.spine, skin: style })
+  const texture = (/** @type {Pixels} */ pixels) => skinTexture(pixels, stage.anisotropy)
+  return { print: texture(print), ...(spine ? { label: texture(spine) } : {}), ...(print2 ? { print2: texture(print2) } : {}), ...(front ? { front: texture(front) } : {}) }
+}
+
+/** @param {Chosen} c */
+async function printClose(c) {
+  const style = getSkin()
+  const made = takeReady(c.album)
+  const finer = (await made) ?? await closePrint(c.album, style)
+  if (!made && state.chosen === c) await Promise.all(Object.values(finer).map((t) => send(/** @type {import('three').DataTexture} */ (t))))
+  if (state.chosen !== c || style !== getSkin()) return freeSkin(finer)
+  if (c.finer) freeSkin(c.finer)
+  c.finer = finer
+  wake()
+}
+
+/**
+ * On a phone, the close print of the case in focus is made and sent as the shelf comes to rest: with the disc on its way
+ * out, all of it at once holds pictures back.
+ * @type {{ album: Album, style: import('./skin.js').Skin, finer: Promise<Partial<Skin> | null> } | null}
+ */
+let ready = null
+function dropReady() {
+  void ready?.finer.then((finer) => finer && freeSkin(finer))
+  ready = null
+}
+function makeReady() {
+  if (hand.down || state.chosen || Math.abs(state.scroll - state.goal) > 0.1) return
+  const album = rows.album(Math.round(state.goal))
+  const style = getSkin()
+  if (serpent.here() || !skins.get(album.id)?.skin || (ready?.album === album && ready.style === style)) return
+  dropReady()
+  const mine = { album, style, finer: closePrint(album, style).then(async (finer) => {
+    if (ready === mine) await Promise.all(Object.values(finer).map((t) => send(/** @type {import('three').DataTexture} */ (t))))
+    return finer
+  }) }
+  ready = mine
+}
+/** What was made ready for an album, for whoever asks to keep; null when it was for another. @param {Album} album */
+function takeReady(album) {
+  const made = ready?.album === album && ready.style === getSkin() ? ready.finer : null
+  if (made) ready = null
+  else dropReady()
+  return made
+}
+
+/** Prints the list inside the lid. One that cannot be read is said while the lid is open, and asked for again as it opens. @param {Chosen} c */
+async function printList(c) {
+  if (c.list || c.listing) return
+  c.listing = true
+  /** @type {List['tracks']} */
+  const tracks = await answer(`/api/tracks/${c.album.id}`).catch((error) => (console.error(error), []))
+  if (!tracks.length) {
+    c.listing = false
+    if (state.chosen === c && c.opening) notices.wrong('list', () => words.list_failed)
+    return
+  }
+  const { ink, lengths, vivid } = await paintList(c.album, tracks)
+  const sheet = maskTexture(ink, stage.anisotropy)
+  // On a phone after the case has come: under its lid nobody misses it, and its texture is the largest.
+  if (handheld && !c.opening) await new Promise((resolve) => setTimeout(resolve, 900))
+  if (state.chosen === c) await send(sheet)
+  if (state.chosen !== c) return sheet.dispose()
+  const none = () => ({ row: -1, rect: null, amount: 0 })
+  c.list = { tracks, layout: listLayout(tracks.length, discsOf(tracks).map((d) => d.count)), lengths, ink: sheet, wide: 1408, vivid, mark: 0, lit: [none(), none(), none()], over: -1 }
+  tellQuiet(c)
+  wake()
+}
+
+function putBack() {
+  const c = state.chosen
+  if (handheld && c?.finer) {
+    // It is the case in focus, most times: it may well come out again.
+    dropReady()
+    ready = { album: c.album, style: getSkin(), finer: Promise.resolve(c.finer) }
+  } else if (c?.finer) freeSkin(c.finer)
+  state.chosen?.list?.ink.dispose()
+  state.chosen = null
+  notices.gone('quiet')
+  notices.gone('list')
+}
+
+function choose(/** @type {number} */ slot) {
+  if (state.chosen) state.goal = slot // so the next arrow counts from there
+  cut(() => {
+    state.goal = state.scroll = slot
+    void bringClose(rows.album(slot))
+  })
+}
+
+/** Goes to the album that sounds, wherever it is. */
+const goToSounding = () => goTo(rows.placeOf(now.albumId))
+
+/** Goes to one album, the short way round. @param {number} at its place in the row */
+function goTo(at) {
+  if (at < 0 || state.then || state.chosen?.album === rows.album(at)) return
+  goToSlot(slotOf(at))
+}
+/** The nearest of its places on the shelf, which goes round. @param {number} at */
+function slotOf(at) {
+  const from = Math.round(state.goal)
+  const ahead = albumAt(at - from, albums.length)
+  return from + (ahead > albums.length / 2 ? ahead - albums.length : ahead)
+}
+
+/** @param {number} slot */
+function goToSlot(slot) {
+  if (state.chosen) return choose(slot)
+  const { rows } = viewOf(state.view)
+  if (rows) changeRow(Math.round((slot - Math.round(state.goal)) / rows)) // straight there, not along every row
+  // A change of row moves the goal too, and the place asked for is still the same one.
+  state.goal = slot
+  wake()
+}
+
+/** To the first disc of the next group, or of the one before. @param {1 | -1} by */
+function goToGroup(by) {
+  if (state.then) return
+  const says = groupsNow()
+  const front = Math.round(state.goal)
+  const firstOf = (/** @type {number} */ slot) => Boolean(says[albumAt(slot, albums.length)])
+  let slot = front
+  // Back: first to where this group starts, and from there to the one before it.
+  if (by < 0) while (!firstOf(slot)) slot--
+  do slot += by
+  while (!firstOf(slot))
+  const says1 = says[albumAt(slot, albums.length)]
+  if (says1) say(() => groupName(says1), 1000)
+  goToSlot(slot)
+}
+
+/** The small sounds of what the hand does, and the touch that goes with each on a telephone that can. */
+const touches = createTouches({
+  sound, now,
+  level: () => Math.max(0, Math.min(1, Number(remember('touch-volume') ?? 1) || 0)),
+  on: () => remember('touches') !== 'off',
+  async open() {
+    const context = new AudioContext({ latencyHint: 'interactive' })
+    const { loadSounds } = await import(/** @type {string} */ ('/brand/shelfworn-intro.js'))
+    return { context, files: await loadSounds(context) }
+  },
+  music: () => player.loudness?.() ?? null,
+  vibrate: matchMedia('(pointer: coarse)').matches && 'vibrate' in navigator ? (ms) => navigator.vibrate(ms) : null,
+  still: () => restful.matches
+})
+for (const what of ['pointerdown', 'keydown']) addEventListener(what, touches.wake)
+// Last, when what the button does has been heard already if it has a sound of its own.
+addEventListener('click', (e) => e.target instanceof Element && e.target.closest('button') && touches.did('button'))
+addEventListener('close', (e) => e.target instanceof HTMLDialogElement && touches.did('shut'), true)
+addEventListener('keyup', () => {
+  if (!keyboard.repeats) return
+  keyboard.repeats = false
+  wake() // where the key left it is the disc it has come to
+})
+/** For the menu. @returns {boolean} whether they are on now */
+function turnTouches() {
+  const on = remember('touches') === 'off'
+  remember('touches', on ? 'on' : 'off')
+  if (on) void bringTouches()
+  return on
+}
+
+function leave() {
+  if (!state.chosen) return
+  touches.did('back')
+  cut(() => {
+    putBack()
+    zoomRest(true)
+    controls()
+  })
+}
+
+function toggleLid() {
+  const c = state.chosen
+  if (!c) return
+  c.opening = !c.opening
+  tellQuiet(c)
+  notices.gone('list')
+  if (c.opening) {
+    void printList(c)
+    tutorial.done('open')
+  }
+  controls()
+  wake()
+}
+
+/** What will not sound of an open disc, said before anybody tries, for as long as it is open. @param {Chosen} c */
+function tellQuiet({ list, opening }) {
+  const quiet = opening ? list?.tracks.filter(isQuiet) ?? [] : []
+  if (!list || !quiet.length) return notices.gone('quiet')
+  const { trouble, codec = '' } = quiet[0]
+  const why = () => words[/** @type {'format'} */ (trouble)].replace('{format}', codec)
+  notices.wrong('quiet', () => (quiet.length < list.tracks.length ? fill(words.some_quiet, { n: quiet.length, all: list.tracks.length, why: why() }) : why().replace(/^./, (first) => first.toUpperCase())))
+}
+
+// --- Playing --------------------------------------------------------------------------
+
+/** A confirmation, which leaves by itself. @param {() => string} text @param {number} [ms] */
+function say(text, ms) {
+  notices.say(text, ms)
+}
+/** Troubles of the player that are over once music sounds again. */
+const OVER_WHEN_IT_SOUNDS = ['away_wait', 'bside_closed', 'no_tracks', 'failed', 'silent'] // `silent`: the website's samples with no music
+
+/** Of the last track that did not sound: no name, only what kind of file it is. @type {{ reason: string, codec: string } | null} */
+let lastTrouble = null
+/**
+ * A new issue, already written, in the person's browser: what is sent, and whether it is, they decide there. The
+ * browser puts it in whichever of its windows was used last, perhaps on another screen: Windows does not let the app choose.
+ */
+async function report() {
+  const build = /** @type {{ shelfworn?: { build?: string | null } }} */ (window).shelfworn?.build
+  const address = reportAddress({ ...config.about, build, card: stage.card, light, discs: albums.length, track: lastTrouble }, words)
+  window.open(address, '_blank', 'noopener')
+  say(() => words.report_opened, 6000)
+  return address
+}
+
+const player = createPlayer(output, {
+  trouble(what, about, codec = '') {
+    if (codec) lastTrouble = { reason: what, codec }
+    snake.awaits = null
+    const known = what in words ? what : 'failed'
+    const text = () => words[/** @type {keyof typeof words} */ (known)].replace('{format}', codec)
+    notices.wrong(`player ${known}`, () => (about ? `${about}: ${text()}` : text()))
+  },
+  heard(level) {
+    if (level) sound.level = level
+    sound.muted = level === 0
+  },
+  changed({ playing, albumId, trackId }) {
+    if (now.playing === playing && now.albumId === albumId && now.trackId === trackId) return
+    const began = playing && !now.playing
+    if (began) for (const what of OVER_WHEN_IT_SOUNDS) notices.gone(`player ${what}`)
+    Object.assign(now, { playing, albumId, trackId })
+    const album = albums.find((a) => a.id === albumId)
+    if (album && isDouble(album) && trackId && !trackDisc.has(trackId)) void learnDiscs(album.id)
+    if (playing && snake.awaits) {
+      if (albumId === snake.awaits) wakeSnake()
+      snake.awaits = null
+    }
+    // The next song comes by itself: only at its own step does another one count.
+    if (began || (playing && TUTORIAL_STEPS[tutorial.step() ?? -1] === 'play')) tutorial.done('play')
+    controls()
+    wake()
+    if (!document.hidden) void lyrics.follow(trackId)
+    void buttons?.tell(now)
+  }
+}, { far: away })
+/** The PC's own keys for music stay with whoever has them. */
+const buttons = away ? headset(player, (id) => {
+  const album = albums.find((a) => a.id === id)
+  return album && { ...album, cover: album.hasCover ? `/api/cover/${id}?size=512` : null }
+}) : null
+
+if (!player.ownsVolume) player.volume(sound.level)
+
+/** With a case close up, its album; anywhere else whatever was sounding, or else the album in front. */
+function playOrPause() {
+  // A disc asked for and not heard yet: the press is about it, not about what the page was last told sounds.
+  const coming = player.coming?.()
+  const albumId = state.chosen?.album.id ?? coming?.albumId ?? now.albumId ?? rows.album(Math.round(state.goal)).id
+  const asked = coming?.albumId === albumId ? coming : null
+  const pauses = asked ? !asked.held : now.playing && albumId === now.albumId
+  if (!pauses) touches.did('play')
+  if (!asked && albumId !== now.albumId) void player.play(albumId)
+  else void (pauses ? player.pause() : player.resume())
+  if (pauses) touches.did('pause') // the music is gone already: it is heard as in silence
+}
+/**
+ * A click on a disc of the open case: it sounds, or stops if it already does. Of two, the one clicked.
+ * @param {Chosen} c @param {number} disc 0 or 1
+ */
+function playDisc(c, disc) {
+  const tracks = c.list?.tracks
+  const mine = now.albumId === c.album.id
+  if (!isDouble(c.album) || !tracks || (mine && playingDisc() === disc)) return playOrPause()
+  const first = firstOfDisc(tracks, disc)
+  if (first) playTrack(c.album.id, first.id)
+}
+/** @param {1 | -1} by */
+function skip(by) {
+  if (now.albumId) touches.did('skip')
+  void player.skip(by)
+}
+/** @param {string} albumId @param {string} trackId */
+function playTrack(albumId, trackId) {
+  touches.did('play')
+  void player.play(albumId, trackId)
+}
+
+/** @param {number} level */
+function setVolume(level, muted = false) {
+  if (!muted) sound.level = Math.min(1, Math.max(0, level))
+  sound.muted = muted
+  player.volume(muted ? 0 : sound.level)
+  remember('volume', sound.level.toFixed(3))
+  gauge.volumeUntil = performance.now() + 1100
+  wake()
+}
+
+let landing = 0
+/** Moves inside the track that sounds. Several in a row are one jump. @param {number} seconds */
+function moveBy(seconds) {
+  const place = player.position()
+  if (!place || now.albumId !== state.chosen?.album.id) return
+  seeking = Math.max(0, (seeking ?? place.at) + seconds)
+  gauge.trackUntil = performance.now() + 1500
+  clearTimeout(landing)
+  landing = window.setTimeout(() => {
+    const to = seeking ?? 0
+    seeking = null
+    void (to < place.of ? player.seek(to) : player.skip(1))
+  }, 160)
+  wake()
+}
+
+/** The ring round the open disc that sounds tells how far the track is, and is there for a hand to take it, whenever the hand moves. */
+function showRing() {
+  const c = state.chosen
+  if (!c?.opening || state.then || output === 'aimp' || now.albumId !== c.album.id || !player.position()) return
+  gauge.trackUntil = performance.now() + 1500
+  wake()
+}
+/** Whether a point of the page is on that ring, while it shows. @param {number} x @param {number} y */
+const onRing = (x, y) => gauge.trackShows > 0.3 && byRing(x, y)
+/** The same whether it shows or not. @param {number} x @param {number} y @param {number} [slack] how far from it, in centimetres */
+const byRing = (x, y, slack) => Boolean(state.chosen?.opening && state.chosen.open > 0.9 && now.albumId === state.chosen.album.id && output !== 'aimp' && player.position() && stage.roundDisc(placed[0], x, y, placed[0].playing ?? 0, slack)?.near)
+/** Takes the track to where the hand is round the disc. It stops at its ends, and does not jump from one to the other. @param {number} x @param {number} y */
+function ringTo(x, y, first = false) {
+  const place = player.position()
+  const at = place && placed[0] ? stage.roundDisc(placed[0], x, y, placed[0].playing ?? 0) : null
+  if (!place || !at) return
+  const was = (seeking ?? place.at) / place.of
+  seeking = Math.min(0.995, !first && Math.abs(at.turn - was) > 0.5 ? Math.round(was) : at.turn) * place.of
+  showRing()
+}
+
+// --- Nothing on screen but the discs ------------------------------------------------------------------
+
+const CONTROLS = '#views, #close-up, #fresh, #more, #help-button'
+const onControl = (/** @type {EventTarget | null} */ e) => e instanceof Element && e.closest(CONTROLS) !== null
+/** What moved last: a mouse stays on what it is on, a finger does not. @type {'mouse' | 'touch' | 'out'} */
+let pointer = 'out'
+const hud = createHud({
+  held: () => (pointer === 'mouse' && document.querySelector(CONTROLS.replace(/(#[\w-]+)/g, '$1:hover')) !== null) || hand.down || document.querySelector('dialog[open]') !== null || document.querySelector('button:focus-visible') !== null,
+  changed(shown) {
+    const { classList } = document.body
+    classList.toggle('quiet', !shown)
+    // The touch that brings them is not for whatever comes up under it.
+    classList.toggle('coming', shown && pointer === 'touch')
+    if (shown) setTimeout(() => classList.remove('coming'), 350)
+    else if (!keyboard.used) reachFor(-1)
+  }
+})
+for (const what of /** @type {const} */ (['pointermove', 'pointerdown'])) {
+  addEventListener(what, (e) => {
+    pointer = e.pointerType === 'touch' ? 'touch' : 'mouse'
+    if (pointer === 'touch') {
+      if (onControl(e.target)) hud.come(TOUCH_STAY)
+    } else if (what === 'pointerdown') hud.come()
+    else hud.moved(e.clientX, e.clientY)
+    if (!keyboard.used) return
+    keyboard.used = false
+    reachFor(-1)
+    wake()
+  })
+}
+document.documentElement.addEventListener('pointerleave', (e) => {
+  if (e.pointerType === 'touch') return
+  pointer = 'out'
+  hud.left()
+})
+addEventListener('focusin', () => hud.come())
+addEventListener('keydown', (e) => {
+  if (!['Shift', 'Control', 'Alt', 'AltGraph', 'Meta'].includes(e.key)) hud.come()
+})
+const greeting = remember('seen') ? undefined : FIRST
+/** Away from the PC, and on the website, there is no guide. */
+const hasGuide = !away
+const existingUser = isExistingUser(remember)
+if (remember('tutorial') === null && existingUser) remember('tutorial', 'existing')
+void signature?.over.then(() => {
+  hud.come(greeting) // there is nothing to find under the signature
+  tutorial.start({ manual: false, hasDiscs: hasGuide && albums.length > 0, blocked: Boolean(document.querySelector('dialog[open]')) })
+})
+// On a phone a line says how to bring them, while they are away, until it has been done once. The site's page has none.
+const hint = document.getElementById('hint')
+if (hint) hint.hidden = !handheld || !albums.length || remember('hint') === 'seen'
+function hintSeen() {
+  if (!hint || hint.hidden) return
+  hint.hidden = true
+  remember('hint', 'seen')
+}
+remember('seen', '1')
+
+// --- The hand ------------------------------------------------------------------------------------------
+
+let settle = 0
+/** How many rows were gone down in all. */
+let gone = 0
+
+/** Where they lie in rows: the focus goes some rows down, and nothing moves in the picture. @param {number} by */
+function changeRow(by) {
+  const { rows = 0 } = viewOf(state.view)
+  state.side -= by
+  gone += by
+  for (const [key, row] of held) held.set(key, row - by)
+  state.scroll += rows * by
+  state.goal += rows * by
+}
+
+function settleSoon() {
+  clearTimeout(settle)
+  settle = window.setTimeout(() => {
+    state.goal = Math.round(state.goal)
+    wake()
+  }, 180)
+}
+function scrollBy(/** @type {number} */ amount) {
+  state.goal += amount
+  checkBrowseTutorial()
+  settleSoon()
+  wake()
+}
+
+/** The track under a point of the page, or -1. @param {number} x @param {number} y */
+function trackUnder(x, y) {
+  const c = state.chosen
+  return c?.list && c.opening && c.open > 0.9 && !state.then ? rowAt(c.list.layout, c.list.lengths, stage.onList(placed[0], x, y)) : -1
+}
+function reachFor(/** @type {number} */ row) {
+  const list = state.chosen?.list
+  if (!list || list.over === row) return
+  list.over = row
+  wake()
+}
+
+/** What a finger touches of the open case's list, or null: anywhere on it, however short the names are. @param {number} x @param {number} y */
+function listUnder(x, y) {
+  const c = state.chosen
+  return c?.list && c.opening && c.open > 0.9 && !state.then ? stage.onList(placed[0], x, y) : null
+}
+function endRing(/** @type {boolean} */ seeks) {
+  if (seeks && seeking !== null) void player.seek(seeking)
+  seeking = null
+  wake()
+}
+/** What fingers do. A mouse and a pen have their own way, below. */
+const fingers = createTouchGestures({
+  still: () => restful.matches,
+  view: () => ({
+    chosen: state.chosen !== null, opening: Boolean(state.chosen?.opening), open: state.chosen?.open ?? 0, zoom: zoom.toZ, normal: normalSize(), busy: Boolean(state.then),
+    width: canvas.clientWidth, height: canvas.clientHeight, pull: viewOf(state.view).pull, heavy: heavy(pullScale(canvas.clientWidth)), rows: viewOf(state.view).rows ?? 0
+  }),
+  pick: (x, y) => stage.pick(placed, x, y),
+  onList: (x, y) => listUnder(x, y) !== null,
+  trackAt: (x, y) => (state.chosen?.list ? rowAtTouch(state.chosen.list.layout, listUnder(x, y)) : -1),
+  onDisc: (x, y) => (stage.onDisc(placed[0], x, y) ? stage.discUnder(placed[0], x, y) : -1),
+  onRing: (x, y) => byRing(x, y, 1.2),
+  snapshot: () => ({ goal: state.goal, side: state.side, gone, yaw: state.chosen?.yaw ?? 0, pitch: state.chosen?.pitch ?? 0 }),
+  restore(was) {
+    const { goal, side, gone: rowsGone, yaw, pitch } = /** @type {{ goal: number, side: number, gone: number, yaw: number, pitch: number }} */ (was)
+    if (state.chosen) return void Object.assign(state.chosen, { yaw, pitch })
+    if (gone !== rowsGone) changeRow(rowsGone - gone)
+    Object.assign(state, { goal, side })
+  },
+  choose: (i) => choose(slots[i]),
+  playTrack(row) {
+    const c = state.chosen
+    const track = c?.list?.tracks[row]
+    if (c && track) playTrack(c.album.id, track.id)
+    showRing()
+  },
+  playDisc(disc) {
+    if (state.chosen) playDisc(state.chosen, disc)
+    showRing()
+  },
+  toggleLid,
+  hudTap() {
+    if (!hud.shown()) hintSeen()
+    hud.tapped(TOUCH_STAY)
+  },
+  onEdge: (y) => handheld && y >= $(state.chosen ? 'close-up' : 'views').getBoundingClientRect().top,
+  hudBring() {
+    hintSeen()
+    hud.come(TOUCH_STAY)
+  },
+  goToSounding,
+  zoomBy: (times, x, y) => zoomBy(times, x, y, true),
+  zoomNormal,
+  moveZoom: (x, y) => moveZoom(x, y),
+  orbit: (dx, dy, dt) => turnCase(dx, dy, dt, Math.min(canvas.clientWidth, canvas.clientHeight)),
+  stopInertia() {
+    if (state.chosen) state.chosen.dyaw = state.chosen.dpitch = 0
+  },
+  scroll: goAlong,
+  ringStart(x, y) {
+    clearTimeout(landing)
+    ringTo(x, y, true)
+  },
+  ringMove: (x, y) => ringTo(x, y),
+  ringEnd: endRing,
+  dragging: (on) => void canvas.classList.toggle('dragging', on),
+  wake
+})
+const scratch = bindScratch(canvas, player, now, {
+  wake, fingers, project: stage.roundDisc, restful: () => restful.matches,
+  tap() {
+    playOrPause()
+    showRing()
+  },
+  stop: () => { if (state.chosen) state.chosen.dyaw = state.chosen.dpitch = 0 },
+  open: () => !state.then && state.chosen?.opening && state.chosen.open > 0.9 && placed[0]?.seen ? placed[0] : null
+})
+for (const [what, does] of /** @type {const} */ ([['pointerdown', 'down'], ['pointermove', 'move'], ['pointerup', 'up'], ['pointercancel', 'cancel']])) {
+  canvas.addEventListener(what, (e) => {
+    if (e.pointerType !== 'touch') return
+    if (does === 'down') canvas.setPointerCapture(e.pointerId)
+    fingers[does]({ id: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp })
+    hand.down = fingers.active()
+    if (!hand.down) keep() // also when Android took the fingers away
+    if (!hand.down && !state.chosen) settleSoon()
+  })
+}
+
+/** Turns the case close up with the hand. @param {number} dx @param {number} dy @param {number} dt @param {number} across how many pixels are a whole hand's way */
+function turnCase(dx, dy, dt, across) {
+  const c = state.chosen
+  if (!c) return
+  const k = 3.4 / across
+  pinHere()
+  c.yaw += dx * k
+  c.pitch += dy * k
+  c.dyaw = c.dyaw * 0.6 + ((dx * k) / dt) * 0.4
+  c.dpitch = c.dpitch * 0.6 + ((dy * k) / dt) * 0.4
+}
+/** Takes the shelf with the hand. @param {number} along in discs @param {number} down in rows @param {boolean} [settles] whether it comes to rest at a disc: not under a finger that stays on it */
+function goAlong(along, down, settles = true) {
+  // Farther off the cases are smaller under the hand: as far a way takes more of them.
+  const smaller = Math.min(1, zoom.z)
+  scrollBy(along / smaller)
+  if (!settles) clearTimeout(settle)
+  if (!down) return
+  state.side += down / smaller
+  if (Math.abs(state.side) > 0.5) changeRow(Math.sign(state.side))
+}
+
+/** How far a click may stray, in pixels. */
+const SLACK = 5
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.button > 1 || !e.isPrimary || e.pointerType === 'touch') return
+  canvas.setPointerCapture(e.pointerId)
+  const moves = e.ctrlKey || e.button === 1
+  Object.assign(hand, { down: true, moves, rings: !moves && onRing(e.clientX, e.clientY), x: e.clientX, y: e.clientY, far: 0, at: performance.now() })
+  if (state.chosen) state.chosen.dyaw = state.chosen.dpitch = 0
+  if (hand.rings) {
+    clearTimeout(landing) // the keys' own jump
+    ringTo(e.clientX, e.clientY, true)
+  }
+})
+canvas.addEventListener('pointermove', (e) => {
+  if (!e.isPrimary || e.pointerType === 'touch') return
+  if (hand.rings) return ringTo(e.clientX, e.clientY)
+  showRing()
+  if (!hand.down) {
+    canvas.classList.toggle('over', !state.then && !e.ctrlKey && stage.pick(placed, e.clientX, e.clientY) >= 0)
+    reachFor(trackUnder(e.clientX, e.clientY))
+    return
+  }
+  const dx = e.clientX - hand.x
+  const dy = e.clientY - hand.y
+  const dt = Math.max(0.004, (performance.now() - hand.at) / 1000)
+  Object.assign(hand, { x: e.clientX, y: e.clientY, at: performance.now(), far: hand.far + Math.hypot(dx, dy) })
+  const c = state.chosen
+  if (hand.moves) {
+    canvas.classList.toggle('dragging', zoom.toZ > 1)
+    return moveZoom((2 * dx) / canvas.clientWidth, (-2 * dy) / canvas.clientHeight)
+  }
+  if (hand.far < SLACK) return
+  canvas.classList.add('dragging')
+  reachFor(-1)
+  if (c) turnCase(dx, dy, dt, canvas.clientHeight)
+  else {
+    const { pull, rows } = viewOf(state.view)
+    const [across, down] = heavy()
+    const [x, y] = [(dx * pull[0]) / across, (dy * pull[1]) / down]
+    goAlong(x + (rows ? 0 : y), rows ? y : 0)
+  }
+  wake()
+})
+canvas.addEventListener('pointerup', (e) => {
+  if (!e.isPrimary || e.pointerType === 'touch') return
+  const clicked = hand.down && !hand.moves && hand.far < SLACK
+  hand.down = false
+  canvas.classList.remove('dragging')
+  if (hand.rings) {
+    hand.rings = false
+    return endRing(true)
+  }
+  // A hand that stopped before letting go does not throw the case.
+  if (state.chosen && performance.now() - hand.at > 90) state.chosen.dyaw = state.chosen.dpitch = 0
+  wake()
+  if (!clicked || state.then) return
+  const i = stage.pick(placed, e.clientX, e.clientY)
+  if (i < 0) {
+    // Twice on nothing: back to normal size, or at it, to the disc that sounds.
+    if (e.timeStamp - hand.missed >= 450) hud.come(LONGER)
+    else if (zoom.toZ !== normalSize()) zoomNormal()
+    else goToSounding()
+    hand.missed = e.timeStamp
+    return
+  }
+  const c = state.chosen
+  const track = c?.list?.tracks[trackUnder(e.clientX, e.clientY)]
+  if (c && track) playTrack(c.album.id, track.id)
+  else if (c?.opening && stage.onDisc(placed[0], e.clientX, e.clientY)) playDisc(c, stage.discUnder(placed[0], e.clientX, e.clientY))
+  else if (c) toggleLid()
+  else choose(slots[i])
+  showRing()
+})
+canvas.addEventListener('pointercancel', (e) => {
+  if (e.pointerType === 'touch') return
+  if (hand.rings) seeking = null
+  hand.down = hand.rings = false
+})
+// Ctrl and the wheel, or two fingers on the touchpad, which Chrome reports the same way. Anywhere on the page, or the browser would do its own.
+addEventListener('wheel', (e) => {
+  if (!e.ctrlKey) return
+  e.preventDefault()
+  if (document.querySelector('dialog[open]') || state.then) return
+  const d = e.deltaY * (e.deltaMode ? 30 : 1)
+  // Fingers send many small steps; a wheel, few and large.
+  zoomBy(Math.exp(-d * (Math.abs(d) < 40 ? 0.01 : 0.0024)), (e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2)
+}, { passive: false })
+// With Ctrl the hand is for the picture, also before it moves.
+for (const what of /** @type {const} */ (['keydown', 'keyup'])) {
+  addEventListener(what, (e) => {
+    if (e.key === 'Control') canvas.classList.remove('over')
+  })
+}
+canvas.addEventListener('mousedown', (e) => {
+  if (e.button === 1) e.preventDefault() // the browser would start scrolling by itself
+})
+
+/** Two fingers or a wheel? A wheel turns by whole notches, of 120; fingers start with less. What a movement began as, it stays. */
+const roll = { at: -Infinity, fingers: false }
+function byFingers(/** @type {WheelEvent} */ e) {
+  if (e.timeStamp - roll.at > 250) roll.fingers = false
+  roll.at = e.timeStamp
+  const notches = /** @type {WheelEvent & { wheelDeltaY: number }} */ (e).wheelDeltaY / 120
+  return (roll.fingers ||= e.deltaMode === 0 && (e.deltaX !== 0 || !Number.isInteger(notches)))
+}
+canvas.addEventListener('wheel', (e) => {
+  if (e.ctrlKey) return
+  e.preventDefault()
+  // On the shelf they go along it, as a wheel does: many a mouse turns as finely as they do.
+  if (byFingers(e) && state.chosen && zoom.toZ > 1) return moveZoom((-2 * e.deltaX) / canvas.clientWidth, (2 * e.deltaY) / canvas.clientHeight)
+  const d = (Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * (e.deltaMode ? 30 : 1)
+  if (!state.chosen) return scrollBy(Math.max(-3, Math.min(3, d * 0.0085)))
+  if (readOn(d < 0 ? -1 : 1, Math.abs(d) * 0.022)) return
+  if (state.chosen.opening) return setVolume(sound.level - d * 0.0004)
+  state.chosen.yaw += d * 0.002
+  wake()
+}, { passive: false })
+
+/** The next line of the open case's list, or the one before. @param {1 | -1} by */
+function nextTrack(by) {
+  const list = state.chosen?.list
+  if (!list) return
+  const n = list.tracks.length
+  const from = list.over >= 0 ? list.over : by > 0 ? list.lit[0].row - 1 : list.lit[0].row + 1
+  reachFor(list.over < 0 && list.lit[0].row < 0 ? (by > 0 ? 0 : n - 1) : (from + by + n) % n)
+}
+
+/** Enter: closer, then open, then the track the keyboard is on. */
+function enter() {
+  const c = state.chosen
+  if (!c) return choose(Math.round(state.goal))
+  const track = c.opening && keyboard.used ? c.list?.tracks[c.list.over] : undefined
+  if (track) playTrack(c.album.id, track.id)
+  else toggleLid()
+}
+
+/** The keys zoom about the case in front, or the middle of the one close up; up to 1, about the middle. They stop at normal. @param {number} times */
+function zoomKey(times) {
+  const normal = normalSize()
+  if ((zoom.asked - normal) * (zoom.asked * times - normal) < 0) times = normal / zoom.asked
+  if (zoom.asked * times <= 1) return zoomBy(times, 0, 0)
+  const front = placed[slots.indexOf(Math.round(state.goal))]
+  const { x, y } = state.chosen || !front ? { x: 0, y: 0 } : stage.discAt(front)
+  zoomBy(times, Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, y)))
+}
+
+const browse = (/** @type {1 | -1} */ by) => {
+  const c = state.chosen
+  if (c?.opening) moveBy(by * 5)
+  else if (c) choose(state.goal + by)
+  else {
+    state.goal = Math.round(state.goal) + by
+    checkBrowseTutorial()
+  }
+}
+/** One step back: what is wrong and in sight is closed, then out of the zoom, then the lid, then to the shelf, then the tutorial is skipped. @returns {boolean} whether there was one */
+function stepBack() {
+  if (notices.close()) return true
+  if (state.chosen?.opening && zoom.toZ <= 1) toggleLid()
+  else if (state.chosen || zoom.toZ > 1) KEY.Escape.act()
+  else if (tutorial.skip()) return true
+  else return false
+  return true
+}
+const turn = (/** @type {number} */ yaw, /** @type {number} */ pitch) => {
+  pinHere()
+  const c = state.chosen
+  if (!c) return
+  // With less motion there is no spin to die away: each press, or repeat of a held key, is one step.
+  if (restful.matches) Object.assign(c, { yaw: c.yaw + yaw / 14, pitch: c.pitch + pitch / 14 })
+  else Object.assign(c, yaw ? { dyaw: yaw } : { dpitch: pitch })
+}
+
+/**
+ * The keys, by what they write and not by where they are, so they work on any keyboard.
+ * `held`: goes on while the key is held down.
+ * @type {Record<string, { act: () => void, held?: boolean }>}
+ */
+const KEY = {
+  ArrowLeft: { act: () => browse(-1), held: true },
+  ArrowRight: { act: () => browse(1), held: true },
+  ArrowUp: { act: () => setVolume(sound.level + 0.05), held: true },
+  ArrowDown: { act: () => setVolume(sound.level - 0.05), held: true },
+  'Shift ArrowLeft': { act: () => turn(-2.2, 0), held: true },
+  'Shift ArrowRight': { act: () => turn(2.2, 0), held: true },
+  'Shift ArrowUp': { act: () => turn(0, -1.6), held: true },
+  'Shift ArrowDown': { act: () => turn(0, 1.6), held: true },
+  'Ctrl ArrowLeft': { act: () => moveZoom(0.3, 0, true), held: true },
+  'Ctrl ArrowRight': { act: () => moveZoom(-0.3, 0, true), held: true },
+  'Ctrl ArrowUp': { act: () => moveZoom(0, -0.3, true), held: true },
+  'Ctrl ArrowDown': { act: () => moveZoom(0, 0.3, true), held: true },
+  Enter: { act: enter },
+  Escape: { act: () => void (notices.close() || (zoom.toZ > 1 ? zoomRest() : state.chosen ? leave() : tutorial.skip())) },
+  '+': { act: () => zoomKey(1.25), held: true },
+  '=': { act: () => zoomKey(1.25), held: true }, // where + needs Shift, the same key without it
+  '-': { act: () => zoomKey(0.8), held: true },
+  0: { act: zoomNormal },
+  ' ': { act: playOrPause },
+  MediaPlayPause: { act: playOrPause },
+  '.': { act: () => skip(1) },
+  MediaTrackNext: { act: () => skip(1) },
+  ',': { act: () => skip(-1) },
+  MediaTrackPrevious: { act: () => skip(-1) },
+  m: { act: () => setVolume(sound.level, !sound.muted) },
+  Home: { act: () => goTo(0) },
+  End: { act: () => goTo(albums.length - 1) },
+  PageUp: { act: () => void (readOn(-1) || goToGroup(-1)), held: true },
+  PageDown: { act: () => void (readOn(1) || goToGroup(1)), held: true },
+  n: { act: goToSounding },
+  l: { act: toggleLyrics },
+  g: { act: () => void verses.focus(0) },
+  o: {
+    act() {
+      document.body.classList.add('menu-instant')
+      menu.open()
+    }
+  },
+  s: { act: nextOrder },
+  h: {
+    act() {
+      guides.on = !guides.on
+      remember('guides', guides.on ? 'on' : 'off')
+    }
+  },
+  f: { act: () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()) },
+  '?': {
+    act() {
+      touches.did('button')
+      showHelp()
+    }
+  },
+  ...Object.fromEntries(VIEWS.map(({ id }, i) => [String(i + 1), { act: () => show(id) }]))
+}
+
+keepUnderBar()
+/** What the menu can ask of the video settings. @type {import('./menu.js').Page['video']} */
+const videoPage = {
+  choose(preset) {
+    video = chooseVideo(video, preset)
+    applyVideo()
+    if (preset === 'auto') void measure()
+  },
+  set(key, value) {
+    video = change(video, values, key, /** @type {never} */ (value))
+    applyVideo()
+  }
+}
+const menu = createMenu($('more'), /** @type {HTMLDialogElement} */ ($('menu')), {
+  changeView: (direction) => show(VIEWS[(VIEWS.findIndex(({ id }) => id === state.view) + direction + VIEWS.length) % VIEWS.length].id),
+  lyricsFocus: (direction) => verses.focus(direction),
+  lyricsChoose: () => verses.activate(),
+  gamepad(action) {
+    keyboard.used = true
+    if (action === 'choose') enter()
+    else if (action === 'back') {
+      stepBack()
+    }
+    else if (action === 'left' || action === 'right') browse(action === 'left' ? -1 : 1)
+    else if (action === 'up' || action === 'down') {
+      if (readOn(action === 'up' ? -1 : 1)) { /* the words take the direction */ }
+      else if (state.chosen?.opening) nextTrack(action === 'up' ? -1 : 1)
+      else setVolume(sound.level + (action === 'up' ? 0.05 : -0.05))
+    } else if (action === 'play') playOrPause()
+    else if (action === 'lyrics') toggleLyrics()
+    else if (action === 'previous' || action === 'next') {
+      const c = state.chosen
+      const discs = c?.opening && c.list ? discsOf(c.list.tracks) : []
+      if (c?.list && discs.length === 2) {
+        const current = now.albumId === c.album.id ? playingDisc() : 0
+        const next = Math.max(0, Math.min(1, current + (action === 'previous' ? -1 : 1)))
+        if (next !== current) {
+          const row = discs[next].from
+          reachFor(row)
+          playTrack(c.album.id, c.list.tracks[row].id)
+        }
+      } else skip(action === 'previous' ? -1 : 1)
+    }
+    wake()
+  },
+  camera(x, y, dt) {
+    // A picture that is close has no case to turn: the stick moves it, as Ctrl and the arrows do.
+    if (!state.chosen) return void (zoom.toZ > 1 && moveZoom(-x * dt * 1.4, y * dt * 1.4, true))
+    pinHere()
+    state.chosen.yaw += x * dt * 2.2
+    state.chosen.pitch = Math.max(-1.35, Math.min(1.35, state.chosen.pitch + y * dt * 1.6))
+    wake()
+  },
+  act: {
+    before: KEY[','].act, play: playOrPause, after: KEY['.'].act, locate: goToSounding, mute: KEY.m.act,
+    closer: KEY['+'].act, farther: KEY['-'].act, normal: zoomNormal, full: KEY.f.act,
+    quit: () => /** @type {{ shelfworn?: { quit?: () => void } }} */ (window).shelfworn?.quit?.(),
+    first: KEY.Home.act, last: KEY.End.act, groupBefore: () => goToGroup(-1), groupAfter: () => goToGroup(1), guides: KEY.h.act, lyrics: toggleLyrics,
+    folders() {
+      menu.close()
+      $('to-music').click()
+    },
+    touches: () => void turnTouches(),
+    report: () => void report(),
+    tutorial() {
+      tutorial.start({ manual: true, hasDiscs: hasGuide && albums.length > 0, blocked: false })
+      hud.come()
+    }
+  },
+  onOpen() {
+    tutorial.done('menu')
+  },
+  onPadChange() {
+    drawTutorial()
+  },
+  seek: (at) => void player.seek(at).then(wake),
+  volume: setVolume,
+  touchVolume: (level) => void remember('touch-volume', String(Math.max(0, Math.min(1, level)))),
+  order: (by) => orderBy(/** @type {typeof ORDERS[number]} */ (by)),
+  speak(to) {
+    remember('language', to)
+    speak(/** @type {import('./words.js').Language} */ (to))
+  },
+  video: videoPage,
+  now() {
+    const album = albums.find((a) => a.id === now.albumId)
+    return {
+      video: { preset: video.preset, values, picked: video.picked, shape: !away },
+      playing: now.playing, sounds: album ? `${album.title} · ${album.artist}` : '', place: player.position(), seeks: output !== 'aimp', level: sound.level, muted: sound.muted,
+      zoom: zoom.toZ, canZoomOut: zoom.toZ > farthest() + 0.001, canZoomIn: zoom.toZ < closestAt() - 0.001, zoomed: zoom.toZ !== normalSize(), full: Boolean(document.fullscreenElement), canFill: document.fullscreenEnabled, order: rows.by(), guides: guides.on, folders: Boolean(atFirst), touches: remember('touches') !== 'off', touchLevel: Math.max(0, Math.min(1, Number(remember('touch-volume') ?? 1) || 0)), lyrics: lyrics.now() && showsWords(), reports: !away, guide: hasGuide, language
+    }
+  }
+})
+$('menu').addEventListener('close', () => document.body.classList.remove('menu-instant'))
+
+const helpButton = document.getElementById('help-button')
+if (helpButton) {
+  helpButton.append(icon('help'))
+  helpButton.addEventListener('click', () => menu.openSection('help'))
+}
+
+const tutorialEl = document.getElementById('tutorial')
+let tutorialOrigin = 0
+const tutorial = createTutorial({
+  read: (key) => remember(key),
+  write: (key, value) => void remember(key, value),
+  existing: existingUser,
+  changed(step) {
+    if (step === 0) tutorialOrigin = state.goal
+    if (step === 3) hud.come(FIRST)
+    drawTutorial()
+  }
+})
+function checkBrowseTutorial() {
+  if (tutorial.step() === 0 && Math.abs(state.goal - tutorialOrigin) >= 0.8) tutorial.done('browse')
+}
+/** Renders the compact four-step tutorial pill when active. */
+function drawTutorial() {
+  if (!tutorialEl) return
+  const step = tutorial.step()
+  const active = step !== null
+  tutorialEl.hidden = !active
+  tutorialEl.classList.toggle('step-menu', active && step === TUTORIAL_STEPS.length - 1)
+  document.body.classList.toggle('tutorial-menu', active && step === TUTORIAL_STEPS.length - 1)
+  if (!active || !words) return
+  if (!tutorialEl.firstElementChild) {
+    const dots = document.createElement('div')
+    dots.className = 'tut-dots'
+    for (let i = 0; i < TUTORIAL_STEPS.length; i++) {
+      const dash = document.createElement('span')
+      dash.className = 'tut-dash'
+      dots.append(dash)
+    }
+    const count = document.createElement('span')
+    count.className = 'tut-count'
+    dots.append(count)
+    const skipBtn = document.createElement('button')
+    skipBtn.type = 'button'
+    skipBtn.className = 'tut-skip'
+    skipBtn.addEventListener('click', () => tutorial.skip())
+    const top = document.createElement('div')
+    top.className = 'tut-top'
+    top.append(dots, skipBtn)
+    const msg = document.createElement('p')
+    msg.className = 'tut-msg'
+    tutorialEl.append(top, msg)
+  }
+  const dashes = tutorialEl.querySelectorAll('.tut-dash')
+  dashes.forEach((d, i) => {
+    d.classList.toggle('done', i < step)
+    d.classList.toggle('now', i === step)
+  })
+  const count = tutorialEl.querySelector('.tut-count')
+  if (count) count.textContent = `${step + 1} / ${TUTORIAL_STEPS.length}`
+  const skipBtn = tutorialEl.querySelector('.tut-skip')
+  if (skipBtn) skipBtn.textContent = step === TUTORIAL_STEPS.length - 1 ? words.tutorial_done : words.tutorial_skip
+  const pad = menu.padLabels()
+  const mode = pad ? 'pad' : touched ? 'touch' : 'pointer'
+  const key = /** @type {keyof typeof words} */ (`tutorial_${TUTORIAL_STEPS[step]}_${mode}`)
+  let text = words[key] ?? ''
+  if (pad) {
+    const [play] = pad.extra.split(' ')
+    text = text.replaceAll('{accept}', pad.accept).replace('{play}', play).replace('{menu}', pad.menu)
+  }
+  const msg = tutorialEl.querySelector('.tut-msg')
+  if (msg) msg.textContent = text
+}
+
+// Any touch calms Serpent, and does nothing else; so do Escape and Enter. The other keys do their own too, and
+// those of the music leave it there: paused, it rests.
+const MUSIC = [' ', 'm', ',', '.', 'ArrowUp', 'ArrowDown', 'MediaPlayPause', 'MediaTrackNext', 'MediaTrackPrevious']
+let hushed = false
+for (const what of /** @type {const} */ (['pointerdown', 'pointerup', 'click', 'wheel'])) {
+  addEventListener(what, (e) => {
+    if (what === 'pointerdown' || what === 'wheel') [hushed, snake.awaits] = [snake.on, null]
+    if (!hushed) return
+    e.stopPropagation()
+    e.preventDefault()
+    calmSnake()
+    if (what === 'click') hushed = false
+  }, { capture: true, passive: false })
+}
+addEventListener('keydown', (e) => {
+  hushed = false
+  if (!(snake.on || snake.awaits) || ['1', '2', 'Shift', 'Control', 'Alt', 'AltGraph', 'Meta'].includes(e.key)) return
+  if (!snake.on) return void (snake.awaits = null)
+  if (!e.shiftKey && !e.ctrlKey && MUSIC.includes(e.key.length === 1 ? e.key.toLowerCase() : e.key)) return
+  calmSnake()
+  if (['Escape', 'Enter'].includes(e.key)) e.stopImmediatePropagation()
+})
+
+addEventListener('keydown', (e) => {
+  if (document.querySelector('#music[open], #menu[open], #stuck[open]')) return
+  if (help.open) {
+    if (e.key !== '?') return
+    e.preventDefault()
+    return help.close()
+  }
+  // The browser's own zoom would make the page blurred, not closer.
+  if (e.ctrlKey && !e.altKey && ['+', '=', '-', '0'].includes(e.key)) {
+    e.preventDefault()
+    KEY[e.key].act()
+    return
+  }
+  if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.startsWith('Arrow')) {
+    e.preventDefault()
+    KEY[`Ctrl ${e.key}`].act()
+    return
+  }
+  // AltGr says Ctrl and Alt too, and some keyboards need it to write these signs.
+  if ((e.ctrlKey || e.altKey || e.metaKey) && !e.getModifierState('AltGraph')) return
+  // A line of the lyrics holds the arrows, Enter and Escape for as long as it is the one that is chosen.
+  if (e.target instanceof HTMLElement && e.target.classList.contains('seek-line') && !e.shiftKey && ['ArrowUp', 'ArrowDown', 'Enter', 'Escape', 'g', 'G'].includes(e.key)) {
+    e.preventDefault()
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') void verses.focus(e.key === 'ArrowUp' ? -1 : 1)
+    else if (e.key === 'Enter') void verses.activate()
+    else e.target.blur()
+    wake()
+    return
+  }
+  const onButton = e.target instanceof HTMLButtonElement
+  if (onButton && (e.key === 'Enter' || e.key === ' ')) return
+  const arrow = e.key.startsWith('Arrow')
+  const key = KEY[e.shiftKey && arrow ? `Shift ${e.key}` : e.key.length === 1 ? e.key.toLowerCase() : e.key]
+  const tab = e.key === 'Tab' && state.chosen?.opening
+  if (!key && !tab) return
+  e.preventDefault()
+  keyboard.repeats = e.repeat
+  if (e.repeat && !key?.held && !tab) return
+  if (['Enter', 'Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key) && !e.shiftKey || tab) keyboard.used = true
+  if (tab) nextTrack(e.shiftKey ? -1 : 1)
+  else key.act()
+  if (!e.repeat && wakes(e.key, e.timeStamp / 1000)) callSnake()
+  wake()
+})
+
+// A button that was clicked does not keep the keyboard: the next Space is for the disc.
+addEventListener('click', (e) => {
+  if (e.detail && e.target instanceof Element) /** @type {HTMLElement | null} */ (e.target.closest('body > :not(dialog) button'))?.blur()
+})
+
+$('views').addEventListener('click', (e) => {
+  const view = e.target instanceof HTMLElement ? e.target.dataset.view : undefined
+  if (view === state.view) nextOrder()
+  else if (view) show(view)
+})
+$('guides').addEventListener('click', (e) => {
+  for (const guide of guides.shown.values()) if (guide.e === e.target) goToSlot(guide.slot)
+})
+$('back').addEventListener('click', leave)
+$('play').addEventListener('click', playOrPause)
+
+let still = 0
+/** The window changed its size, or its screen. Its shape is followed at once; the buffers wait until it is still. */
+function reshape() {
+  stage.reshape()
+  // A window of another shape may go farther, or not as far.
+  if (zoom.toZ <= 1 && restingSize() !== zoom.toZ) zoomRest(true)
+  clearTimeout(still)
+  still = window.setTimeout(async () => {
+    const now = still
+    await askRoom()
+    if (now !== still) return // it changed again
+    fit()
+    wake()
+    void askPace()
+  }, 180)
+  wake()
+}
+addEventListener('resize', reshape)
+let ratio = matchMedia(`(resolution: ${devicePixelRatio}dppx)`)
+function otherScreen() {
+  ratio.removeEventListener('change', otherScreen)
+  ratio = matchMedia(`(resolution: ${devicePixelRatio}dppx)`)
+  ratio.addEventListener('change', otherScreen)
+  reshape()
+}
+ratio.addEventListener('change', otherScreen)
+
+/** How long a picture of this screen takes, milliseconds. */
+let screenMs = 1000 / 60
+function stopPace() {
+  if (!paceRaf) return
+  cancelAnimationFrame(paceRaf)
+  paceRaf = 0
+  paceTurn++
+}
+function runPace() {
+  if (!paceWanted || paceRaf || running || frozen || document.hidden) return
+  const turn = ++paceTurn
+  /** @type {number[]} */
+  const times = []
+  const step = (/** @type {number} */ t) => {
+    paceRaf = 0
+    if (turn !== paceTurn || running || frozen || document.hidden) return
+    times.push(t)
+    if (times.length < 13) return void (paceRaf = requestAnimationFrame(step))
+    paceWanted = false
+    screenMs = times.slice(1).map((at, i) => at - times[i]).sort((a, b) => a - b)[6]
+    quality.screen(Math.max(screenMs, gap))
+  }
+  paceRaf = requestAnimationFrame(step)
+}
+/** How long a frame of this screen takes, with nothing being drawn. */
+function askPace() {
+  paceWanted = true
+  runPace()
+}
+/** Another program can come and take what was free: checked every 15 s only while visible and moving. */
+function syncRoom() {
+  const active = !fixed && !light && !document.hidden && running && calm <= 2
+  if (!active) {
+    clearTimeout(roomTimer)
+    roomTimer = 0
+    return
+  }
+  if (roomTimer) return
+  const wait = Math.max(500, 15000 - (performance.now() - lastRoom))
+  roomTimer = window.setTimeout(async () => {
+    roomTimer = 0
+    if (!document.hidden && running && calm <= 2 && await askRoom()) {
+      owed ||= performance.now()
+      wake()
+    }
+    syncRoom()
+  }, wait)
+}
+const SHED_AFTER = 60000
+/** Keeps what is in sight, the covers next to it on both sides, the sounding disc, and any open or serpent case. */
+function keepWhileHidden() {
+  const keep = new Set(wanted.map((a) => a.id))
+  if (now.albumId) keep.add(now.albumId)
+  if (state.chosen) keep.add(state.chosen.album.id)
+  if (snake.on || serpent.here()) for (const a of inSnake()) keep.add(a.id)
+  const margin = handheld ? 3 : 4
+  const seenSlots = placed.flatMap((p, i) => (p.seen ? [slots[i]] : []))
+  const low = seenSlots.length ? Math.min(...seenSlots) : Math.round(state.goal)
+  const high = seenSlots.length ? Math.max(...seenSlots) : Math.round(state.goal)
+  for (let slot = low - margin; slot <= high + margin; slot++) {
+    const album = rows.album(slot)
+    if (album) keep.add(album.id)
+  }
+  return keep
+}
+/** Lets go of far covers, zoom/close-up caches and the waking buffer once the page has been hidden a minute. */
+function shedHidden() {
+  shedTimer = 0
+  if (!document.hidden) return
+  const keep = keepWhileHidden()
+  for (const [id, entry] of skins) {
+    if (!entry.skin || entry.busy || keep.has(id)) continue
+    freeSkin(entry.skin)
+    skins.delete(id)
+  }
+  dropNear(() => false)
+  dropReady()
+  glimpses?.drop()
+  stage.shed?.()
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopPace()
+    rest()
+    clearTimeout(shedTimer)
+    shedTimer = window.setTimeout(shedHidden, SHED_AFTER)
+    return
+  }
+  clearTimeout(shedTimer)
+  shedTimer = 0
+  wake()
+  runPace()
+  syncRoom()
+  if (zoom.toZ >= 1.15) void lookNear()
+  void lyrics.follow(now.trackId)
+})
+/** The sounds of the hand, once nothing moves, or soon if something does not stop: a disc that sounds turns all the time. */
+async function bringTouches() {
+  const end = performance.now() + 4000
+  do await new Promise((resolve) => setTimeout(resolve, 400))
+  while (running && performance.now() < end)
+  touches.prepare()
+}
+
+/** Covers and names were found, or the disk with them is back: what was drawn without them is drawn again. */
+async function drawAgain() {
+  const c = state.chosen
+  if (c?.list) {
+    const tracks = await answer(`/api/tracks/${c.album.id}`).catch(() => [])
+    if (c.list && tracks.length === c.list.tracks.length) {
+      Object.assign(c.list, { tracks, wide: 0 })
+      void fineList()
+    }
+  }
+  const currentSkin = getSkin()
+  const known = new Map(albums.map((a) => [a.id, a]))
+  for (const fresh of /** @type {Album[]} */ (await answer('/api/albums').catch(() => []))) {
+    const album = known.get(fresh.id)
+    if (!album) continue
+    const redraw = needsRedraw(album, fresh, currentSkin)
+    album.hasCover = fresh.hasCover
+    album.hasDiscArt = fresh.hasDiscArt
+    if (!redraw) continue
+    const skin = skins.get(fresh.id)?.skin
+    if (skin) skin.blind = true
+    dropNear((other) => other !== fresh.id)
+    if (ready?.album.id === fresh.id) dropReady()
+    if (c && c === state.chosen && c.album.id === fresh.id) void printClose(c)
+  }
+  glimpses?.again()
+  if (folders.away.size) return
+  for (const [id, entry] of skins) {
+    const [old, album] = [entry.skin, known.get(id)]
+    if (!old?.blind || entry.busy || !album) continue
+    const skin = await makeSkin(album, LIST_PRINT, 128)
+    const leaves = skins.get(id) === entry ? old : skin
+    if (leaves === old) entry.skin = skin
+    freeSkin(leaves)
+    wake()
+  }
+}
+
+/** Says which folders went and which are back. @param {import('../server/library/library.mjs').Status['folders']} all */
+function tellFolders(all) {
+  const gone = all.filter((f) => f.trouble === 'away').map((f) => f.path)
+  const left = gone.filter((path) => !folders.away.has(path))
+  const back = [...folders.away].filter((path) => !gone.includes(path))
+  if (!left.length && !back.length) return
+  folders.away = new Set(gone)
+  for (const path of left) notices.wrong(`folder ${path}`, () => fill(words.folder_gone, { path }))
+  for (const path of back) {
+    notices.gone(`folder ${path}`)
+    say(() => fill(words.folder_back, { path }))
+  }
+  void drawAgain()
+}
+
+/** Waits while the page is visible; if hidden, stops the timer and wakes as soon as it returns. @param {number} ms */
+function waitVisible(ms) {
+  return new Promise((resolve) => {
+    let timer = 0
+    const done = () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+      resolve(undefined)
+    }
+    const onVisibility = () => {
+      if (document.hidden) {
+        clearTimeout(timer)
+        timer = 0
+      } else done()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    if (!document.hidden) timer = window.setTimeout(done, ms)
+  })
+}
+
+/** The music's folders may have changed since the last time, and an external disk comes and goes: they are looked at for as long as the page is there. */
+async function watchLibrary() {
+  if (!atFirst) return
+  forVersion(atFirst.version)
+  const fresh = /** @type {HTMLButtonElement} */ ($('fresh'))
+  let { art, songs } = atFirst
+  addEventListener('online', connected)
+  /** What sounds, what is in the hand and what is on the shelf, in that order. */
+  const seen = () => [...new Set([now.albumId, state.chosen?.album.id, ...wanted.map((a) => a.id)].filter((id) => typeof id === 'string'))]
+  for (let status = atFirst; ; status = await libraryNow(undefined, seen()).catch(() => status)) {
+    const changed = status.version !== atFirst.version
+    const reading = status.phase === 'reading' && status.total > 60
+    if (status.phase === 'ready') tellFolders(status.folders)
+    if (status.art !== art) void drawAgain()
+    if (status.songs !== songs) lyrics.again()
+    ;({ art, songs } = status)
+    const hide = !(changed || reading) || (reading && state.chosen !== null)
+    if (fresh.hidden !== hide) {
+      fresh.hidden = hide
+      if (!hide) hud.come(FIRST)
+    }
+    if (fresh.disabled !== reading) fresh.disabled = reading
+    const text = reading ? fill(words.still_reading, { percent: Math.floor((status.read / status.total) * 100) }) : words.new_discs
+    if (fresh.textContent !== text) fresh.textContent = text
+    await waitVisible(status.phase === 'ready' ? 3000 : 1500)
+  }
+}
+$('fresh').addEventListener('click', () => location.reload())
+$('to-music').addEventListener('click', () => {
+  help.close()
+  void openMusic(words, atFirst?.version ?? 0)
+})
+
+/** The first picture is on its way. */
+let begun = false
+// For tools/: put the page in a state, stop the clock, draw one picture.
+Object.assign(window, {
+  cds: {
+    state, albums, frames, stage, glass, report, skins, show, choose, leave, toggleLid, wake, bringClose,
+    turnTouches, toggleLyrics, lyrics, stepBack, tutorial, menu,
+    /** Before this there is nothing to stop. */
+    get begun() { return begun },
+    freeze(/** @type {boolean} */ on) {
+      frozen = on
+      if (!on) wake()
+    },
+    still(/** @type {Partial<typeof state>} */ change) {
+      if (change.view) putBack()
+      Object.assign(state, change)
+      if (change.view) settleView()
+      controls()
+      render()
+    },
+    /** Moves the stopped clock by hand. */
+    advance(/** @type {number} */ dt) {
+      step(dt)
+      turnDiscs(dt)
+      render()
+    },
+    placed: () => placed, slots: () => slots, hud, arrange, lens: () => lensAt(mix), rows, nextOrder, guides, snake, serpent, wakeSnake, calmSnake, mixAt: (/** @type {number} */ slot) => pastFor(slot - state.scroll).mix, gauge, sound, buttons, keyboard, zoom, near, get quality() { return quality }, get video() { return values }, get videoGap() { return gap }, get measured() { return lastMeasure }, videoPage, /** For the tools: draws at one level of the ladder, and stays there. */ hold(/** @type {number} */ level) { quality = createQuality(levels.length, level); fit() }, levels: () => levels, applyVideo, measure, fit, speak, render, step, turn: turnDiscs, discOf, now, player,
+    /** Every case in reach has its picture. */
+    shown: () => wanted.length > 0 && wanted.every((a) => skins.get(a.id)?.skin),
+    /** How many of the cases in the picture have their own print. */
+    inSight: () => {
+      const cases = placed.filter((p) => p.seen)
+      return { cases: cases.length, own: cases.filter((p) => skins.get(p.album)?.skin).length }
+    },
+    /** The small ones: how many there are, and whether there is nothing left to do. */
+    glimpses: () => glimpses?.state(state.goal) ?? null,
+    /** And so does every other there is room for. */
+    ready: () => making === 0 && wanted.length > 0 && wanted.every((a) => skins.get(a.id)?.skin && !isStale(a)),
+    /** The skin of the cases, and a way to change it, for the tools. */
+    skin: { get: getSkin, set: setSkin }
+  }
+})
+
+/** Takes what the video settings say now: written down, and drawn from the next picture. */
+function applyVideo() {
+  remember('video', writeVideo(video))
+  values = valuesOf(video, stage.card, weak)
+  stage.look(values)
+  document.body.classList.toggle('simple-glass', values.glass === 'simple')
+  glass.setClear(values.glass === 'simple')
+  // As it would be drawn after starting again: the buffers of the other kind, and the prints of their size.
+  if (!away && stage.setLight(lightWith(values))) {
+    light = stage.modest
+    ;[LIST_PRINT, CLOSE_PRINT] = printsFor(light)
+    paintAgain()
+  }
+  gap = every(values.cap)
+  capped = cadence(values.cap)
+  quality.screen(Math.max(screenMs, gap))
+  if (!away) {
+    levels = ladder(values).map((level) => video.preset === 'auto' ? level : { ...level, fullSize: true })
+    const { start, modest } = mode()
+    quality = createQuality(levels.length, start, modest)
+    quality.screen(Math.max(screenMs, gap))
+    void askRoom()
+  }
+  fit()
+  wake()
+}
+
+/**
+ * The first time on this card: draws what is there as High does and times it until the card has done, then
+ * keeps the finest preset that would be in time. Nobody sees it: it is under the signature.
+ */
+async function measure() {
+  if (away || fixed || query.has('light') || query.has('full') || video.preset !== 'auto' || (video.picked && video.card === stage.card)) return
+  if (weak(stage.card)) return void Object.assign(video, { picked: 'low', card: stage.card }), applyVideo()
+  const from = performance.now()
+  while (!(wanted.length && wanted.every((a) => skins.get(a.id)?.skin)) && performance.now() - from < 8000) await new Promise((resolve) => setTimeout(resolve, 60))
+  frozen = true
+  rest()
+  const gl = /** @type {WebGL2RenderingContext} */ (stage.renderer.getContext())
+  const paper = new Uint8Array(4)
+  levels = ladder(PRESETS.high)
+  quality = createQuality(levels.length, 0)
+  stage.look(PRESETS.high)
+  fit()
+  /** @type {number[]} */
+  const took = []
+  try {
+    for (let i = 0; i < 16; i++) {
+      await new Promise(requestAnimationFrame)
+      const began = performance.now()
+      render()
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, paper) // waits until the card is done
+      if (i >= 4) took.push(performance.now() - began)
+    }
+  } finally {
+    frozen = false
+  }
+  const ms = took.sort((a, b) => a - b)[took.length >> 1]
+  video = { ...video, picked: pick({ ms, screen: Math.min(screenMs, 1000 / 30), modest: false }), card: stage.card }
+  lastMeasure = { ms, picked: video.picked }
+  applyVideo()
+}
+/** For the tools. @type {{ ms: number, picked: string | null } | null} */
+let lastMeasure = null
+
+speak(language)
+await Promise.all([askRoom(), stage.compile(), Promise.race([readBefore, new Promise((resolve) => setTimeout(resolve, 1500))])])
+fit()
+stage.warm()
+void askPace()
+void measure()
+// Before the first picture, which keeps the page busy for a while: the painters work meanwhile.
+const worn = wearKept()
+// Under the signature they are in their places, with nothing to draw; they come in as it leaves.
+state.since = 60
+zoomRest(true)
+menu.draw()
+wake()
+begun = true
+void signature?.over.then(() => {
+  reached('signature left')
+  state.since = restful.matches ? 60 : 0
+  wake()
+  void bringTouches()
+})
+reached('can be seen')
+await Promise.race([worn, new Promise((resolve) => setTimeout(resolve, 1500))])
+signature?.ready()
+void watchLibrary()

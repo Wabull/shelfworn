@@ -1,0 +1,15 @@
+{
+  "name": "shelfworn-antumi-private",
+  "version": "0.4.0-antumi.1",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "prepare:offline": "python -B tools/prepare.py",
+    "baseline": "node .work/orca/orca/build.mjs",
+    "build": "node tools/build.mjs",
+    "test": "node tools/test.mjs",
+    "verify:package": "node tools/verify-package.mjs",
+    "verify:visual": "node tools/verify-package.mjs --visual"
+  }
+}

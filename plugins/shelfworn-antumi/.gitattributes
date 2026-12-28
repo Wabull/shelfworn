@@ -1,0 +1,2 @@
+* text=auto eol=lf
+orca-source/** -text !eol

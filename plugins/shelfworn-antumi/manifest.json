@@ -1,0 +1,95 @@
+{
+  "id": "shelfworn.antumi",
+  "name": "Shelfworn",
+  "version": "0.4.0-antumi.1",
+  "description": "Browse and play music in a single shelf of 3D jewel cases.",
+  "engines": {
+    "antumi": ">=0.25.0 <0.26.0"
+  },
+  "platforms": [
+    "windows"
+  ],
+  "entry": {
+    "runtime": "node",
+    "main": "main.mjs"
+  },
+  "access": {
+    "antumi": [],
+    "network": [
+      "https://i.scdn.co",
+      "https://i.ytimg.com",
+      "https://lh3.googleusercontent.com",
+      "https://yt3.googleusercontent.com",
+      "https://coverartarchive.org",
+      "https://archive.org",
+      "https://lastfm.freetls.fastly.net",
+      "https://i.discogs.com"
+    ],
+    "files": [
+      {
+        "path": "Music folders explicitly selected in Shelfworn",
+        "mode": "read"
+      },
+      {
+        "path": "Nuclear and Spotube data directories explicitly configured in Shelfworn settings",
+        "mode": "read"
+      },
+      {
+        "path": "The Shelfworn plugin data directory",
+        "mode": "write"
+      }
+    ],
+    "processes": [
+      "Windows PowerShell to choose a music folder and control Windows media sessions"
+    ],
+    "networkFromSettings": true
+  },
+  "contributes": {
+    "views": [
+      {
+        "id": "shelf",
+        "title": "Shelfworn",
+        "slot": "panel",
+        "render": "frame",
+        "entry": "panel/index.html"
+      }
+    ],
+    "settings": [
+      {
+        "key": "windowsNowPlaying",
+        "type": "boolean",
+        "label": "Windows Now Playing",
+        "default": false,
+        "required": false
+      },
+      {
+        "key": "nuclearUrl",
+        "type": "url",
+        "label": "Nuclear local API",
+        "hint": "Enter an HTTP loopback origin to enable this source.",
+        "required": false
+      },
+      {
+        "key": "nuclearDirectory",
+        "type": "text",
+        "label": "Nuclear data directory",
+        "hint": "Optional. Read queue and playlist data from this folder.",
+        "required": false
+      },
+      {
+        "key": "spotubeUrl",
+        "type": "url",
+        "label": "Spotube local API",
+        "hint": "Enter an HTTP loopback origin to enable this source.",
+        "required": false
+      },
+      {
+        "key": "spotubeDirectory",
+        "type": "text",
+        "label": "Spotube data directory",
+        "hint": "Optional. Read queue and playlist data from this folder.",
+        "required": false
+      }
+    ]
+  }
+}
