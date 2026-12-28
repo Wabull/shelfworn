@@ -16,7 +16,11 @@ python -B tools/prepare.py
 node .work/orca/orca/build.mjs
 node tools/test.mjs
 node tools/build.mjs
-Get-FileHash dist/shelfworn-antumi.zip -Algorithm SHA256
+$firstDigest = (Get-FileHash dist/shelfworn-antumi.zip -Algorithm SHA256).Hash
+node tools/build.mjs
+if ($firstDigest -ne (Get-FileHash dist/shelfworn-antumi.zip -Algorithm SHA256).Hash) {
+    throw 'The repeated build produced a different ZIP.'
+}
 node tools/verify-package.mjs --visual
 ```
 
@@ -28,5 +32,7 @@ Use the verifier without --visual to run the packaged backend checks without a b
 
 - The local folder is chosen explicitly. The index and folder identity are stored in plugin data. A missing folder stays selected. A replacement at the saved path is refused until the user explicitly selects it.
 - The original Windows helper is about 42 MiB expanded. Antumi v2026.12.1 limits both the compressed and expanded package to 32 MiB. The candidate declares use of Windows PowerShell and uses the system WinRT APIs for optional Windows Now Playing and the folder picker. These require a separate authorized desktop test. The packaged verifier leaves Windows media access off and adapter tests simulate sessions, source selection, and seek.
-- Nuclear and Spotube accept explicitly configured HTTP loopback endpoints and optional read-only data directories. Requests are confined to those endpoints and the exact artwork origins declared in the manifest. Blank endpoints keep the sources off. Spotube uses its native paired transport by default. Scratch Deck remains opt-in. The offline simulation tests exercise the worker boundaries.
-- Sidebar browser checks cover the frame and backend using the released protocol. Native dock behavior, physical audio output, Windows picker and WinRT, and interoperability with installed players remain held for independent authorization. A destroyed frame releases its local audio context. Frame state restores the selection on recreation. Live playback across a desktop dock close has not been verified.
+- Nuclear and Spotube accept explicitly configured HTTP loopback endpoints and optional read-only data directories. Requests are confined to those endpoints and the exact artwork origins declared in the manifest. Blank endpoints keep the sources off. Spotube uses its native paired transport by default. Scratch Deck remains opt-in. The simulation tests exercise pairing, pause confirmation, source switching, and offline behavior.
+- Sidebar browser checks cover the frame and backend using the released protocol. Native dock behavior, physical audio output, Windows picker and WinRT, and interoperability with installed players remain held for independent authorization. A destroyed frame releases its local audio context. Frame state restores the selection on recreation. Live playback across a desktop dock close has not been verified. WinRT sessions that expose the same application and unchanged track metadata may be indistinguishable across plugin subprocesses.
+
+See UPSTREAM.md for the reviewed revisions, compatible changes, and scope holds.

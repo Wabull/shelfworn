@@ -81,6 +81,19 @@ export async function verify(released, visual) {
     console.log(JSON.stringify({ zip: zip.length, files: files.length, frameBytes: bundle.bytes, albums: library.albums.length, doubleTracks: tracks.tracks.length }))
     if (visual) await compare({ runDir, bundle, pluginPageType, fixtures, request })
     const originalRoot = fixtures.libraryRoot
+    const absent = join(runDir, 'album-away')
+    const albumFolder = join(originalRoot, 'Aurelia Quartet')
+    const albumIds = albums => albums.map(album => album.id)
+    await rename(albumFolder, absent)
+    try {
+      const remaining = (await checked('local.library')).albums
+      assert.equal(remaining.length, 2)
+      assert.ok(remaining.some(album => album.id === doubled.id && album.discs === 2))
+      assert.ok(albumIds(remaining).every(id => albumIds(library.albums).includes(id)))
+    } finally {
+      await rename(absent, albumFolder)
+    }
+    assert.deepEqual(albumIds((await checked('local.library')).albums), albumIds(library.albums))
     const backupRoot = originalRoot + '-offline'
     await rename(originalRoot, backupRoot)
     try {
@@ -106,7 +119,7 @@ export async function verify(released, visual) {
       await writeFile(configFile, saved)
     }
     assert.equal((await checked('local.config')).status, 'ready')
-    console.log('Packaged backend refused a replacement folder and corrupt config, and recovered the original album IDs')
+    console.log('Packaged backend retained classification through an album disappearance, refused a replacement folder and corrupt config, and recovered the original album IDs')
   } finally {
     engine.stop()
   }

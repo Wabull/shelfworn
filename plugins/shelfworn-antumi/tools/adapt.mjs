@@ -22,9 +22,18 @@ const patches = {
       "createSpotubeWsClient({ baseUrl: resolvedUrl, WebSocketImpl, deviceId: 'shelfworn-antumi', deviceName: 'Shelfworn (Antumi)' })")
     patched = replace(patched, '      ws.ensureConnected()',
       '      ws.ensureConnected()\n      if (config.oneShot) {\n        const deadline = performance.now() + 1200\n        while (!ws.state.paired && !ws.state.waitingForPermission && performance.now() < deadline) await pause(30, undefined, { signal })\n      }')
-    return replace(patched, '    const sent = ws.sendCommand(cmd)',
-      '    const sent = (!config.oneShot || ws.state.paired) && ws.sendCommand(cmd)')
+    patched = replace(patched, '    const sent = ws.sendCommand(cmd)', `    const sent = (!config.oneShot || ws.state.paired) && ws.sendCommand(cmd)
+    if (action === 'pause' && input.confirmPaused === true) {
+      const deadline = performance.now() + 750
+      while (sent && ws.state.paired && ws.state.playerState?.isPlaying !== false && performance.now() < deadline) {
+        await pause(30, undefined, { signal })
+      }
+      return { ok: sent && ws.state.paired && ws.state.playerState?.isPlaying === false,
+        paired: ws.state.paired, waitingForPermission: ws.state.waitingForPermission }
+    }`)
+    return replace(patched, "['value', 'index', 'playlistId']", "['value', 'index', 'playlistId', 'confirmPaused']")
   },
+  'orca/worker/local-library.mjs': source => replace(source, '    folderTrouble,', '    folderTrouble,\n    closedFolders: folderStatus?.closed ?? 0,'),
   'orca/worker/local-bridge.mjs': source => {
     let patched = replace(source, '  clearSavedLibraryConfig, createLocalLibrary,', '  createLocalLibrary,')
     patched = replace(patched,
@@ -43,6 +52,12 @@ const patches = {
       'const all = await lib.albums()\n      await assertFolder(savedPath, identity)\n      const boundedList = boundAlbums(all)\n      activeLibrary = lib\n      activeMode = \'folder\'')
     patched = replace(patched, 'await writeSavedLibraryConfig(configDir, validated.root)',
       'try {\n        await writeSavedLibraryConfig(configDir, validated.root, identity)\n      } catch (error) {\n        await nextLib.dispose?.()\n        throw error\n      }')
+    const diagnosis = "activeError = all.length > 0 ? null : 'folder_empty'"
+    for (const name of ['lib', 'nextLib']) {
+      const state = `activeLibrary = ${name}\n      activeMode = 'folder'\n      activeFolderPath = validated.root\n      activeAlbumCount = all.length\n      activeTruncated = boundedList.truncated\n      activeStatus = all.length > 0 ? 'ready' : 'empty'\n      ${diagnosis}`
+      patched = replace(patched, state, state.replace(diagnosis,
+        `activeError = ${name}.closedFolders > 0 ? 'folder_partial_scan' : all.length > 0 ? null : 'folder_empty'`))
+    }
     return replace(patched, 'const saved = await readSavedLibraryConfig(configDir)\n          if (saved.folderPath && configDir) {\n            await openSavedFolder(saved.folderPath)',
       "const saved = await readSavedLibraryConfig(configDir).catch(error => ({ error }))\n          if (saved.error) {\n            activeStatus = 'unreadable'\n            activeError = saved.error.message\n          } else if (saved.folderPath && configDir) {\n            await openSavedFolder(saved.folderPath, saved.identity)")
   },
@@ -67,6 +82,43 @@ const patches = {
       '  }\n  readyToSave = true\n\n' +
       "  function saveShelf() {\n    if (!readyToSave || disposed) return\n    save({ filter: activeFilter, focus: focusedId, open: opened, row: selectedRow, view: currentViewId, level: soundLevel, muted: soundMuted, greetingDismissed })\n  }\n\n" +
       '  progressTimer = setInterval(() => {\n    saveShelf()')
+    patched = replace(patched, '      await teardownLocalAudio()\n      await localBridge.resetFolder()', '      await localBridge.resetFolder()\n      await teardownLocalAudio()')
+    patched = replace(patched, "  let noticeText = ''", "  let noticeText = ''\n  let folderNotice = ''")
+    patched = replace(patched, '      localConfig = cfg\n      if', `      localConfig = cfg
+      folderNotice = cfg.error === 'folder_partial_scan'
+        ? 'Some folders could not be scanned. Previously indexed items are still listed.'
+        : cfg.error ? mapFolderError({ message: cfg.error }) : ''
+      if`)
+    patched = replace(patched, "      await localBridge.resetFolder()\n      await teardownLocalAudio()", "      await localBridge.resetFolder()\n      folderNotice = ''\n      await teardownLocalAudio()")
+    patched = replace(patched, 'noticeEl.hidden = !noticeText\n    noticeEl.textContent = noticeText',
+      'noticeEl.textContent = noticeText || folderNotice\n    noticeEl.hidden = !noticeEl.textContent')
+    patched = replace(patched, "        if (cfg.status !== 'ready' && cfg.error) {\n          noticeText = mapFolderError({ message: cfg.error })\n        }\n", '')
+    patched = replace(patched, '  async function toggleSpotubeScratchDeck', `  async function spotubeCommand(input) {
+    const result = await requestFn?.('spotube.control', input).catch(() => null)
+    if (result?.ok === true) return true
+    noticeText = result?.waitingForPermission
+      ? 'Approve Shelfworn in Spotube to use its controls.'
+      : input.confirmPaused ? 'Scratch Deck needs Spotube to confirm it is paused.' : 'Could not reach Spotube Connect API.'
+    if (!disposed) renderUI()
+    return false
+  }
+
+  async function toggleSpotubeScratchDeck`)
+    patched = replace(patched, "    if (requestFn) {\n      await requestFn('spotube.control', { action: 'pause' }).catch(() => {})\n    }", `    if (!await spotubeCommand({ action: 'pause', confirmPaused: true }) || disposed || getFocusedCase()?.id !== item.id) return`)
+    patched = replace(patched, "        if (requestFn) await requestFn('spotube.control', { action: 'pause' }).catch(() => {})", `        if (!await spotubeCommand({ action: 'pause', confirmPaused: true }) || disposed || getFocusedCase()?.id !== item.id) return`)
+    for (const input of [
+      "{ action: 'playIndex', index: item.queueIndex }",
+      "{ action: 'playIndex', index: queuedMatch.index }",
+      "{ action: 'playPlaylist', playlistId: item.playlistId }"
+    ]) {
+      const indent = input.includes('item.queueIndex') ? '        ' : '          '
+      patched = replace(patched, `await requestFn('spotube.control', ${input}).catch(() => {\n${indent}  noticeText = 'Could not reach Spotube Connect API.'\n${indent}})`,
+        `if (!await spotubeCommand(${input})) return`)
+    }
+    for (const action of ['play', 'pause']) {
+      patched = replace(patched, `await requestFn('spotube.control', { action: '${action}' }).catch(() => {})`,
+        `if (!await spotubeCommand({ action: '${action}' })) return`)
+    }
     return replace(patched, '  function onUnload() {\n    void dispose()', '  function onUnload() {\n    saveShelf()\n    void dispose()')
   },
   [panel + 'local/direct.js']: source => {
